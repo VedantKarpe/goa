@@ -31,7 +31,7 @@ export class Minimap {
   get busy() { return this.big && (this.dragging || (!!this.view && !!this.zoom && Math.abs(this.view.span - this.zoom.span) + Math.abs(this.view.x - this.zoom.x) + Math.abs(this.view.y - this.zoom.y) > 0.05)); }
 
   constructor(private d: PanjimData) {
-    const S = 4; // pixels a tile on the base image
+    const S = d.W * d.H > 800_000 ? 2 : 4; // pixels a tile on the base image (fewer on a bigger map: the zoomed map draws shapes anyway)
     this.base = document.createElement('canvas'); this.base.width = d.W * S; this.base.height = d.H * S;
     const c = this.base.getContext('2d')!;
     for (let y = 0; y < d.H; y++) for (let x = 0; x < d.W; x++) { c.fillStyle = COL[d.rows[y][x]] ?? '#5c7a40'; c.fillRect(x * S, y * S, S, S); }

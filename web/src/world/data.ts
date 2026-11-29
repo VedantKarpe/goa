@@ -27,16 +27,52 @@ export interface PanjimData {
 
 /** Load the map, telling `progress` how far along it is (0 to 1). The file comes compressed with no size given, so the
  *  share is of its known unpacked size (about 2.2 MB). */
-export async function loadPanjim(progress: (f: number) => void = () => {}): Promise<PanjimData> {
-  const res = await fetch(`${import.meta.env.BASE_URL}data/panjim.json`);
+async function fetchJson(url: string, progress: (f: number) => void, guess: number): Promise<any> {
+  const res = await fetch(url);
   if (!res.ok) throw new Error(`could not load the map (${res.status})`);
   if (!res.body) return res.json();
-  const total = Number(res.headers.get('content-length')) || 2_200_000, reader = res.body.getReader(), chunks: Uint8Array[] = [];
+  const total = Number(res.headers.get('content-length')) || guess, reader = res.body.getReader(), chunks: Uint8Array[] = [];
   let got = 0;
   for (;;) { const { done, value } = await reader.read(); if (done) break; chunks.push(value); got += value.length; progress(Math.min(0.99, got / total)); }
   const all = new Uint8Array(got); let o = 0; for (const c of chunks) { all.set(c, o); o += c.length; }
   progress(1);
   return JSON.parse(new TextDecoder().decode(all));
+}
+
+/** A piece of Goa that joins on to the south of the map (tools/pack_region.py): its rows, features and heights, already
+ *  in the whole map's tile coordinates. */
+interface Region { name: string; dy: number; H: number; W: number; rows: string[]; names: string[]; eh: number; elev: number[]; [k: string]: any }
+
+/** Join a region on to the south of the map: the map grows downwards, so everything already there keeps its place. */
+function joinRegion(d: PanjimData, g: Region) {
+  if (g.W !== d.W || g.dy !== d.H) { console.warn('map piece does not fit, left out:', g.name); return; }
+  const D = d as any;
+  d.rows.push(...g.rows);
+  const off = d.names.length; d.names.push(...g.names);
+  for (const r of g.r) { if (r[4] >= 0) r[4] += off; D.r.push(r); }
+  for (const k of ['b', 'p', 'water', 'mang', 'marsh', 'lm', 'places', 'named', 'casinos', 'shops']) if (g[k]) (D[k] ??= []).push(...g[k]);
+  D.elev.push(...g.elev); D.eh += g.eh;
+  // the map's middle moves south by half the new piece (lat/lon to tiles is measured from the middle)
+  d.centre = [d.centre[0] - g.H * T / 2 / 110540, d.centre[1]];
+  d.H += g.H;
+}
+
+/** The map: the home piece (Panjim and around) and the pieces of Goa that join on to it, downloaded together. */
+export async function loadPanjim(progress: (f: number) => void = () => {}): Promise<PanjimData> {
+  const base = import.meta.env.BASE_URL;
+  // a separate piece of Goa (a day trip: ?map=selaulim): its own map file, nothing joined on
+  const away = new URLSearchParams(location.search).get('map');
+  if (away && /^[a-z0-9-]+$/.test(away)) return fetchJson(`${base}data/maps/${away}.json`, progress, 2_000_000);
+  let list: string[] = [];
+  try { const r = await fetch(`${base}data/regions.json`); if (r.ok) list = await r.json(); } catch { /* just the home piece */ }
+  const parts = new Array(list.length + 1).fill(0), tell = () => progress(parts.reduce((a, b) => a + b, 0) / parts.length);
+  const [home, ...more] = await Promise.all([
+    fetchJson(`${base}data/panjim.json`, f => { parts[0] = f; tell(); }, 2_200_000),
+    ...list.map((n, i) => fetchJson(`${base}data/regions/${n}.json`, f => { parts[i + 1] = f; tell(); }, 2_000_000).catch(e => { console.warn('map piece', n, e); return null; })),
+  ]);
+  const d = home as PanjimData;
+  for (const g of more) if (g) joinRegion(d, g as Region);
+  return d;
 }
 
 export const pts = (f: Flat): [number, number][] => { const o: [number, number][] = []; for (let i = 0; i < f.length; i += 2) o.push([f[i], f[i + 1]]); return o; };

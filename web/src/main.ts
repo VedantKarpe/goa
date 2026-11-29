@@ -192,6 +192,7 @@ async function start() {
   scene.add(buildPromenade(d, g, bi, (x, z) => { const s = si.at(x, z); return !!s && s.half > 2; }, drawnLand));   // no railing across a street
   const bikes = new Bikes(net, g, (x, z) => move.free(x, z) && !si.at(x, z)); scene.add(bikes.group);
   const places2 = new Places(d, g, scene, p => hud.whisper(`Okay, ${p.name}. Follow the green light, baba. ${p.note}`, 6));
+  places2.trips = new URLSearchParams(location.search).get('map') ? [['Back to Panjim', '', 'The pilot flies you home to the city']] : [['Selaulim Dam', 'selaulim', 'Sanguem, South Goa · the dam, the lake and the spillway']];
   const passport = new Passport(places2.list.map(p => p.name)); passport.onNew = () => sfx.done();
   // things to do, on the big map
   const ACT: Record<string, [string, string]> = { 'Dona Paula': ['🛥️', 'Jet ski · Dona Paula'], 'Miramar': ['🚙', 'Stuck cars · Miramar'], 'Old Goa': ['⛪', 'Old Goa churches'], 'Kingfisher Villa': ['🏡', 'Kingfisher Villa'], 'IFFI': ['🎬', 'IFFI'], 'Fontainhas': ['🎨', 'Fontainhas lanes'], "Tito's Lane": ['🪩', "Tito's Lane · nightlife"] };
@@ -355,7 +356,7 @@ async function start() {
     s.renderOrder = -1; scene.add(s); return s;
   })();
   // each new day starts somewhere else in Panjim, with a different task (and the day number is kept)
-  const STARTS = ['Church Square', 'Miramar', 'Fontainhas', 'Campal', 'Panjim Bazaar', 'Altinho', 'Patto'];
+  const STARTS = [...((d as { start?: string[] }).start ?? []), 'Church Square', 'Miramar', 'Fontainhas', 'Campal', 'Panjim Bazaar', 'Altinho', 'Patto'];
   let dayNo = 0;   // days this visit (nothing is saved)
   const startDay = (first: boolean, before = '') => {
     const pool = d.places.filter(q => STARTS.includes(q[0]) || q[0] === 'Miramar'), pick = pool[Math.floor(Math.random() * pool.length)];

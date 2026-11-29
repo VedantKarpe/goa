@@ -9,6 +9,7 @@ import { iffiAt } from './iffi';
 import { oldGoaAt } from './oldgoaSpot';
 import { beachesOn } from './beachSpot';
 import { titosAt } from './titosSpot';
+import { damAt } from './selaulimSpot';
 
 /** Miramar's sand (world tile centres): the base game uses it for the place pin and the beach cows. */
 export function beachSand(d: PanjimData): [number, number][] {
@@ -21,6 +22,12 @@ export function beachSand(d: PanjimData): [number, number][] {
 export function areas(d: PanjimData): AreaEntry[] {
   const place = (n: string) => { const p = d.places.find(q => q[0] === n); return p ? { x: p[1] * T, z: p[2] * T } : null; };
   const out: AreaEntry[] = [];
+  // a day-trip map has only its own areas (the Panjim ones would land in the wrong place)
+  const away = (d as { away?: string }).away;
+  if (away) {
+    if (away === 'selaulim') { const c = damAt(d); if (c) out.push({ name: 'Salaulim Dam', ...c, r: 1500, load: () => import('./selaulim') }); }
+    return out;
+  }
   const fq = place('Fontainhas');
   if (fq) out.push({ name: 'Fontainhas', ...fq, r: 200, load: () => import('./fontainhas') });
   const sand = beachSand(d);

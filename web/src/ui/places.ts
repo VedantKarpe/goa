@@ -55,6 +55,8 @@ export class Places {
   onFocus: (x: number, z: number) => void = () => {};
   /** The list was closed with its ✕. */
   onHide: () => void = () => {};
+  /** Other map pieces a pilot flies you to (the page reloads with that map): name, map key ('' = home), a note. */
+  trips: [string, string, string][] = [];
   get isOpen() { return this.panel.classList.contains('open'); }
   hide() { if (this.isOpen) { this.panel.classList.remove('open'); this.onHide(); } }
   show() { if (!this.isOpen) this.toggle(); }
@@ -80,10 +82,12 @@ export class Places {
     const order = this.list.map((p, i) => [Math.hypot(p.x - hx, p.z - hz), i] as [number, number]).sort((a, b) => a[0] - b[0]).map(q => q[1]);   // nearest first
     this.panel.innerHTML = `<div class="ph"><h2>What's on in Goa</h2><span>Tap one to see it on the map · Guide: follow the green light · Go: take a pilot</span><button class="x" aria-label="Close">✕</button></div>`
       + `<div class="pl">${this.events.length ? `<div class="sec">On now &amp; coming up</div>${this.events.map(evRow).join('')}` : ''}`
+      + ((this.trips.length) ? `<div class="sec">Day trips</div>${this.trips.map(([n, key, note]) => `<div class="prow" style="display:flex;gap:6px;align-items:stretch"><button data-trip="${key}" style="flex:1 1 auto"><b>✈ ${esc(n)}</b><span>${esc(note)}</span></button><div style="display:flex;flex-direction:column;gap:4px;flex:0 0 64px"><button data-trip="${key}" style="font-weight:700;text-align:center;padding:4px;color:var(--lamp)">Go ›</button></div></div>`).join('')}` : '')
       + `<div class="sec">Places · ${this.list.filter(p => p.seen).length} of ${this.list.length} visited</div>${order.map(i => row(this.list[i], i)).join('')}</div>`;
     const close = () => this.hide();
     this.panel.querySelectorAll<HTMLButtonElement>('button[data-ev]').forEach(b => b.addEventListener('click', () => { this.onShow(this.events[+b.dataset.ev!]); }));
     this.panel.querySelectorAll<HTMLButtonElement>('button[data-evg]').forEach(b => b.addEventListener('click', () => { const e = this.events[+b.dataset.evg!]; close(); this.target = { name: e.title, x: e.x, z: e.z, note: '', seen: false }; this.onPick(this.target); }));
+    this.panel.querySelectorAll<HTMLButtonElement>('button[data-trip]').forEach(b => b.addEventListener('click', () => { const u = new URL(location.href); if (b.dataset.trip) u.searchParams.set('map', b.dataset.trip); else u.searchParams.delete('map'); location.href = u.toString(); }));
     this.panel.querySelectorAll<HTMLButtonElement>('button[data-evt]').forEach(b => b.addEventListener('click', () => { const e = this.events[+b.dataset.evt!]; close(); this.onTravel({ name: e.where, x: e.x, z: e.z, note: '', seen: false }); }));
     this.panel.querySelector('.x')!.addEventListener('click', () => this.hide());
     this.panel.querySelectorAll<HTMLButtonElement>('.pl button[data-go]').forEach(b => b.addEventListener('click', () => {
