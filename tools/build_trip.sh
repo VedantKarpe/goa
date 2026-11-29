@@ -43,3 +43,4 @@ d['start'] = [s for s in starts if s in have] or [d['places'][0][0]] if d['place
 json.dump(d, open(f'web/public/data/maps/{n}.json', 'w', encoding='utf-8'), separators=(',', ':'), ensure_ascii=False)
 print(n, d['W'], 'x', d['H'], 'starts:', d['start'], '| places:', [p[0] for p in d['places']][:15])
 PY
+python tools/trip_fixes.py "$NAME"
