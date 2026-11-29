@@ -92,6 +92,47 @@ for e in els:
         for r in rings(e) if e['type'] != 'node' else []:
             if len(r) > 2 and inside(r, 0): worship.append({'r': r, 'rel': t.get('religion'), 'name': t.get('name', '')})
 print(f'{len(buildings)} buildings, {len(worship)} temples/churches, {len(roads)} roads ({sum(r["bridge"] for r in roads)} bridges), {len(paths)} paths, {len(water)} water, {len(mangroves)} mangrove, {len(marsh)} marsh areas')
+# ---- Overture (data/REG.overture.json, tools/fetch_overture.py): the machine-traced footprints of the houses
+# OpenStreetMap is missing join the mapped ones, then every outline is cut back off the roads (drawn at their mapped
+# width), so no house stands in a street. A building left with under half its ground, or under 12 m2, goes.
+OV = ROOT / f'data/{REG}.overture.json'
+OVERTURE = OV.exists() and __import__('os').environ.get('GOA_OVERTURE', '1') != '0'
+if OVERTURE:
+    from shapely.geometry import Polygon, LineString
+    from shapely.strtree import STRtree
+    def _poly(r):
+        p = Polygon(r)
+        return p if p.is_valid else p.buffer(0)
+    osm_p = [_poly(b['r']) for b in buildings]
+    tree = STRtree(osm_p); added = 0
+    for ring, h, fl, src in json.load(open(OV, encoding='utf-8'))['b']:
+        if src == 'OpenStreetMap': continue          # those are already here, with their tags
+        r = [xy(ring[i + 1], ring[i]) for i in range(0, len(ring), 2)]
+        if r[0] == r[-1]: r = r[:-1]
+        if len(r) < 3 or not inside(r, 0): continue
+        p = _poly(r)
+        if p.is_empty or p.area < 12: continue
+        if any(p.intersection(osm_p[k]).area > 0.2 * min(p.area, osm_p[k].area) for k in tree.query(p)): continue
+        a = p.area
+        lv = fl or (round(h / 3.2) if h else 0) or (1 if a < 80 else 2 if a < 400 else 3)
+        buildings.append({'r': r, 'lv': float(max(1, lv)), 'tags': {'building': 'yes'}, 'area': a})
+        added += 1
+    ribbons = [LineString(r['p']).buffer(r['w'] / 2 + 0.6, cap_style='flat') for r in roads]
+    rtree = STRtree(ribbons); keep, cut, gone = [], 0, 0
+    for b in buildings:
+        p = _poly(b['r'])
+        hit = [ribbons[k] for k in rtree.query(p) if ribbons[k].intersects(p)]
+        if hit:
+            q = p
+            for rb in hit: q = q.difference(rb)
+            if q.geom_type == 'MultiPolygon': q = max(q.geoms, key=lambda g: g.area)
+            if q.is_empty or q.geom_type != 'Polygon' or q.area < 12 or q.area < 0.5 * p.area:
+                gone += 1; continue
+            if q.area < p.area - 0.5:
+                b = dict(b, r=list(q.simplify(0.25).exterior.coords)[:-1], area=q.area); cut += 1
+        keep.append(b)
+    buildings[:] = keep
+    print(f'overture: {added} more buildings; {cut} cut back off the roads, {gone} left out (mostly in a road) -> {len(buildings)}')
 # landmarks modelled in Blender (tools/blender_*.py): each sprite replaces the plain blocks and steps under it
 LANDMARKS = []
 ALL_BUILDINGS, ALL_PATHS = list(buildings), list(paths)    # before the landmarks take their ground (the game needs both)

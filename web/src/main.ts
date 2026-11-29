@@ -99,7 +99,7 @@ async function start() {
     { const ch = d.rows[Math.floor(cy)]?.[Math.floor(cx)]; if (ch === 'S' || ch === 'B') return false; }   // nothing built on the beach sand (the shacks are their own)
     return !lmBox.some(([x0, x1, y0, y1]) => cx > x0 && cx < x1 && cy > y0 && cy < y1);
   }) };
-  const extra = infill(d, g, si).filter(([f]) => { const ch = d.rows[Math.floor(f[1])]?.[Math.floor(f[0])]; return ch !== 'S' && ch !== 'B'; }); plain.b = plain.b.concat(extra);
+  const extra = (d.ovt ? [] : infill(d, g, si)).filter(([f]) => { const ch = d.rows[Math.floor(f[1])]?.[Math.floor(f[0])]; return ch !== 'S' && ch !== 'B'; }); plain.b = plain.b.concat(extra);
   const blds = buildBuildings(plain, g, roads.segs); scene.add(blds.group);
   await loaderStep(80, 'Planting coconut palms…');
   // the landmarks' own outlines stay solid, though their plain blocks are not drawn

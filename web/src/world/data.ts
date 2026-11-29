@@ -2,7 +2,7 @@
 // Map coordinates are tiles (x east, y south; one tile is 20 m). In the 3D world: X = x * T east, Z = y * T south, Y up, metres.
 
 export const T = 20;            // metres a tile
-export const EXAG = 1.6;        // heights are drawn this much taller than they are, so Altinho reads as a hill
+export const EXAG = 1;          // heights are drawn as they are (Copernicus GLO-30)
 export const WATER_Y = 0;
 /** ?ground=raw: the ground as surveyed, unlevelled (to compare). */
 export const RAW_GROUND = typeof location !== 'undefined' && location.search.includes('ground=raw');       // the river and the sea
@@ -20,6 +20,7 @@ export interface PanjimData {
   water: Flat[]; mang: Flat[]; marsh: Flat[];
   eg: number; ew: number; eh: number; elev: number[];  // heights in metres on a grid every eg tiles
   names: string[]; places: [string, number, number][]; lm: Landmark[];
+  ovt?: number;                                      // 1: every building is a real footprint (Overture), so nothing is filled in
   named?: [string, string, number, number, number][];   // style, name, x, y (tiles), storeys (0 = unknown)
   casinos?: [string, number, number, number, number][]; // name, x, y (tiles), heading (rad), length (m)
   shops?: [string, string, number, number, number][];   // name, kind, x, y (tiles), famous (1), from OpenStreetMap
@@ -122,7 +123,7 @@ export class Ground {
         if (!this.wet[ty * W + tx]) land++;
         dm = Math.min(dm, dist[ty * W + tx]);
       }
-      const raw = this.rawHeight(i, j), flat = RAW_GROUND ? raw : raw < 12 ? raw * 0.33 : 4 + (raw - 12);   // the lowlands flat, the hills as they are
+      const raw = this.rawHeight(i, j), flat = RAW_GROUND || d.ovt ? raw : raw < 12 ? raw * 0.33 : 4 + (raw - 12);   // true heights on the accurate maps; the old ones flatten the lowlands
       const h = flat * EXAG * Math.min(1, dm / 3) + 0.6;
       // a corner touching more water than land sits under the water; between, it slopes down to it
       const f = land / 4;

@@ -81,7 +81,7 @@ for r in ZONES: put(zg, bbox(r), (r, bbox(r)))
 for r in NOGO: put(ng, bbox(r), (r, bbox(r)))
 for r in MR.water + MR.mangroves + MR.marsh: put(wg, bbox(r), (r, bbox(r)))
 for b in MR.ALL_BUILDINGS: bb = bbox(b['r']); put(bg, (bb[0] - 2, bb[1] - 2, bb[2] + 2, bb[3] + 2), (b['r'], bb))
-ROAD_K = 1.5   # the game draws streets 1.5x their mapped width, so they read and walk easily
+ROAD_K = 1.0   # the game draws streets at their mapped width
 lines = [(r['p'], r['w'] * ROAD_K / 2 + 1.2) for r in MR.roads] + [(p['p'], 1.6) for p in MR.ALL_PATHS]
 for pts, half in lines:
     for a, b in zip(pts, pts[1:]):
@@ -105,7 +105,7 @@ def clear(rect):
         if not (lo[2] < bb[0] - 3 or lo[0] > bb[2] + 3 or lo[3] < bb[1] - 3 or lo[1] > bb[3] + 3): return False
     return True
 guessed = []
-for r in MR.roads:
+for r in ([] if MR.OVERTURE else MR.roads):   # with Overture's footprints every house is a real one: nothing to guess
     if r['hw'] not in ('residential', 'living_street', 'unclassified', 'tertiary', 'secondary', 'service') or r['bridge']: continue
     for side in (-1, 1):
         rows = [0, 1] if rnd.random() < 0.3 else [0]
@@ -162,7 +162,7 @@ for jf in sorted((ROOT / 'sprites').glob('landmark_*.json')):
     lms.append({'name': base[9:], 'file': base, 'rots': rots, 'anchor': lm['anchor'], 'ppm': lm['px_per_m'], 'at': pos, 'deck': lm.get('deck_z', 0),
                 'cov': [c / TILE for c in cov['x'] + cov['y']]})
 out = {'tile': TILE, 'b': blds, 'r': roads, 'names': names, 'p': paths, 'water': polys(MR.water), 'mang': polys(MR.mangroves), 'marsh': polys(MR.marsh),
-       'eg': G, 'ew': gw, 'eh': gh, 'elev': elev, 'lm': lms,
+       'eg': G, 'ew': gw, 'eh': gh, 'elev': elev, 'lm': lms, 'ovt': 1 if MR.OVERTURE else 0,
        'places': [[nm, *tile(*MR.xy(la, lo))] for nm, la, lo, z in MR.LABELS]}   # neighbourhood names for the maps
 if MR.REG != 'panjim':
     (ROOT / 'data' / f'{MR.REG}.real.json').write_text(json.dumps(out, separators=(',', ':')), encoding='utf-8')

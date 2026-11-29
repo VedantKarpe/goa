@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { Ground, T, pts, bridgeProfiles, type PanjimData, RAW_GROUND } from './data';
 import { wear } from './wear';
 
-const ROAD_K = 1.5;                 // streets are drawn 1.5 x their mapped width, as in the canvas game
+const ROAD_K = 1.0;                 // streets are drawn at their mapped width (the houses are cut back to it)
 export interface Seg { ax: number; az: number; bx: number; bz: number; half: number; deck: number | null; deckAt?: (X: number, Z: number) => number }
 type Deck = number | null | ((s: number) => number);
 

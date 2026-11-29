@@ -67,6 +67,79 @@ function hipRoof(p: [number, number][], y: number, rise: number, color: THREE.Co
   return geo;
 }
 
+/** The rectangle an outline nearly is (most Goan houses): its middle, long axis u, across axis v, half-lengths a >= b.
+ *  Null when the outline is not close to a rectangle (fills under 80 % of its best-fitting box). */
+interface Rect { cx: number; cz: number; ux: number; uz: number; vx: number; vz: number; a: number; b: number }
+function rectOf(p: [number, number][]): Rect | null {
+  if (p.length < 4 || p.length > 10) return null;
+  let area = 0; for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length]; area += a[0] * b[1] - b[0] * a[1]; }
+  area = Math.abs(area) / 2;
+  let best: Rect | null = null, bestA = 1e18;
+  for (let i = 0; i < p.length; i++) {
+    const a = p[i], b = p[(i + 1) % p.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.5) continue;
+    const ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L, vx = -uz, vz = ux;
+    let s0 = 1e9, s1 = -1e9, t0 = 1e9, t1 = -1e9;
+    for (const q of p) { const s = q[0] * ux + q[1] * uz, t = q[0] * vx + q[1] * vz; s0 = Math.min(s0, s); s1 = Math.max(s1, s); t0 = Math.min(t0, t); t1 = Math.max(t1, t); }
+    const A = (s1 - s0) * (t1 - t0);
+    if (A < bestA) {
+      bestA = A; const sm = (s0 + s1) / 2, tm = (t0 + t1) / 2, hs = (s1 - s0) / 2, ht = (t1 - t0) / 2;
+      const cx = ux * sm + vx * tm, cz = uz * sm + vz * tm;
+      best = hs >= ht ? { cx, cz, ux, uz, vx, vz, a: hs, b: ht } : { cx, cz, ux: vx, uz: vz, vx: -ux, vz: -uz, a: ht, b: hs };
+    }
+  }
+  return best && area / bestA > 0.8 && best.b > 1.5 ? best : null;
+}
+
+/** A Mangalore-tile roof over a rectangle at height y, overhanging the walls by `o`: a hip roof (a ridge along the
+ *  middle, four slopes) or a gable roof (two slopes, the wall carried up into a triangle at either end, in `wall`).
+ *  `front` (+1 / -1 along the long axis, 0 for none): that gable end faces the street and gets the Goan frontão, a
+ *  white-edged pediment with a round vent. Everything is in one geometry with its own colours and blank texture spots. */
+function rectRoof(r: Rect, y: number, kind: 'hip' | 'gable', roof: THREE.Color, wall: THREE.Color, front: number, o = 0.65): THREE.BufferGeometry {
+  const A = r.a + o, B = r.b + o, rise = Math.min(4.2, B * 0.55);
+  const P = (s: number, t: number, h: number) => [r.cx + r.ux * s + r.vx * t, y + h, r.cz + r.uz * s + r.vz * t];
+  const pos: number[] = [], col: number[] = [], dark = roof.clone().multiplyScalar(0.82);
+  const ccx = r.cx, ccy = y + rise * 0.3, ccz = r.cz;
+  const tri = (a: number[], b: number[], c: number[], cl: THREE.Color | null, shade = true) => {
+    // keep the face pointing away from the roof's middle
+    const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    const n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+    const m = [(a[0] + b[0] + c[0]) / 3 - ccx, (a[1] + b[1] + c[1]) / 3 - ccy, (a[2] + b[2] + c[2]) / 3 - ccz];
+    if (n[0] * m[0] + n[1] * m[1] + n[2] * m[2] < 0) { const t = b; b = c; c = t; }
+    pos.push(...a, ...b, ...c);
+    const k = cl ?? (shade && n[0] + n[2] > 0 ? dark : roof);
+    for (let i = 0; i < 3; i++) col.push(k.r, k.g, k.b);
+  };
+  const quad = (a: number[], b: number[], c: number[], d: number[], cl: THREE.Color | null = null) => { tri(a, b, c, cl); tri(a, c, d, cl); };
+  if (kind === 'hip') {
+    const rl = Math.max(0.01, A - B);
+    const R0 = P(-rl, 0, rise), R1 = P(rl, 0, rise);
+    quad(P(-A, -B, 0), P(A, -B, 0), R1, R0); quad(P(-A, B, 0), P(A, B, 0), R1, R0);
+    tri(P(-A, -B, 0), P(-A, B, 0), R0, null); tri(P(A, -B, 0), P(A, B, 0), R1, null);
+  } else {
+    const R0 = P(-A, 0, rise), R1 = P(A, 0, rise);
+    quad(P(-A, -B, 0), P(A, -B, 0), R1, R0); quad(P(-A, B, 0), P(A, B, 0), R1, R0);
+    const gr = rise * r.b / B;                                                              // the gable walls, under the eaves
+    for (const sd of [-1, 1]) tri(P(sd * r.a, -r.b, 0), P(sd * r.a, r.b, 0), P(sd * r.a, 0, gr), wall);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Array(pos.length / 3 * 2).fill(0).map((_, i) => (i % 2 ? 0.6 : 0.01)), 2));
+  geo.computeVertexNormals();
+  if (kind !== 'gable' || !front) return geo;
+  // the frontão: white mouldings up both rakes of the street end, a white base band, a dark round vent, a finial
+  const out: THREE.BufferGeometry[] = [geo], s = front * (r.a + 0.12), gr = rise * r.b / B, L = Math.hypot(r.b, gr), ang = Math.atan2(gr, r.b);
+  const yaw = -Math.atan2(r.vz, r.vx);
+  const box = (l: number, h: number, w: number, t: number, hh: number, roll: number, hex: number) => {
+    const [x, yy, z] = P(s, t, hh);
+    out.push(solid(new THREE.BoxGeometry(l, h, w).rotateZ(roll).rotateY(yaw).translate(x, yy, z), hex));
+  };
+  for (const sd of [-1, 1]) box(L + 0.5, 0.32, 0.36, sd * r.b / 2, gr / 2 + 0.12, -sd * ang, 0xf6f2e8);
+  { const [x, yy, z] = P(s + front * 0.06, 0, gr * 0.42); out.push(solid(new THREE.CylinderGeometry(0.42, 0.42, 0.2, 14).rotateX(Math.PI / 2).rotateY(yaw).translate(x, yy, z), 0x2a2220)); }
+  box(0.3, 0.9, 0.3, 0, gr + 0.55, 0, 0xf6f2e8);
+  return mergeGeometries(out.map(g => g.index ? g.toNonIndexed() : g), false) ?? geo;
+}
+
 /** Is the outline convex? (a hip roof only suits a convex one) */
 function convex(p: [number, number][]): boolean {
   let sign = 0;
@@ -85,7 +158,12 @@ function skirtRoof(p: [number, number][], y: number, depth: number, rise: number
   for (let i = 0; i < p.length; i++) {
     const a = p[i], b = p[(i + 1) % p.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
     const nx = -(b[1] - a[1]) / L * inw, nz = (b[0] - a[0]) / L * inw;   // pointing into the building
-    const d0 = -0.8, d1 = Math.min(depth, L * 0.5);
+    const d0 = -0.8; let d1 = Math.min(depth, L * 0.5);
+    // the band's inner edge must stay inside the outline (else a sharp corner throws a spike of tiles out of it)
+    const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
+    const ok = (d: number) => [0.08, 0.5, 0.92].every(t => inPoly(p, a[0] + (b[0] - a[0]) * t + nx * d, a[1] + (b[1] - a[1]) * t + nz * d));
+    while (d1 > 0.6 && !ok(d1)) d1 *= 0.5;
+    if (!inPoly(p, mx + nx * 0.3, mz + nz * 0.3)) continue;
     const A0 = [a[0] + nx * d0, y, a[1] + nz * d0], B0 = [b[0] + nx * d0, y, b[1] + nz * d0], A1 = [a[0] + nx * d1, y + rise, a[1] + nz * d1], B1 = [b[0] + nx * d1, y + rise, b[1] + nz * d1];
     P.push(...A0, ...B0, ...B1, ...A0, ...B1, ...A1);
   }
@@ -187,7 +265,7 @@ function goanDetails(out: THREE.BufferGeometry[], p: [number, number][], base: n
       piece(e.L + 0.2, 0.7, 0.3, e.mx + e.nx * 0.1, base + 0.35, e.mz + e.nz * 0.1, e.ang, 0x8c7a68);                  // plinth
     }
     const e = edge(front);
-    if (e.L >= 6 && clear > 4.2) {   // a porch only where there is room before the road's edge
+    if (e.L >= 5 && clear > 3.4) {   // a porch only where there is room before the road's edge
       const W = Math.min(e.L * 0.62, 9), D = 2.6, fx = e.mx + e.nx * (D / 2 + 0.1), fz = e.mz + e.nz * (D / 2 + 0.1), fl = base + 0.6;
       piece(W, 0.6, D, fx, base + 0.3, fz, e.ang, 0xa4573c);                                                         // the porch floor, laterite red
       for (let k = 0; k <= 3; k++) {                                                                                  // its white pillars
@@ -237,7 +315,8 @@ export function buildBuildings(d: PanjimData, g: Ground, segs: { ax: number; az:
   let geos: THREE.BufferGeometry[] = [];
   const fq = d.places.find(q => q[0] === 'Fontainhas'), QX = (fq?.[1] ?? -99) * T, QZ = (fq?.[2] ?? -99) * T, QR = 180;
   const roofFlat = new THREE.Color(0xb8b2a4), roofTile = new THREE.Color(0xa8432a), white = new THREE.Color(0xfaf8f2), ochre = new THREE.Color(0xecd6a0);
-  (location.search.includes('plain') ? d.b : terraces(d.b, d.named ?? [], fq ? [fq[1], fq[2]] : undefined)).forEach(   // ?plain: the old boxes, for comparisons
+  // real footprints (Overture) stay as they are; ?plain: the old boxes, for comparisons
+  (location.search.includes('plain') || d.ovt ? d.b : terraces(d.b, d.named ?? [], fq ? [fq[1], fq[2]] : undefined)).forEach(   // ?plain: the old boxes, for comparisons
     ([f, lv, kind, area], idx) => {
     const p = pts(f).map(([x, y]) => [x * T, y * T] as [number, number]);
     if (p.length < 3) return;
@@ -272,17 +351,30 @@ export function buildBuildings(d: PanjimData, g: Ground, segs: { ax: number; az:
       wallUV(geo, base);
       colorGeo(geo, wall, tiled ? (NEW_LOOK ? roofTile.clone().offsetHSL(((idx * 37) % 11 - 5) * 0.004, 0, ((idx * 53) % 9 - 4) * 0.02) : roofTile) : style === 'modern' ? new THREE.Color(0x9a9c9e) : kind === 1 ? white : roofFlat);
       geos.push(geo);
+      // which side faces the street, and how much room there is before the road's edge
+      let front = 0, fd = 1e9; for (let i = 0; i < p.length; i++) { const a = p[i], b2 = p[(i + 1) % p.length]; const dd = streetDist((a[0] + b2[0]) / 2, (a[1] + b2[1]) / 2); if (dd < fd) { fd = dd; front = i; } }
+      const roofCol = NEW_LOOK ? roofTile.clone().offsetHSL(((idx * 37) % 11 - 5) * 0.003, 0, ((idx * 53) % 9 - 4) * 0.012) : roofTile;
       if (tiled) {
+        // an ordinary house that is (nearly) a rectangle gets a real Goan roof: a hip roof with its ridge, or a gable
+        // roof, the gable end on the street dressed as a frontão; other shapes keep the hip/skirt roofs below
+        const rc = !kind && !style ? rectOf(p) : null;
+        if (rc) {
+          const hsh = ((idx * 2654435761) >>> 0) % 100, gable = storeys <= 2 && area < 400 && hsh < (rc.a / rc.b > 1.25 ? 50 : 25);   // gables on houses; big blocks keep a hip
+          const fa = p[front], fb = p[(front + 1) % p.length], el = Math.hypot(fb[0] - fa[0], fb[1] - fa[1]) || 1;
+          const along = ((fb[0] - fa[0]) * rc.ux + (fb[1] - fa[1]) * rc.uz) / el;
+          const endOn = Math.abs(along) < 0.5 ? Math.sign(((fa[0] + fb[0]) / 2 - rc.cx) * rc.ux + ((fa[1] + fb[1]) / 2 - rc.cz) * rc.uz) : 0;
+          geos.push(rectRoof(rc, base + h, gable ? 'gable' : 'hip', roofCol, wall, gable && fd < 30 ? endOn : 0));
+        } else {
         // a hip roof over simple shapes; a band of tiles all round the eaves over L, U and courtyard shapes
         const rise = style === 'church' ? Math.max(4, Math.sqrt(area) * 0.3) : Math.min(style === 'pub' ? 6 : 3.2, Math.sqrt(area) * 0.22);
         const r = convex(p) && p.length <= 8 ? hipRoof(p, base + h, rise, roofTile) : skirtRoof(p, base + h, 7, Math.min(rise, 3.5), roofTile);
         wallUV(r, 0); if (!convex(p) || p.length > 8) { const uv = r.attributes.uv as THREE.BufferAttribute; for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.01, 0.6); }
         geos.push(r);
+        }
       }
       const cx = p.reduce((a, q) => a + q[0], 0) / p.length, cz = p.reduce((a, q) => a + q[1], 0) / p.length;
       if (NEW_LOOK && !kind && style !== 'church' && style !== 'temple' && convex(p) && p.length <= 8) {
         const flats = style === 'modern' || storeys >= 3 && area > 250;
-        let front = 0, fd = 1e9; for (let i = 0; i < p.length; i++) { const a = p[i], b2 = p[(i + 1) % p.length]; const dd = streetDist((a[0] + b2[0]) / 2, (a[1] + b2[1]) / 2); if (dd < fd) { fd = dd; front = i; } }
         if (flats || area < 700) goanDetails(geos, p, base, h, storeys, flats, front, tiled ? roofTile : roofFlat, idx, fd);
       }
       if (style === 'church') {
