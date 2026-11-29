@@ -30,7 +30,7 @@ export function build(ctx: AreaContext): AreaInstance {
   const box = (l: number, h: number, w: number, x: number, y: number, z: number, c: number, ry = 0) => tint(new THREE.BoxGeometry(l, h, w).rotateY(ry).translate(x, y, z), c);
 
   const boats: THREE.Object3D[] = [];
-  const C = DP.circle, gy = (x: number, z: number) => Math.max(0.6, ctx.g.heightAt(x, z));
+  const C = DP.circle, gy = (x: number, z: number) => ctx.g.groundAt(x, z);
 
   // ---- the souvenir stalls by the parking: shells, caps, sunglasses, coconut-shell monkeys ----
   const stalls: THREE.BufferGeometry[] = [], awn = [0xd0342c, 0x2f7fc1, 0xf2c230, 0x2c9a52, 0xe07ab0, 0xe8732a];

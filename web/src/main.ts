@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { loadPanjim, Ground, T } from './world/data';
 import { showLoader, loaderStep, loaderBar, hideLoader } from './ui/loader';
-import { buildTerrain, buildWater, waterTime } from './world/terrain';
+import { buildTerrain, buildWater, buildStreams, waterTime } from './world/terrain';
 import { buildRoads, StreetIndex } from './world/roads';
 import { buildBuildings, BuildingIndex, windowsLit, cullChunks } from './world/buildings';
 import type { LazyChunks } from './world/lazy';
@@ -115,7 +115,7 @@ async function start() {
   // the same drawn shoreline
   const solidGround = (X: number, Z: number) => { const s = si.at(X, Z); return (!!s && s.deck === null) || bi.solid(X, Z, 9); };   // a bank 9 m round every building, so none stands in the water
   const drawnLand = (X: number, Z: number) => (solidGround(X, Z) ? 1 : g.landAt(X, Z));
-  const terrain = buildTerrain(d, g, solidGround); scene.add(terrain, buildWater(d, g));
+  const terrain = buildTerrain(d, g, solidGround); scene.add(terrain, buildWater(d, g)); if (d.streams) scene.add(buildStreams(d, g));
   const atalGlow = new THREE.MeshBasicMaterial({ color: 0xd8d6d0 });
   for (const l of d.lm) for (const [x, y] of l.at) {
     const m = rawModel(l.name); if (!m) continue;

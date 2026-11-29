@@ -30,14 +30,14 @@ export class Signals {
         // a pole on the left of the traffic coming IN along this street, 9 m back from the junction
         const E = net.edge(e); if (E.len < 20) continue;
         const p = net.at(e, 9), off = (E.width * 1.5) / 2 + 1.2;
-        const x = p.x - p.dz * off, z = p.z + p.dx * off, y = Math.max(0.6, g.heightAt(x, z));
+        const x = p.x - p.dz * off, z = p.z + p.dx * off, y = g.groundAt(x, z);
         if (blocked(x, z)) continue;           // never inside a building
         const face = Math.atan2(p.dz, p.dx);   // lamps face away from the junction, toward the oncoming cars
         const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -face), new THREE.Vector3(1, 1, 1));
         pole.push(m);
         // a white stop line across the incoming half of the road, just before the zebra crossing
         const sp = net.at(e, 13), hw = (E.width * 1.5) / 2, lx = sp.x - sp.dz * hw / 2, lz = sp.z + sp.dx * hw / 2;
-        stops.push(new THREE.Matrix4().compose(new THREE.Vector3(lx, Math.max(0.6, g.heightAt(lx, lz)) + 0.29, lz), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -face), new THREE.Vector3(1, 1, hw - 0.6)));
+        stops.push(new THREE.Matrix4().compose(new THREE.Vector3(lx, g.groundAt(lx, lz) + 0.29, lz), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -face), new THREE.Vector3(1, 1, hw - 0.6)));
         heads.push({ j, dir: Math.atan2(-p.dz, -p.dx), m });   // the direction the cars on this approach drive
       }
     });

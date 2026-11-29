@@ -27,7 +27,7 @@ export function build(ctx: AreaContext): AreaInstance {
   const group = new THREE.Group(); group.name = 'oldgoa';
   const og = oldGoaAt(ctx.d); if (!og) return { group };
   const parts: THREE.BufferGeometry[] = [];
-  const gy = (x: number, z: number) => Math.max(0.6, ctx.g.heightAt(x, z));
+  const gy = (x: number, z: number) => ctx.g.groundAt(x, z);
   // a building in its own frame: f along its length (towards its facade), s across; `ang` turns that frame in the world
   const frame = (cx: number, cz: number, ang: number) => {
     const fx = Math.cos(ang), fz = Math.sin(ang), sx = -fz, sz = fx, base = gy(cx, cz), rot = -ang;

@@ -29,7 +29,7 @@ function ribbon(line: [number, number][], width: number, g: Ground, lift: number
     const a = pl[Math.max(0, i - 1)], b = pl[Math.min(pl.length - 1, i + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
     const nx = -(b[1] - a[1]) / L, nz = (b[0] - a[0]) / L, [x, z] = pl[i];
     for (const s of [-1, 1]) {
-      const X = x + nx * h * s, Z = z + nz * h * s, y = dk !== null ? dk : Math.max(0.6, g.heightAt(RAW_GROUND ? X : x, RAW_GROUND ? Z : z)) + lift;   // level from side to side (the middle's height); never under the river at the bank
+      const X = x + nx * h * s, Z = z + nz * h * s, y = dk !== null ? dk : g.groundAt(RAW_GROUND ? X : x, RAW_GROUND ? Z : z) + lift;   // level from side to side (the middle's height); never under the river at the bank
       P.push(X, y, Z); U?.push(acc);
     }
     if (i) { const k = base + (i - 1) * 2; I.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); }
@@ -149,7 +149,7 @@ export function buildRoads(d: PanjimData, g: Ground): { group: THREE.Group; segs
           if (pr.D >= 20) { ribbon([ko[i], ko[i + 1]], MED / 2, g, 0.36, null, kerb, kerbI); ribbon([go[i], go[i + 1]], 0.4, g, 0.4, null, green, greenI); }
           else {   // a low striped kerb down the middle, orange bollards on it (as at Miramar)
             const n0 = kbU.length; ribbon([ko[i], ko[i + 1]], MED / 2, g, 0.3, null, kb, kbI, i * 4, kbU); for (let q = n0; q < kbU.length; q++) kbT.push(redKerb(nameI) ? 1 : 0);
-            if (pr.side > 0) for (let t = 0; t < 1; t += 0.75) { const x = go[i][0] + (go[i + 1][0] - go[i][0]) * t, z = go[i][1] + (go[i + 1][1] - go[i][1]) * t; bollards.push(new THREE.Matrix4().makeTranslation(x, Math.max(0.6, g.heightAt(x, z)) + 0.3, z)); }
+            if (pr.side > 0) for (let t = 0; t < 1; t += 0.75) { const x = go[i][0] + (go[i + 1][0] - go[i][0]) * t, z = go[i][1] + (go[i + 1][1] - go[i][1]) * t; bollards.push(new THREE.Matrix4().makeTranslation(x, g.groundAt(x, z) + 0.3, z)); }
           }
         }
       }

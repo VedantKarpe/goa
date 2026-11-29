@@ -2,7 +2,7 @@
 // what the map says grows there) and one flat sheet for the river and the sea.
 import * as THREE from 'three';
 import { LazyChunks } from './lazy';
-import { Ground, T, WATER_Y, type PanjimData } from './data';
+import { Ground, T, WATER_Y, pts, inPoly, type PanjimData } from './data';
 import { NEW_LOOK } from './look';
 
 const TILE_COL: Record<string, [number, number, number]> = {
@@ -60,7 +60,7 @@ export function buildTerrain(d: PanjimData, g: Ground, solidAt: (X: number, Z: n
   for (let v = 0; v < pos.count; v++) {
     const X = pos.getX(v), Z = pos.getZ(v), tx = X / T, ty = Z / T;
     const land = solidAt(X, Z) ? 1 : landAt(tx, ty), k = smooth(0.42, 0.58, land);   // the bank is built up under riverside streets
-    const hl = Math.max(0.6, g.heightAt(X, Z));
+    const hl = g.groundAt(X, Z);
     // under a street the ground sits a little lower than the road surface, so grass never pokes through it
     pos.setY(v, -2.2 + (hl + 2.2) * k - (solidAt(X, Z) ? 0.35 : 0));
     const i = Math.min(W - 1, Math.floor(tx)), j = Math.min(H - 1, Math.floor(ty));
@@ -176,11 +176,14 @@ function newWater(d: PanjimData, g: Ground): THREE.MeshPhongMaterial {
   }
   const data = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) data[i] = Math.round(Math.min(1, f[i]) * 255);
   const tex = new THREE.DataTexture(data, W, H, THREE.RedFormat); tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true;
+  // exactly which tiles are water (for a lake map, where the land below the lake must stay dry)
+  const wd = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) wd[i] = g.wet[i] ? 255 : 0;
+  const wetTex = new THREE.DataTexture(wd, W, H, THREE.RedFormat); wetTex.magFilter = wetTex.minFilter = THREE.LinearFilter; wetTex.needsUpdate = true;
   const mat = new THREE.MeshPhongMaterial({ color: 0x1f6a86, specular: 0x4a5c66, shininess: 140 });
   mat.onBeforeCompile = sh => {
-    sh.uniforms.uTime = waterTime; sh.uniforms.uLand = { value: tex }; sh.uniforms.uSize = { value: new THREE.Vector2(d.W * T, d.H * T) };
+    sh.uniforms.uTime = waterTime; sh.uniforms.uLand = { value: tex }; sh.uniforms.uSize = { value: new THREE.Vector2(d.W * T, d.H * T) }; sh.uniforms.uLake = { value: d.wl !== undefined ? 1 : 0 }; sh.uniforms.uWet = { value: wetTex };
     sh.vertexShader = 'varying vec3 vW;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vW = (modelMatrix * vec4(position, 1.0)).xyz;');
-    sh.fragmentShader = `uniform float uTime; uniform sampler2D uLand; uniform vec2 uSize;
+    sh.fragmentShader = `uniform float uTime; uniform sampler2D uLand; uniform vec2 uSize; uniform float uLake; uniform sampler2D uWet;
 varying vec3 vW;
 float wh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float wn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -190,6 +193,7 @@ float waves(vec2 p) { return wn(p * 0.09 + vec2(uTime * 0.05, uTime * 0.02)) * 0
       .replace('#include <color_fragment>', `#include <color_fragment>
       vec2 uv = vW.xz / uSize;
       float near = (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) ? 0.0 : texture2D(uLand, uv).r;
+      if (uLake > 0.5 && texture2D(uWet, uv).r < 0.5) discard;   // a lake map: the valleys below the lake are dry land, not under it
       vec3 deep = vec3(0.07, 0.30, 0.42), mid = vec3(0.10, 0.45, 0.52), shallow = vec3(0.28, 0.66, 0.62);
       vec3 col = mix(deep, mid, smoothstep(0.0, 0.25, near));
       col = mix(col, shallow, smoothstep(0.25, 0.55, near));
@@ -208,4 +212,34 @@ float waves(vec2 p) { return wn(p * 0.09 + vec2(uTime * 0.05, uTime * 0.02)) * 0
   };
   mat.customProgramCacheKey = () => 'water-new';
   return mat;
+}
+
+/** Rivers, canals and streams on a lake map (below the lake, or in the hills): a ribbon of water lying on the ground
+ *  along each one's line from OpenStreetMap, its banks a little darker, all in one mesh. */
+export function buildStreams(d: PanjimData, g: Ground): THREE.Mesh {
+  const P: number[] = [], C: number[] = [], water = new THREE.Color(0x2f7f96), bank = new THREE.Color(0x5a6a48);
+  const dam = d.crest ? pts(d.crest.poly) : null;
+  const push = (x: number, z: number, c: THREE.Color) => { P.push(x, g.heightAt(x, z) + 0.25, z); C.push(c.r, c.g, c.b); };
+  for (const [f, w] of d.streams ?? []) {
+    const p: [number, number][] = []; for (let i = 0; i + 1 < f.length; i += 2) p.push([f[i] * T, f[i + 1] * T]);
+    // a point every 8 m, so the ribbon follows the ground
+    const q: [number, number][] = [];
+    for (let i = 1; i < p.length; i++) { const [ax, az] = p[i - 1], [bx, bz] = p[i], L = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(L / 8)); for (let k = 0; k < n; k++) q.push([ax + (bx - ax) * k / n, az + (bz - az) * k / n]); }
+    if (p.length) q.push(p[p.length - 1]);
+    for (let i = 1; i < q.length; i++) {
+      const [ax, az] = q[i - 1], [bx, bz] = q[i], L = Math.hypot(bx - ax, bz - az) || 1, nx = -(bz - az) / L, nz = (bx - ax) / L;
+      if (dam && (inPoly(dam, ax / T, az / T) || inPoly(dam, bx / T, bz / T))) continue;   // through the dam it runs in its tunnel
+      const wet = (x: number, z: number) => g.wet[Math.min(g.H - 1, Math.max(0, Math.floor(z / T))) * g.W + Math.min(g.W - 1, Math.max(0, Math.floor(x / T)))];
+      if (wet(ax, az) && wet(bx, bz)) continue;   // under the lake: nothing to draw
+      for (const [h0, h1, c] of [[-w / 2 - 1, -w / 2, bank], [-w / 2, w / 2, water], [w / 2, w / 2 + 1, bank]] as [number, number, THREE.Color][]) {
+        push(ax + nx * h0, az + nz * h0, c); push(bx + nx * h0, bz + nz * h0, c); push(bx + nx * h1, bz + nz * h1, c);
+        push(ax + nx * h0, az + nz * h0, c); push(bx + nx * h1, bz + nz * h1, c); push(ax + nx * h1, az + nz * h1, c);
+      }
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
+  geo.computeVertexNormals();
+  const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }));
+  m.receiveShadow = true; m.name = 'streams'; return m;
 }

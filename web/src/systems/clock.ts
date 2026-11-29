@@ -82,7 +82,7 @@ export class Clock {
       const mat = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -4 });
       this.glow = new THREE.InstancedMesh(new THREE.PlaneGeometry(18, 18).rotateX(-Math.PI / 2), mat, this.spots.length);
       const M = new THREE.Matrix4();
-      this.spots.forEach((p, k) => { M.makeTranslation(p.x, Math.max(0.6, g.heightAt(p.x, p.z)) + 0.25, p.z); this.glow!.setMatrixAt(k, M); this.glow!.setColorAt(k, new THREE.Color(0)); });
+      this.spots.forEach((p, k) => { M.makeTranslation(p.x, g.groundAt(p.x, p.z) + 0.25, p.z); this.glow!.setMatrixAt(k, M); this.glow!.setColorAt(k, new THREE.Color(0)); });
       this.glow.frustumCulled = false; this.glow.renderOrder = 2; this.glow.visible = false; this.lamps.add(this.glow);
       for (const m of [this.heads.material, this.tubes.material] as THREE.MeshBasicMaterial[]) m.toneMapped = false;   // the lamps themselves stay bright and glow
     }

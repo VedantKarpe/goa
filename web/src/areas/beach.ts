@@ -27,7 +27,7 @@ function board(text: string, sub: string): THREE.CanvasTexture {
 export function build(ctx: AreaContext, which = 'Calangute'): AreaInstance {
   const group = new THREE.Group(); group.name = 'beach';
   const parts: THREE.BufferGeometry[] = [], lights: THREE.BufferGeometry[] = [];
-  const gy = (x: number, z: number) => Math.max(0.6, ctx.g.heightAt(x, z));
+  const gy = (x: number, z: number) => ctx.g.groundAt(x, z);
   // which beach this is: the nearest to where the area was asked for (the registry makes one area per beach)
   const beaches = beachesOn(ctx.d); if (!beaches.length) return { group };
   const b = beaches.find(q => q.name === which) ?? beaches[0];

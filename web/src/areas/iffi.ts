@@ -30,7 +30,7 @@ const GOLD = 0xe8b23a, PEA = 0x1f5fb0, TEAL = 0x1a9a8a, MAG = 0xc2267a;
 export function build(ctx: AreaContext): AreaInstance {
   const group = new THREE.Group(); group.name = 'iffi';
   const at = iffiAt(ctx.d); if (!at) return { group };
-  const gy = (x: number, z: number) => Math.max(0.6, ctx.g.heightAt(x, z));
+  const gy = (x: number, z: number) => ctx.g.groundAt(x, z);
   const solid: THREE.BufferGeometry[] = [], bulbs: THREE.BufferGeometry[] = [], flags: THREE.BufferGeometry[] = [], wire: number[] = [];
 
   // the streets round the venue (within reach), nearest first

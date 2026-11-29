@@ -18,7 +18,7 @@ export function build(ctx: AreaContext): AreaInstance {
   const group = new THREE.Group(); group.name = 'kingfisher';
   const at = kingfisherAt(ctx.d, ctx.segs); if (!at) return { group };
   const parts: THREE.BufferGeometry[] = [];
-  const gy = (x: number, z: number) => Math.max(0.6, ctx.g.heightAt(x, z));
+  const gy = (x: number, z: number) => ctx.g.groundAt(x, z);
   let g0 = 0; for (let a = 0; a < 6.28; a += 0.5) for (const r of [0, 8, 16]) g0 = Math.max(g0, gy(at.x + Math.cos(a) * r, at.z + Math.sin(a) * r));   // the house's floor: the highest ground under it
   // which way is the sea: the direction from the villa where the ground first turns to water
   let sea = 0, best = 1e9;
@@ -84,7 +84,7 @@ export function build(ctx: AreaContext): AreaInstance {
   for (let k = 0; k < 16; k++) {
     const f = k < 8 ? 12 + (k % 4) * 5 : -R + 4 + (k % 8) * 8, s = k < 8 ? (k < 4 ? -22 : 22) : (k % 2 ? -R + 3 : R - 3);
     const x = at.x + fx * f + sx * s, z = at.z + fz * f + sz * s;
-    parts.push(palmGeo.clone().rotateY(k * 1.3).translate(x, Math.max(0.6, ctx.g.heightAt(x, z)), z));
+    parts.push(palmGeo.clone().rotateY(k * 1.3).translate(x, ctx.g.groundAt(x, z), z));
   }
   const mesh = new THREE.Mesh(mergeGeometries(parts)!, new THREE.MeshLambertMaterial({ vertexColors: true }));
   mesh.castShadow = true; mesh.receiveShadow = true; group.add(mesh);
@@ -95,7 +95,7 @@ export function build(ctx: AreaContext): AreaInstance {
     lines: ['No entry, baba. Private property. You can take photo from the gate only.',
       'Big parties they used to have here, men. Film stars, cricketers, everybody. Now it is quiet.',
       'New owners now, but everyone still calls it Kingfisher Villa. Tourists come daily just to see the gate.'] }];
-  const guard = ctx.figure(cast[0]); guard.position.set(gx, Math.max(0.6, ctx.g.heightAt(gx, gz)) + 0.15, gz); group.add(guard);
+  const guard = ctx.figure(cast[0]); guard.position.set(gx, ctx.g.groundAt(gx, gz) + 0.15, gz); group.add(guard);
   let said = 0;
   return {
     group,

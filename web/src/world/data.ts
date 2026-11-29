@@ -21,6 +21,9 @@ export interface PanjimData {
   eg: number; ew: number; eh: number; elev: number[];  // heights in metres on a grid every eg tiles
   names: string[]; places: [string, number, number][]; lm: Landmark[];
   ovt?: number;                                      // 1: every building is a real footprint (Overture), so nothing is filled in
+  wl?: number;                                       // a lake map: the lake's level above the sea (m); it is the water level here, heights are true
+  streams?: [Flat, number][];                        // ... rivers and streams below it, drawn on the ground: line (tiles), width m
+  crest?: { p: Flat; top: number; slope: number; poly: Flat };   // ... an earth dam: its crest line, height over the lake, face slope, outline
   named?: [string, string, number, number, number][];   // style, name, x, y (tiles), storeys (0 = unknown)
   casinos?: [string, number, number, number, number][]; // name, x, y (tiles), heading (rad), length (m)
   shops?: [string, string, number, number, number][];   // name, kind, x, y (tiles), famous (1), from OpenStreetMap
@@ -123,13 +126,27 @@ export class Ground {
         if (!this.wet[ty * W + tx]) land++;
         dm = Math.min(dm, dist[ty * W + tx]);
       }
-      const raw = this.rawHeight(i, j), flat = RAW_GROUND || d.ovt ? raw : raw < 12 ? raw * 0.33 : 4 + (raw - 12);   // true heights on the accurate maps; the old ones flatten the lowlands
+      const raw = this.rawHeight(i, j) - (d.wl ?? 0), flat = RAW_GROUND || d.ovt || d.wl !== undefined ? raw : raw < 12 ? raw * 0.33 : 4 + (raw - 12);   // true heights on the accurate maps; the old ones flatten the lowlands
       const h = flat * EXAG * Math.min(1, dm / 3) + 0.6;
       // a corner touching more water than land sits under the water; between, it slopes down to it
       const f = land / 4;
       this.corner[j * (W + 1) + i] = f >= 0.75 ? h : f <= 0.25 ? -2.2 : -2.2 + (h + 2.2) * (f - 0.25) / 0.5;
     }
+    if (d.crest) this.dam(d.crest);
     if (!RAW_GROUND) this.levelStreets(d);
+  }
+
+  /** An earth dam: the ground inside its outline (and close to its crest) is raised to a bank, level along the crest
+   *  and sloping down its face at `slope`, never lower than the ground already there. */
+  private dam(c: NonNullable<PanjimData['crest']>) {
+    const line = pts(c.p), poly = pts(c.poly), W = this.W;
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const [x, y] of poly) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+    const dl = (x: number, y: number) => { let b = 1e9; for (let k = 1; k < line.length; k++) { const [ax, ay] = line[k - 1], [bx, by] = line[k], vx = bx - ax, vy = by - ay, L2 = vx * vx + vy * vy || 1e-9, t = Math.max(0, Math.min(1, ((x - ax) * vx + (y - ay) * vy) / L2)); b = Math.min(b, Math.hypot(ax + vx * t - x, ay + vy * t - y)); } return b * T; };
+    for (let j = Math.max(0, Math.floor(y0) - 6); j <= Math.min(this.H, Math.ceil(y1) + 6); j++) for (let i = Math.max(0, Math.floor(x0) - 6); i <= Math.min(W, Math.ceil(x1) + 6); i++) {
+      const k = j * (W + 1) + i; if (this.corner[k] < -1) continue;    // the lake's side stays in the lake
+      const dd = dl(i, j); if (dd > 30 && !inPoly(poly, i, j)) continue;   // a crest 14 m wide: wider than a ground square, so it shows
+      this.corner[k] = Math.max(this.corner[k], c.top - c.slope * Math.max(0, dd - 14));
+    }
   }
 
   /** Streets lie flat in the ground: each street's height is smoothed along its length, and the ground under it (and a
@@ -149,7 +166,7 @@ export class Ground {
         }
       });
     }
-    for (let idx = 0; idx < C.length; idx++) if (best[idx] < 1e9 && C[idx] > 0) C[idx] = Math.max(0.6, tgt[idx]);
+    for (let idx = 0; idx < C.length; idx++) if (best[idx] < 1e9 && (d.wl !== undefined ? C[idx] > -1 : C[idx] > 0)) C[idx] = d.wl !== undefined ? tgt[idx] : Math.max(0.6, tgt[idx]);   // a lake map's valleys lie below the water
   }
 
   /** The surveyed height in metres at tile position (x, y). */
@@ -158,6 +175,10 @@ export class Ground {
     const i = fx | 0, j = fy | 0, tx = fx - i, ty = fy - j, e = (a: number, b: number) => d.elev[(j + b) * d.ew + i + a];
     return Math.max(0, (e(0, 0) * (1 - tx) + e(1, 0) * tx) * (1 - ty) + (e(0, 1) * (1 - tx) + e(1, 1) * tx) * ty);
   }
+
+  /** Where things stand: the ground's height, but never under the shore line (0.6 m) on the sea maps; on a lake map the
+   *  valleys below the lake are really lower, so there is no floor. */
+  groundAt(X: number, Z: number): number { return this.d.wl !== undefined ? this.heightAt(X, Z) : Math.max(0.6, this.heightAt(X, Z)); }
 
   /** The ground's drawn height (metres) at world position (X, Z). */
   heightAt(X: number, Z: number): number {
@@ -183,7 +204,7 @@ export class Ground {
  *  14 m more); a short creek bridge in town is level with the road at its two ends, so the street runs straight on. */
 export function bridgeDeck(g: Ground, line: [number, number][], flags: number): number {
   let L = 0; for (let i = 1; i < line.length; i++) L += Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]);
-  const end = (p: [number, number]) => Math.max(0.6, g.heightAt(p[0], p[1])) + 0.2;
+  const end = (p: [number, number]) => g.groundAt(p[0], p[1]) + 0.2;
   const ends = Math.max(end(line[0]), end(line[line.length - 1]));
   if (L < 160 && !(flags & 8)) return ends;
   return Math.max(5, ends + 0.1) + ((flags & 8) ? 14 : 0);
@@ -202,7 +223,7 @@ export function bridgeProfiles(d: PanjimData, g: Ground): Map<Flat, (s: number) 
     return { f: r[0], flags: r[2], line, L, k0: key(p[0][0], p[0][1]), k1: key(p[p.length - 1][0], p[p.length - 1][1]), D: 0 };
   });
   const at = new Map<string, number[]>(); B.forEach((b, i) => { for (const k of [b.k0, b.k1]) { const a = at.get(k) ?? []; a.push(i); at.set(k, a); } });
-  const ground = (p: [number, number]) => Math.max(0.6, g.heightAt(p[0], p[1])) + 0.2;
+  const ground = (p: [number, number]) => g.groundAt(p[0], p[1]) + 0.2;
   const joined = (b: typeof B[number], k: string) => (at.get(k) ?? []).length > 1;
   for (const b of B) {
     const atal = (b.flags & 8) !== 0, ends = Math.max(ground(b.line[0]), ground(b.line[b.line.length - 1]));
