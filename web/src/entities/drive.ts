@@ -35,6 +35,8 @@ export class Drive {
   riding: Car | null = null;
   /** Speed (m/s, + forward). */
   v = 0;
+  /** How hard the car hit something this frame (0: nothing, 1: a big crash), for the sound and the camera shake. */
+  bump = 0;
 
   /** Every car parked along the kerbs (the street scenery): any of them can be driven away. */
   private kerb: ParkedCar[];
@@ -137,7 +139,12 @@ export class Drive {
     const dx = Math.cos(c.h) * this.v * dt, dz = Math.sin(c.h) * this.v * dt;
     const [nx, nz] = step(c.x, c.z, dx, dz);
     const moved = Math.hypot(nx - c.x, nz - c.z), want = Math.hypot(dx, dz);
-    if (want > 0.05 && moved < want * 0.4) this.v *= -0.25;    // hit a wall: bump back
+    this.bump = 0;
+    if (want > 0.02 && moved < want * 0.4) {   // straight into something: bounce back, harder the faster you were going
+      this.bump = Math.min(1, Math.abs(this.v) / 18); this.v *= -0.3;
+    } else if (want > 0.02 && moved < want * 0.92) {   // a glancing hit: slide along it and lose some speed
+      this.v *= 0.94; this.bump = Math.min(0.25, Math.abs(this.v) / 80);
+    }
     c.x = nx; c.z = nz;
     c.obj.position.set(c.x, standY(c.x, c.z), c.z); c.obj.rotation.y = -c.h;
     for (const w of c.wheels) w.rotation.z -= this.v * dt / 0.32;

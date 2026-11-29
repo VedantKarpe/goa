@@ -28,6 +28,7 @@ import { SalesAssistants } from './entities/salesAssistants';
 import { Bubbles, type Thing } from './ui/bubbles';
 import { Guide } from './ui/guide';
 import { Passport } from './ui/passport';
+import { Obstacles, carCircles } from './systems/obstacles';
 import { titosAt } from './areas/titosSpot';
 import { Ambience } from './systems/ambience';
 import { Music } from './systems/music';
@@ -227,6 +228,21 @@ async function start() {
   const mapX = document.getElementById('mapX')!; mapX.addEventListener('click', () => { if (whats) closeWhats(); else map.close(); });
   setInterval(() => { mapX.style.display = map.isBig && !whats ? 'block' : 'none'; }, 200);
   const pets = new Pets(net, (x, z) => g.heightAt(x, z), (x, z) => move.free(x, z) && !si.at(x, z)); scene.add(pets.group);
+  // the car you drive is car-sized: its four corners must be on open ground and its body clear of trees, posts and other
+  // cars; a hit at an angle slides along, as walking does
+  let shake = 0;
+  const carStep = (x: number, z: number, dx: number, dz: number): [number, number] => {
+    const c = drive.riding, h = c ? c.h : Math.atan2(dz, dx), hx = Math.cos(h), hz = Math.sin(h);
+    const ok = (X: number, Z: number) => {
+      for (const [a, b] of [[3, 1.2], [3, -1.2], [-3, 1.2], [-3, -1.2], [3.4, 0]]) if (!move.free(X + hx * a - hz * b, Z + hz * a + hx * b)) return false;
+      for (const k of carCircles(X, Z, h, 7, 1.35)) if (move.obs?.hit(k.x, k.z, k.r, c ?? undefined, move.alive)) return false;
+      return true;
+    };
+    if (!ok(x, z)) return [x + dx, z + dz];   // already wedged in (just got in beside a wall): let it drive out
+    if (ok(x + dx, z + dz)) return [x + dx, z + dz];
+    for (const a of [0.3, -0.3, 0.6, -0.6, 0.9, -0.9]) { const cs = Math.cos(a), sn = Math.sin(a), mx = (dx * cs - dz * sn) * cs, mz = (dx * sn + dz * cs) * cs; if (ok(x + mx, z + mz)) return [x + mx, z + mz]; }
+    return [x, z];
+  };
   const drive = new Drive(net, (x, z) => g.heightAt(x, z), (x, z) => move.free(x, z), streetLife.parked); scene.add(drive.group);
   const boats = new Boats(g, d.casinos ?? []); scene.add(boats.group);
   const pumps = new Pumps(net, g, (x, z) => !bi.solid(x, z, 9) && !g.isWet(x, z) && !si.at(x, z)); scene.add(pumps.group);
@@ -346,7 +362,7 @@ async function start() {
   const smallStuff = [bikes.group, cows.group, pumps.group, traffic.group, drive.group, pets.group];   // (people show and hide themselves)
   const shopTag = document.createElement('div'); shopTag.id = 'shopTag'; document.body.appendChild(shopTag);
   shopTag.style.cssText = 'position:fixed;left:50%;top:14px;transform:translateX(-50%);background:#7a1e1ee6;color:#fff4d8;font:600 14px Georgia,serif;padding:4px 12px;border-radius:6px;border:2px solid #f2c230;display:none;pointer-events:none;z-index:5';
-  (window as unknown as { rk: unknown }).rk = { bubbles, guide, passport, get walkTo() { return walkTo; }, look, rentals, areaMgr, cows, THREE, d, g, si, bi, signals, scene, renderer, rig, child, day, traffic, people, quests, st, get pos() { return [px, pz]; }, set pos(v: number[]) { px = v[0]; pz = v[1]; } };
+  (window as unknown as { rk: unknown }).rk = { bubbles, guide, passport, get walkTo() { return walkTo; }, look, rentals, areaMgr, cows, THREE, d, g, si, bi, signals, scene, renderer, rig, child, day, traffic, people, quests, st, move, get drive() { return drive; }, carStep: (x: number, z: number, dx: number, dz: number) => carStep(x, z, dx, dz), get pos() { return [px, pz]; }, set pos(v: number[]) { px = v[0]; pz = v[1]; } };
   // the sun's disc (a soft glowing sprite, not fogged)
   const sunDisc = (() => {
     const cv = document.createElement('canvas'); cv.width = cv.height = 128; const c = cv.getContext('2d')!;
@@ -385,6 +401,18 @@ async function start() {
   startDay(true);
   // the squares around where the child starts are built now; the rest of Goa as the child travels (or in idle moments)
   blds.lazy.ensure(px, pz, 700); (terrain.userData.lazy as LazyChunks).ensure(px, pz, 1500);
+  // what you can bump into besides walls: trunks, posts, signals, bollards, the parked cars, traffic, taxis and cows
+  {
+    const obs = new Obstacles();
+    obs.addFrom(treeGroup, 0.5);
+    scene.traverse(o => { if (o.name === 'street lights' || o.name === 'signals') obs.addFrom(o, 0.3); if (o.name === 'bollards') obs.addFrom(o, 0.35, 0); });
+    for (const pc of streetLife.parked) for (const c of carCircles(pc.x, pc.z, pc.h, 7, 1.4, pc)) obs.add(c);
+    const R: Record<string, number> = { bus: 1.7, car: 1.4 };
+    obs.moving.push(() => traffic.list.flatMap(v => carCircles(v.x, v.z, Math.atan2(v.hz, v.hx), v.len, R[v.kind] ?? 0.6, v)));
+    obs.moving.push(() => drive.list.flatMap(c => carCircles(c.x, c.z, c.h, 7, 1.4, c)));
+    obs.moving.push(() => cows.list.map(c => ({ x: c.x, z: c.z, r: 1 })));
+    move.obs = obs; move.alive = c => !(c.tag && typeof c.tag === 'object' && 'start' in (c.tag as object)) || (c.tag as { mesh: unknown }).mesh !== null;   // a kerb car driven away is gone
+  }
   await loaderStep(100, 'Aao, welcome to Goa!'); hideLoader();
   const frame = (dt: number) => {
     const night = day.night;
@@ -415,7 +443,8 @@ async function start() {
         if (Math.abs(diff) < 2.3) { thr = mag; steer = Math.max(-1, Math.min(1, diff * 1.8)); }   // ahead or to a side: go and turn
         else { thr = -mag; steer = 0; }                                                              // straight back: brake, then reverse
       }
-      drive.update(dt, thr, steer, (x, z, dx, dz) => move.step(x, z, dx, dz), (x, z) => move.standY(x, z));
+      drive.update(dt, thr, steer, carStep, (x, z) => move.standY(x, z));
+      if (drive.bump > 0.05) { sfx.thud(drive.bump); shake = Math.max(shake, drive.bump * 0.9); if (drive.bump > 0.6) sfx.crash(); }
       px = drive.riding.x; pz = drive.riding.z; child.heading = drive.riding.h; rig.chase(drive.riding.h, dt);
       drive.lights(day.dark);
     } else if (traffic.riding) {
@@ -527,6 +556,7 @@ async function start() {
     if (input.tiltDelta) { rig.tiltBy(input.tiltDelta); input.tiltDelta = 0; }
     if (input.zoomDelta) { rig.zoom(input.zoomDelta); input.zoomDelta = 0; }
     rig.update(dt, child.obj.position, app.clientWidth / Math.max(1, app.clientHeight));
+    if (shake > 0.01) { rig.camera.position.x += (Math.random() - 0.5) * shake; rig.camera.position.y += (Math.random() - 0.5) * shake; shake *= Math.pow(0.02, dt); }
     // the sun follows the child so its shadows are always sharp where you are
     // the sun crosses from east (morning) to west (evening), low early and late
     const sa = Math.max(0.2, Math.min(Math.PI - 0.2, (day.min - 360) / 720 * Math.PI)), sh = Math.max(0.6, Math.sin(sa))   // never so low that poles and palms cast long stripes across the town;

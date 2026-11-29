@@ -36,5 +36,7 @@ export const sfx = {
   step: () => { tone(140 + Math.random() * 40, 0.05, 'triangle', 0.018); },
   wave: () => { noise(1.8, 0.025); },
   bark: () => { tone(460, 0.09, 'square', 0.04, -180); tone(440, 0.1, 'square', 0.04, -170, 0.16); },
+  /** A bump: a car into a wall or another car, louder the harder (0 to 1). */
+  thud: (k: number) => { noise(0.14, 0.06 * k); tone(85, 0.2, 'sine', 0.12 * k, -35); },
   hurt: () => { tone(160, 0.25, 'sawtooth', 0.05, -60); },
 };

@@ -3,8 +3,10 @@
 import { Ground, T } from '../world/data';
 import type { BuildingIndex } from '../world/buildings';
 import type { StreetIndex } from '../world/roads';
+import type { Obstacles } from './obstacles';
 
-export const BODY = 0.9;   // metres
+export const BODY = 0.9;   // metres (against buildings)
+export const R_CHILD = 0.45;   // the child's body against trees, posts, cars and cows
 
 export class Movement {
   /** Land beyond the map (an area such as Dona Paula): walkable, at its own height. */
@@ -12,7 +14,15 @@ export class Movement {
   private extraAt(X: number, Z: number) {
     for (const e of this.extra) if (e.free(X, Z)) return e; return null; }
 
+  /** Trees, posts, cars, cows (set once the scenery is built). */
+  obs: Obstacles | null = null;
+  /** Which kept obstacles still count (a kerb car driven away no longer does). */
+  alive: (c: { tag?: unknown }) => boolean = () => true;
+
   constructor(private g: Ground, private bi: BuildingIndex, private si: StreetIndex) {}
+
+  /** Open for a body of radius r: the ground (free) and nothing in the way. */
+  clear(X: number, Z: number, r = R_CHILD, skip?: unknown): boolean { return this.free(X, Z) && !this.obs?.hit(X, Z, r, skip, this.alive); }
 
   free(X: number, Z: number): boolean {
     if (this.extraAt(X, Z) && !this.si.at(X, Z)) return true;
@@ -31,10 +41,12 @@ export class Movement {
       const nx = x + dx, nz = z + dz;
       if (out(nx, nz) < out(x, z) || this.si.at(nx, nz) || this.free(nx, nz)) return [nx, nz];
     }
-    if (this.free(x + dx, z + dz)) return [x + dx, z + dz];
+    // already touching something (a tree you were dropped beside)? then only the ground counts, so you can walk away
+    const ok = this.obs?.hit(x, z, R_CHILD, undefined, this.alive) ? (X: number, Z: number) => this.free(X, Z) : (X: number, Z: number) => this.clear(X, Z);
+    if (ok(x + dx, z + dz)) return [x + dx, z + dz];
     for (const a of [0.35, -0.35, 0.7, -0.7, 1.05, -1.05, 1.4, -1.4]) {
       const c = Math.cos(a), s = Math.sin(a), mx = (dx * c - dz * s) * c, mz = (dx * s + dz * c) * c;
-      if (this.free(x + mx, z + mz)) return [x + mx, z + mz];
+      if (ok(x + mx, z + mz)) return [x + mx, z + mz];
     }
     return [x, z];
   }
