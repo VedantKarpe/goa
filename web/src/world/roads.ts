@@ -3,6 +3,9 @@
 import { NEW_LOOK } from './look';
 import * as THREE from 'three';
 import { Ground, T, pts, bridgeProfiles, type PanjimData, RAW_GROUND } from './data';
+
+/** Each of Atal Setu's two carriageways: two lanes, 8.5 m kerb to kerb (a 3 m median between them). */
+const ATAL_LANE = 8.5;
 import { wear } from './wear';
 
 const ROAD_K = 1.0;                 // streets are drawn at their mapped width (the houses are cut back to it)
@@ -133,7 +136,7 @@ export function buildRoads(d: PanjimData, g: Ground): { group: THREE.Group; segs
     const pq = pair.get(ri), bridge = (flags & 1) !== 0;
     const one = !!pq && pq.D < 13;            // the two halves of one ordinary road (OSM splits some): meet in the middle, a broken centre line
     const pr = one ? undefined : pq;          // a real dual carriageway: a median between the halves
-    const width = (d.r[ri][6] = bridge ? w * 1.15 : one ? Math.max(5, pq!.D * 1.02) : pr ? Math.max(6.5, Math.min(w * ROAD_K, pr.D - MED)) : w * ROAD_K);   // the drawn width, kept for the traffic lanes and parked cars   // a half of a divided road fits beside its other half
+    const width = (d.r[ri][6] = (flags & 8) ? ATAL_LANE : bridge ? w * 1.15 : one ? Math.max(5, pq!.D * 1.02) : pr ? Math.max(6.5, Math.min(w * ROAD_K, pr.D - MED)) : w * ROAD_K);   // the drawn width, kept for the traffic lanes and parked cars   // a half of a divided road fits beside its other half
     // a bridge is held level: at the height of the higher of its two ends, and never lower than 5 m over the water
     const prof = bridge ? profiles.get(f) ?? null : null;
     const deck: Deck = prof, shift = (k: number): Deck => (prof ? (s: number) => prof(s) + k : null);

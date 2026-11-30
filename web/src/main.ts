@@ -5,6 +5,7 @@ import { loadPanjim, Ground, T } from './world/data';
 import { showLoader, loaderStep, loaderBar, hideLoader } from './ui/loader';
 import { buildTerrain, groundShade, buildWater, buildStreams, waterTime } from './world/terrain';
 import { buildRoads, StreetIndex } from './world/roads';
+import { buildBridges } from './world/bridges';
 import { buildBuildings, BuildingIndex, windowsLit, cullChunks } from './world/buildings';
 import type { LazyChunks } from './world/lazy';
 import { buildTrees } from './world/trees';
@@ -123,7 +124,9 @@ async function start() {
   groundShade.at = (X, Z) => bi.solid(X, Z, 3) ? 0.35 : bi.solid(X, Z, 6) ? 0.6 : bi.solid(X, Z, 10) ? 0.84 : 1;
   const terrain = buildTerrain(d, g, solidGround); scene.add(terrain, buildWater(d, g)); if (d.streams) scene.add(buildStreams(d, g));
   const atalGlow = new THREE.MeshBasicMaterial({ color: 0xd8d6d0 });
+  scene.add(buildBridges(d, g, atalGlow));   // girders, piers and parapets under every bridge; Atal Setu's pylons and cables
   for (const l of d.lm) for (const [x, y] of l.at) {
+    if (l.name === 'atalsetu') continue;   // built from its plan in world/bridges.ts
     const m = rawModel(l.name); if (!m) continue;
     const X = x * T, Z = y * T, sg = si.at(X, Z), deck = sg?.deckAt ? sg.deckAt(X, Z) : sg?.deck;
     m.position.set(X, deck ?? g.heightAt(X, Z), Z); m.traverse(o => { o.receiveShadow = true; }); scene.add(m);

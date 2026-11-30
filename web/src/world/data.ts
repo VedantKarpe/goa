@@ -210,6 +210,26 @@ export function bridgeDeck(g: Ground, line: [number, number][], flags: number): 
   return Math.max(5, ends + 0.1) + ((flags & 8) ? 14 : 0);
 }
 
+/** Atal Setu: its deck over the river (metres; it stands about 15 m higher than the two older Mandovi bridges) and the
+ *  grade of its approach viaducts. */
+export const ATAL_DECK = 26, ATAL_GRADE = 0.045;
+/** The ends of Atal Setu's cable-stayed main bridge (from its outline in OpenStreetMap), Panjim end first, in world metres. */
+export function atalMain(d: PanjimData): [[number, number], [number, number]] {
+  const [clat, clon] = d.centre, kx = 111320 * Math.cos(clat * Math.PI / 180), ky = 110540;
+  const w = (la: number, lo: number): [number, number] => [(lo - clon) * kx + d.W * T / 2, (clat - la) * ky + d.H * T / 2];
+  return [w(15.4979, 73.83733), w(15.50591, 73.83662)];
+}
+/** The point `s` metres along a line. */
+export function pointOn(line: [number, number][], s: number): [number, number] {
+  let acc = 0;
+  for (let i = 1; i < line.length; i++) {
+    const [ax, az] = line[i - 1], [bx, bz] = line[i], l = Math.hypot(bx - ax, bz - az);
+    if (acc + l >= s) { const t = (s - acc) / (l || 1); return [ax + (bx - ax) * t, az + (bz - az) * t]; }
+    acc += l;
+  }
+  return line[line.length - 1];
+}
+
 /** Height profiles for every bridge (keyed by its line in the map data): a function of the distance along the line.
  *  A bridge rises from road level over a ramp where it meets an ordinary road, and stays at the shared height where it
  *  joins another bridge piece, so flyovers made of several pieces run as one deck. A short creek bridge between two
@@ -231,7 +251,68 @@ export function bridgeProfiles(d: PanjimData, g: Ground): Map<Flat, (s: number) 
     b.D = low ? ends : Math.max(5, ends + 0.1) + (atal ? 14 : 0);
   }
   const out = new Map<Flat, (s: number) => number>();
+  // Atal Setu and everything built on to it (its approach viaducts, slip roads and the Porvorim elevated corridor) as one
+  // structure, as built: the deck stands ATAL_DECK m over the river along the cable-stayed main bridge and comes down the
+  // viaducts at a steady grade to each place where it lands on an ordinary road; elsewhere it runs on piers a few metres
+  // over the ground.
+  const inAtal = new Set<number>();
+  B.forEach((b, i) => { if (b.flags & 8) inAtal.add(i); });   // both carriageways
+  if (inAtal.size) {
+    const todo = [...inAtal];
+    while (todo.length) { const i = todo.pop()!; for (const k of [B[i].k0, B[i].k1]) for (const j of at.get(k) ?? []) if (!inAtal.has(j)) { inAtal.add(j); todo.push(j); } }
+    // the lowest the deck may be at each joint: rising from each landing at the grade (shortest way along the structure)
+    const V = new Map<string, number>(), ptOf = new Map<string, [number, number]>();
+    for (const i of inAtal) { const b = B[i]; ptOf.set(b.k0, b.line[0]); ptOf.set(b.k1, b.line[b.line.length - 1]); }
+    for (const [k, p] of ptOf) if ((at.get(k) ?? []).filter(j => inAtal.has(j)).length === 1) V.set(k, ground(p));
+    for (let pass = 0; pass < 80; pass++) {   // Bellman-Ford over the few dozen pieces
+      let moved = false;
+      for (const i of inAtal) {
+        const b = B[i], v0 = V.get(b.k0) ?? Infinity, v1 = V.get(b.k1) ?? Infinity;
+        if (v0 + ATAL_GRADE * b.L < v1 - 1e-6) { V.set(b.k1, v0 + ATAL_GRADE * b.L); moved = true; }
+        if (v1 + ATAL_GRADE * b.L < v0 - 1e-6) { V.set(b.k0, v1 + ATAL_GRADE * b.L); moved = true; }
+      }
+      if (!moved) break;
+    }
+    const main = atalMain(d), mainD = (x: number, z: number) => {
+      const [ax, az] = main[0], [bx, bz] = main[1], dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
+      return Math.hypot(x - ax - dx * t, z - az - dz * t);
+    };
+    // the ground under the structure, with the bumps of the tree canopy in the elevation data taken out (the highest
+    // point within 60 m either way: the deck then rides over the hillside in one smooth line, never into it)
+    const step = 4, W = 15, raw = new Map<number, number[]>(), env = new Map<number, number[]>();
+    for (const i of inAtal) {
+      const b = B[i], n = Math.max(1, Math.ceil(b.L / step)), G: number[] = [];
+      for (let q = 0; q <= n; q++) G.push(ground(pointOn(b.line, b.L * q / n)));
+      raw.set(i, G); env.set(i, G.map((_, q) => { let m = -Infinity; for (let k = Math.max(0, q - W); k <= Math.min(n, q + W); k++) m = Math.max(m, G[k]); return m; }));
+    }
+    const Hs = new Map<number, number[]>();
+    for (const i of inAtal) {
+      const b = B[i], v0 = V.get(b.k0) ?? 5, v1 = V.get(b.k1) ?? 5, G = raw.get(i)!, E = env.get(i)!, n = G.length - 1, H: number[] = [];
+      for (let q = 0; q <= n; q++) {
+        const sq = b.L * q / n, p = pointOn(b.line, sq);
+        const rise = Math.min(v0 + ATAL_GRADE * sq, v1 + ATAL_GRADE * (b.L - sq));          // up from the landings
+        const top = Math.max(E[q] + 6, ATAL_DECK - ATAL_GRADE * mainD(p[0], p[1]));          // over the river, or on piers over the land
+        H.push(Math.min(rise, top));
+      }
+      // no dips (a valley between two ridges is bridged straight across), then smoothed over 40 m
+      for (let pass = 0; pass < 2; pass++) { for (let q = 1; q <= n; q++) H[q] = Math.max(H[q], H[q - 1] - ATAL_GRADE * b.L / n); for (let q = n - 1; q >= 0; q--) H[q] = Math.max(H[q], H[q + 1] - ATAL_GRADE * b.L / n); }
+      const S = H.map((_, q) => { let a = 0, c = 0; for (let k = Math.max(0, q - 5); k <= Math.min(n, q + 5); k++) { a += H[k]; c++; } return a / c; });
+      S[0] = H[0]; S[n] = H[n];
+      Hs.set(i, S);
+    }
+    // where pieces meet, they meet at one height: each end eases to the joint's average over its last 30 m
+    const jointH = new Map<string, number[]>();
+    for (const i of inAtal) { const b = B[i], H = Hs.get(i)!; for (const [k, h] of [[b.k0, H[0]], [b.k1, H[H.length - 1]]] as [string, number][]) { const a = jointH.get(k) ?? []; a.push(h); jointH.set(k, a); } }
+    for (const i of inAtal) {
+      const b = B[i], H = Hs.get(i)!, G = raw.get(i)!, n = H.length - 1, avg = (k: string) => { const a = jointH.get(k)!; return a.reduce((x, y) => x + y, 0) / a.length; };
+      const d0 = avg(b.k0) - H[0], d1 = avg(b.k1) - H[n], ease = Math.max(1, Math.min(n, Math.round(30 / (b.L / n))));
+      for (let q = 0; q <= n; q++) H[q] += d0 * Math.max(0, 1 - q / ease) + d1 * Math.max(0, 1 - (n - q) / ease);
+      for (let q = 0; q <= n; q++) H[q] = Math.max(H[q], G[q] + 0.2);   // never into the ground
+      out.set(b.f, sq => { const u = Math.max(0, Math.min(n, sq / b.L * n)), q = Math.min(n - 1, Math.floor(u)), t = u - q; return H[q] + (H[q + 1] - H[q]) * t; });
+    }
+  }
   for (const b of B) {
+    if (inAtal.has(B.indexOf(b))) continue;
     const endH = (k: string, p: [number, number]) => joined(b, k) ? Math.max(...(at.get(k) ?? []).map(i => B[i].D)) : ground(p);
     const H0 = endH(b.k0, b.line[0]), H1 = endH(b.k1, b.line[b.line.length - 1]), D = b.D, L = b.L;
     if (L > 500 && !(b.flags & 8)) {
