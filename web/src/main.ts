@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { loadPanjim, Ground, T } from './world/data';
 import { showLoader, loaderStep, loaderBar, hideLoader } from './ui/loader';
-import { buildTerrain, buildWater, buildStreams, waterTime } from './world/terrain';
+import { buildTerrain, groundShade, buildWater, buildStreams, waterTime } from './world/terrain';
 import { buildRoads, StreetIndex } from './world/roads';
 import { buildBuildings, BuildingIndex, windowsLit, cullChunks } from './world/buildings';
 import type { LazyChunks } from './world/lazy';
@@ -66,7 +66,10 @@ async function start() {
   const app = document.getElementById('app')!;
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   // draw at least 1.5x the screen's pixels (2x on phones) so edges come out smooth
-  renderer.setPixelRatio(Math.min(2, Math.max(1.5, devicePixelRatio)));
+  const basePR = Math.min(2, Math.max(1.5, devicePixelRatio));
+  renderer.setPixelRatio(basePR);
+  let pixelMode = location.search.includes('pixel'); try { pixelMode ||= localStorage.getItem('rk-pixel') === '1'; } catch { /* private mode */ }
+  const pixelPR = () => Math.min(1, 360 / Math.max(1, app.clientHeight));   // about 360 pixels from top to bottom, whatever the screen
   renderer.toneMapping = THREE.NoToneMapping;   // flat, bold cartoon colour (no film grading)
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   app.appendChild(renderer.domElement);
@@ -115,6 +118,8 @@ async function start() {
   // the same drawn shoreline
   const solidGround = (X: number, Z: number) => { const s = si.at(X, Z); return (!!s && s.deck === null) || bi.solid(X, Z, 9); };   // a bank 9 m round every building, so none stands in the water
   const drawnLand = (X: number, Z: number) => (solidGround(X, Z) ? 1 : g.landAt(X, Z));
+  // soft contact shadows: the ground darkens close to every wall, most in the first metres (baked into the ground's colours)
+  groundShade.at = (X, Z) => bi.solid(X, Z, 3) ? 0.35 : bi.solid(X, Z, 6) ? 0.6 : bi.solid(X, Z, 10) ? 0.84 : 1;
   const terrain = buildTerrain(d, g, solidGround); scene.add(terrain, buildWater(d, g)); if (d.streams) scene.add(buildStreams(d, g));
   const atalGlow = new THREE.MeshBasicMaterial({ color: 0xd8d6d0 });
   for (const l of d.lm) for (const [x, y] of l.at) {
@@ -128,7 +133,7 @@ async function start() {
       m.add(strip);
     }
   }
-  const treeGroup = buildTrees(d, g, bi, si); scene.add(treeGroup);
+  const treeGroup = buildTrees(d, g, bi, si, blds.list); scene.add(treeGroup);
   await loaderStep(88, 'Parking the cars, waking up the people…');
 
   const child = new Child(); scene.add(child.obj);
@@ -315,7 +320,10 @@ async function start() {
 
   const places = d.places.map(([n, x, y]) => ({ n, X: x * T, Z: y * T }));
   const look = new Look(renderer, scene, rig.camera);
-  const resize = () => { renderer.setSize(app.clientWidth, app.clientHeight, false); look.setSize(app.clientWidth, app.clientHeight, renderer.getPixelRatio()); };
+  const resize = () => {
+    if (pixelMode) renderer.setPixelRatio(pixelPR());
+    renderer.setSize(app.clientWidth, app.clientHeight, false); look.setSize(app.clientWidth, app.clientHeight, renderer.getPixelRatio());
+  };
   addEventListener('resize', resize); resize();
   await loaderStep(97, 'Building the streets around you…');
 
@@ -352,6 +360,16 @@ async function start() {
   const ambience = new Ambience(), music = new Music();
   const churches = (d.named ?? []).filter(q => q[0] === 'church').map(q => [q[2] * T, q[3] * T] as [number, number]);
   let where = { sea: 0, road: 0, trees: 0, church: 0, night: 0, minute: 0 }, whereT = 0;
+  // pixel-art mode (▦): the world drawn about 360 pixels tall and scaled up with hard pixels; kept on this device only
+  const bPixel = document.getElementById('bPixel')!;
+  const setPixel = (on: boolean) => {
+    pixelMode = on; try { localStorage.setItem('rk-pixel', on ? '1' : '0'); } catch { /* private mode */ }
+    renderer.domElement.style.imageRendering = on ? 'pixelated' : '';
+    if (!on) renderer.setPixelRatio(basePR);
+    look.setPixel(on); resize(); bPixel.classList.toggle('off', !on);
+  };
+  bPixel.addEventListener('click', e => { (e.currentTarget as HTMLElement).blur(); setPixel(!pixelMode); });
+  setPixel(pixelMode);
   const bSound = document.getElementById('bSound')!, bMusic = document.getElementById('bMusic')!;
   const showAudio = () => { bSound.textContent = isSoundOn() ? '🔊' : '🔇'; bMusic.textContent = music.on ? '🎵' : '🎵'; bMusic.classList.toggle('off', !music.on); bSound.classList.toggle('off', !isSoundOn()); };
   bSound.addEventListener('click', e => { (e.currentTarget as HTMLElement).blur(); unlockAudio(); setSound(!isSoundOn()); showAudio(); });
@@ -646,6 +664,7 @@ async function start() {
     frame(Math.min(0.05, dt));
     if (dt > (LIGHT ? 1 / 22 : 1 / 28)) { slow++; fast = 0; } else if (dt < (LIGHT ? 1 / 29 : 1 / 57)) { fast++; slow = 0; }
     if (slow > 60 && look.degrade()) slow = 0;   // too slow: first drop an effect, then draw fewer pixels
+    if (pixelMode) { slow = fast = 0; return; }   // pixel-art mode has its own fixed resolution
     if (slow > 60 && pr > minPR) { pr = Math.max(minPR, pr - 0.25); renderer.setPixelRatio(pr); resize(); slow = 0; }
     if (fast > 180 && pr < maxPR) { pr = Math.min(maxPR, pr + 0.25); renderer.setPixelRatio(pr); resize(); fast = 0; }
   });

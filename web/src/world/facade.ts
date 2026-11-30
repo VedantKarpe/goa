@@ -47,10 +47,26 @@ export function facadeMaterial(map: THREE.Texture, night: { value: number }): TH
         vec2 cell = floor(vMapUv);
         float lit = step(0.45, fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453));
         float glass = fac.a * step(fac.r, 0.2) * step(0.001, vMapUv.y);
+      `)
+      .replace('#include <color_fragment>', `#include <color_fragment>
         // terracotta roof slopes: rows of Mangalore tiles (courses at even heights, joints staggered row by row)
         if (vWn2.y > 0.25 && vWn2.y < 0.97 && diffuseColor.r > diffuseColor.g * 1.5) {
           float row = floor(vWp2.y * 2.6), fy = fract(vWp2.y * 2.6), fj = fract((vWp2.x + vWp2.z) * 1.4 + row * 0.5);
           diffuseColor.rgb *= (fy < 0.2 ? 0.78 : 1.0 - 0.06 * fy) * (fj < 0.07 ? 0.88 : 1.0);
+          // every tile a little different, and old roofs patchy with monsoon black and a touch of moss
+          vec2 tcell = vec2(floor((vWp2.x + vWp2.z) * 1.4 + row * 0.5), row);
+          float th = fract(sin(dot(tcell, vec2(41.3, 289.1))) * 43758.5453);
+          diffuseColor.rgb *= 0.8 + 0.34 * th;
+          float patchy = fract(sin(dot(floor(vWp2.xz * 0.35), vec2(12.7, 78.2))) * 43758.5453);
+          float soot = smoothstep(0.35, 0.9, fract(sin(dot(floor(vWp2.xz * 0.6), vec2(7.1, 31.7))) * 9341.7) * patchy);
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.5, 0.46, 0.42), soot * 0.7);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.34, 0.20), smoothstep(0.86, 1.0, th * patchy) * 0.45);
+        }
+        // walls: monsoon grime rising from the ground, strongest in the first metre
+        if (abs(vWn2.y) < 0.5) {
+          float up = vMapUv.y * 4.2;   // metres above the plot
+          float grime = (1.0 - smoothstep(0.0, 1.4, up)) * (0.75 + 0.25 * fract(sin(floor(vWp2.x * 0.7 + vWp2.z * 0.7) * 17.3) * 431.7));
+          diffuseColor.rgb *= 1.0 - grime * 0.38;
         }
       `)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>

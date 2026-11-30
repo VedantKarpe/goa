@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Ground, T, type PanjimData } from './data';
-import type { BuildingIndex } from './buildings';
+import type { BuildingIndex, Building } from './buildings';
 import type { StreetIndex } from './roads';
 import { NEW_LOOK } from './look';
 
@@ -96,7 +96,46 @@ function rainTreeGeo(crown: number, bloom: number): THREE.BufferGeometry {
   return mergeGeometries(parts)!;
 }
 
-export function buildTrees(d: PanjimData, g: Ground, bi: BuildingIndex, si: StreetIndex): THREE.Group {
+/** A tulsi vrindavan: the square plinth in a Goan front yard, whitewashed with a painted band, the holy basil on top. */
+function tulsiGeo(): THREE.BufferGeometry {
+  return mergeGeometries([
+    tinted(new THREE.BoxGeometry(1.1, 0.25, 1.1).translate(0, 0.12, 0), 0xb8b0a0).toNonIndexed(),
+    tinted(new THREE.BoxGeometry(0.8, 0.9, 0.8).translate(0, 0.7, 0), 0xf2ece0).toNonIndexed(),
+    tinted(new THREE.BoxGeometry(0.84, 0.16, 0.84).translate(0, 0.62, 0), 0xc8402a).toNonIndexed(),
+    tinted(new THREE.BoxGeometry(0.95, 0.12, 0.95).translate(0, 1.2, 0), 0xe8a838).toNonIndexed(),
+    tinted(new THREE.IcosahedronGeometry(0.45, 0).scale(1, 1.2, 1).translate(0, 1.65, 0), 0x3f7a30).toNonIndexed(),
+  ])!;
+}
+
+/** A scooter on its stand: a coloured body, a black seat, two small wheels and the handlebar. */
+function scooterGeo(col: number): THREE.BufferGeometry {
+  const w = (x: number) => tinted(new THREE.CylinderGeometry(0.28, 0.28, 0.12, 10).rotateX(Math.PI / 2).translate(x, 0.28, 0), 0x1c1c1c).toNonIndexed();
+  return mergeGeometries([
+    w(-0.6), w(0.65),
+    tinted(new THREE.BoxGeometry(1.1, 0.35, 0.42).translate(-0.15, 0.55, 0), col).toNonIndexed(),
+    tinted(new THREE.BoxGeometry(0.55, 0.12, 0.36).translate(-0.3, 0.8, 0), 0x222222).toNonIndexed(),
+    tinted(new THREE.BoxGeometry(0.18, 0.75, 0.38).translate(0.55, 0.65, 0), col).toNonIndexed(),
+    tinted(new THREE.BoxGeometry(0.06, 0.06, 0.65).translate(0.6, 1.08, 0), 0x2a2a2a).toNonIndexed(),
+  ])!;
+}
+
+/** A fishing canoe pulled up on the sand: a long dark hull, a painted band, the outrigger float on its two booms. */
+function canoeGeo(band: number): THREE.BufferGeometry {
+  // the hull: a long box narrowing to a raised point at each end, dark tarred wood with a painted band along the gunwale
+  const hull = new THREE.BoxGeometry(6.4, 0.75, 1.05, 8, 1, 1), hp = hull.attributes.position;
+  for (let i = 0; i < hp.count; i++) { const x = hp.getX(i), t = Math.abs(x) / 3.2; hp.setZ(i, hp.getZ(i) * (1 - Math.pow(t, 3) * 0.85)); if (hp.getY(i) > 0) hp.setY(i, hp.getY(i) + t * t * 0.35); }
+  hull.computeVertexNormals(); hull.translate(0, 0.42, 0);
+  return mergeGeometries([
+    tinted(hull, 0x3a2c22).toNonIndexed(),
+    tinted(new THREE.BoxGeometry(5.2, 0.16, 1.1).translate(0, 0.72, 0), band).toNonIndexed(),
+    tinted(new THREE.BoxGeometry(4.8, 0.06, 0.8).translate(0, 0.8, 0), 0x5a4636).toNonIndexed(),
+    tinted(new THREE.BoxGeometry(0.1, 0.1, 2.6).translate(-1.4, 0.75, 1.3), 0x6a5a48).toNonIndexed(),
+    tinted(new THREE.BoxGeometry(0.1, 0.1, 2.6).translate(1.4, 0.75, 1.3), 0x6a5a48).toNonIndexed(),
+    tinted(new THREE.CylinderGeometry(0.16, 0.16, 4.2, 6).rotateZ(Math.PI / 2).translate(0, 0.3, 2.6), 0x5a4a38).toNonIndexed(),
+  ])!;
+}
+
+export function buildTrees(d: PanjimData, g: Ground, bi: BuildingIndex, si: StreetIndex, houses: Building[] = []): THREE.Group {
   const group = new THREE.Group(); group.name = 'trees';
   let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const spots = (letter: string, per: number) => {
@@ -113,17 +152,17 @@ export function buildTrees(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
   // trees are grouped into map squares 240 m across, one instanced mesh each, so the squares off-screen or far away are
   // skipped entirely (a single mesh for the whole town meant every tree was drawn every frame)
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: !NEW_LOOK });   // the new look: soft rounded shading
-  const place = (geo: THREE.BufferGeometry, list: [number, number][], scale: [number, number]) => {
+  const place = (geo: THREE.BufferGeometry, list: ([number, number] | [number, number, number])[], scale: [number, number], shade = true) => {
     const C = 240, cells = new Map<number, [number, number][]>();
-    for (const q of list) { const k = Math.floor(q[0] / C) * 4096 + Math.floor(q[1] / C); let a = cells.get(k); if (!a) cells.set(k, a = []); a.push(q); }
+    for (const q of list) { const k = Math.floor(q[0] / C) * 4096 + Math.floor(q[1] / C); let a = cells.get(k); if (!a) cells.set(k, a = []); a.push(q as [number, number]); }
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
     for (const [k, items] of cells) {
       const mesh = new THREE.InstancedMesh(geo, mat, items.length);
-      items.forEach(([X, Z], i) => {
-        const sc = scale[0] + rnd() * (scale[1] - scale[0]);
-        q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * Math.PI * 2);
+      items.forEach((it, i) => {
+        const [X, Z] = it, sc = scale[0] + rnd() * (scale[1] - scale[0]);
+        q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), (it as number[])[2] ?? rnd() * Math.PI * 2);
         m.compose(p.set(X, g.heightAt(X, Z), Z), q, s.set(sc, sc, sc)); mesh.setMatrixAt(i, m);
-        if (NEW_LOOK) mesh.setColorAt(i, new THREE.Color().setScalar(0.82 + rnd() * 0.32));   // no two trees quite the same shade
+        if (NEW_LOOK && shade) mesh.setColorAt(i, new THREE.Color().setScalar(0.82 + rnd() * 0.32));   // no two trees quite the same shade
       });
       mesh.computeBoundingSphere();
       mesh.userData.cell = [(Math.floor(k / 4096) + 0.5) * C, ((k % 4096) + 0.5) * C];   // for hiding far squares
@@ -167,5 +206,43 @@ export function buildTrees(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
   }
   place(rainTreeGeo(0x3c6a2e, 0x4c7a34), ave, [0.75, 1.05]);
   place(rainTreeGeo(0x3c6a2e, 0xe0482a), ave2, [0.7, 0.95]);
+  // the yards: around every ordinary house a coconut palm or two, flowering bushes, now and then a tulsi vrindavan in
+  // front, and a scooter parked by the wall (each spot clear of every house and street)
+  const yp: [number, number][] = [], yb: [number, number][] = [], yt: [number, number][] = [], ys: [number, number, number][][] = [[], [], [], []];
+  const clear = (X: number, Z: number, r: number) => !bi.solid(X, Z, r) && !si.at(X, Z) && !g.isWet(X, Z);
+  for (const h of houses) {
+    const [x0, z0, x1, z1] = h.bb, w = x1 - x0, dz = z1 - z0;
+    if (w * dz > 600 || w * dz < 30) continue;
+    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, R = Math.max(w, dz) / 2;
+    // a spot in this house's yard: a few tries round the house at the given distance from its walls
+    const spot = (gap: () => number, r: number): [number, number, number] | null => {
+      for (let k = 0; k < 6; k++) { const a = rnd() * Math.PI * 2, d2 = Math.min(w, dz) / 2 + gap(); const X = cx + Math.cos(a) * (w / 2 + gap() * 0.5 + (d2 - Math.min(w, dz) / 2)), Z = cz + Math.sin(a) * (dz / 2 + gap() * 0.5 + (d2 - Math.min(w, dz) / 2)); if (clear(X, Z, r)) return [X, Z, a]; }
+      return null;
+    };
+    void R;
+    let q2: [number, number, number] | null;
+    if (rnd() < 0.6 && (q2 = spot(() => 3 + rnd() * 4, 2.5))) yp.push([q2[0], q2[1]]);
+    if (rnd() < 0.25 && (q2 = spot(() => 4 + rnd() * 5, 2.8))) yp.push([q2[0], q2[1]]);
+    if (rnd() < 0.6 && (q2 = spot(() => 1.6 + rnd() * 2.5, 1.1))) yb.push([q2[0], q2[1]]);
+    if (rnd() < 0.25 && (q2 = spot(() => 2 + rnd() * 2, 1.3))) yt.push([q2[0], q2[1]]);
+    if (rnd() < 0.3 && (q2 = spot(() => 1.1, 0.8))) ys[Math.floor(rnd() * 4)].push([q2[0], q2[1], q2[2] + Math.PI / 2]);
+  }
+  place(NEW_LOOK ? palm2Geo() : palmGeo(), yp, [0.8, 1.15]);
+  place(bushGeo(), yb, [0.55, 0.9]);
+  place(tulsiGeo(), yt, [0.95, 1.05], false);
+  [0xc8302a, 0x2a5fb0, 0xf2f0e8, 0x3a3a3c].forEach((c, k) => place(scooterGeo(c), ys[k], [1, 1], false));
+  // fishing canoes pulled up on the beaches, bows to the sea, every few dozen metres along the water's edge
+  const boats: [number, number, number][] = [], bands = [0xd8402a, 0x2a7fc0, 0xe8b838];
+  const boatsBy: [number, number, number][][] = [[], [], []];
+  for (let y = 1; y < d.H - 1; y++) for (let x = 1; x < d.W - 1; x++) {
+    if (d.rows[y][x] !== 'B' || rnd() > 0.09) continue;
+    let sx = 0, sz = 0; for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (d.rows[y + ay][x + ax] === 'W') { sx += ax; sz += ay; }
+    if (!sx && !sz) continue;   // only at the water's edge
+    const X = (x + 0.5) * T + sx * 7, Z = (y + 0.5) * T + sz * 7;   // at the waterline, just above the wet sand
+    if (bi.solid(X, Z, 3) || si.at(X, Z)) continue;
+    const a = -Math.atan2(sz, sx) + (rnd() - 0.5) * 0.5;
+    boats.push([X, Z, a]); boatsBy[boats.length % 3].push([X, Z, a]);
+  }
+  boatsBy.forEach((b, k) => place(canoeGeo(bands[k]), b, [0.9, 1.1], false));
   return group;
 }

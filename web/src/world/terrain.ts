@@ -36,6 +36,9 @@ function landField(g: Ground): Float32Array {
   return f;
 }
 
+/** Ground darkening near buildings (soft contact shadows), 1 = none: set by main once the buildings are indexed. */
+export const groundShade: { at: (X: number, Z: number) => number } = { at: () => 1 };
+
 export function buildTerrain(d: PanjimData, g: Ground, solidAt: (X: number, Z: number) => boolean = () => false): THREE.Group {
   const { W, H } = d, field = landField(g);
   const landAt = (tx: number, ty: number) => {   // bilinear, tx/ty in tiles, sampled at tile centres
@@ -55,7 +58,7 @@ export function buildTerrain(d: PanjimData, g: Ground, solidAt: (X: number, Z: n
   const geo = new THREE.PlaneGeometry(cw * T, chh * T, cw * SUB, chh * SUB);
   geo.rotateX(-Math.PI / 2);                     // lie flat: the plane's rows run along +Z (south)
   geo.translate((i0 + cw / 2) * T, 0, (j0 + chh / 2) * T);
-  const pos = geo.attributes.position as THREE.BufferAttribute, col = new Float32Array(pos.count * 3);
+  const pos = geo.attributes.position as THREE.BufferAttribute, col = new Float32Array(pos.count * 3), aoc = new Float32Array(pos.count);
   const SAND: [number, number, number] = [0.80, 0.70, 0.48];
   for (let v = 0; v < pos.count; v++) {
     const X = pos.getX(v), Z = pos.getZ(v), tx = X / T, ty = Z / T;
@@ -83,9 +86,10 @@ export function buildTerrain(d: PanjimData, g: Ground, solidAt: (X: number, Z: n
     if (!sandy) for (let dj = -2; dj <= 2 && !sandy; dj++) for (let di = -2; di <= 2; di++) { const ch = d.rows[Math.max(0, Math.min(H - 1, j + dj))][Math.max(0, Math.min(W - 1, i + di))]; if (ch === 'B' || ch === 'S') { sandy = true; break; } }
     const SH = sandy ? SAND : [0.40, 0.29, 0.23];
     r0 += (SH[0] - r0) * beach; g0 += (SH[1] - g0) * beach; b0 += (SH[2] - b0) * beach;
+    aoc[v] = groundShade.at(X, Z);   // soft shadow pooling at the foot of walls (applied last, in the shader)
     col[v * 3] = r0 * hk * jit; col[v * 3 + 1] = g0 * hk * jit; col[v * 3 + 2] = b0 * hk * jit;
   }
-  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.setAttribute('aoc', new THREE.BufferAttribute(aoc, 1));
   geo.computeVertexNormals();
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
@@ -133,8 +137,8 @@ float wn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
  *  close, and bare laterite and dark rock where the ground is steep (cliffs, the Dona Paula headland). All in the shader. */
 function groundDetail(mat: THREE.MeshLambertMaterial) {
   mat.onBeforeCompile = sh => {
-    sh.vertexShader = 'varying vec3 vGW; varying vec3 vGN;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vGW = (modelMatrix * vec4(position, 1.0)).xyz; vGN = normalize(mat3(modelMatrix) * normal);');
-    sh.fragmentShader = `varying vec3 vGW; varying vec3 vGN;
+    sh.vertexShader = 'attribute float aoc; varying float vAo; varying vec3 vGW; varying vec3 vGN;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vAo = aoc; vGW = (modelMatrix * vec4(position, 1.0)).xyz; vGN = normalize(mat3(modelMatrix) * normal);');
+    sh.fragmentShader = `varying float vAo; varying vec3 vGW; varying vec3 vGN;
 float gh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float gn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(gh(i), gh(i + vec2(1, 0)), f.x), mix(gh(i + vec2(0, 1)), gh(i + vec2(1, 1)), f.x), f.y); }
@@ -147,6 +151,14 @@ float gfbm(vec2 p) { return gn(p) * 0.5 + gn(p * 2.03) * 0.25 + gn(p * 4.01) * 0
       vec3 grass = mix(lush, dry, smoothstep(0.35, 0.75, big));
       grass = mix(grass, yellowed, smoothstep(0.62, 0.85, mid) * 0.5);
       grass *= 0.86 + 0.24 * fine;                                                    // tufts and dapples up close
+      // painted strokes: short dabs of grass leaning one way, darker tufts, and clover-dark clumps
+      vec2 sp = vec2(vGW.x * 0.9 + vGW.z * 0.35, vGW.z * 2.6 - vGW.x * 0.2);
+      float stroke = gn(sp) * 0.6 + gn(sp * 2.1 + 3.7) * 0.4;
+      grass *= 0.72 + 0.52 * stroke;
+      float tuft = smoothstep(0.78, 0.9, gn(vGW.xz * 1.9 + 11.0));
+      grass = mix(grass, grass * vec3(0.55, 0.66, 0.48), tuft * 0.8);
+      float clump = smoothstep(0.58, 0.74, gfbm(vGW.xz * 0.18 + 21.0));
+      grass = mix(grass, vec3(0.16, 0.30, 0.11), clump * 0.5);
       vec3 col = mix(base * (0.92 + 0.16 * fine), grass, green * 0.85);
       // red laterite earth where the grass wears thin, and rock on steep ground
       float earth = smoothstep(0.68, 0.82, gfbm(vGW.xz * 0.03 + 7.0)) * green;
@@ -154,6 +166,7 @@ float gfbm(vec2 p) { return gn(p) * 0.5 + gn(p * 2.03) * 0.25 + gn(p * 4.01) * 0
       float steep = smoothstep(0.86, 0.62, vGN.y);
       vec3 rock = mix(vec3(0.42, 0.30, 0.24), vec3(0.30, 0.27, 0.26), gn(vGW.xz * 0.25 + vGW.y * 0.3)) * (0.8 + 0.4 * fine);
       col = mix(col, rock, steep);
+      col *= mix(vec3(0.45, 0.47, 0.56), vec3(1.0), vAo);   // soft contact shadow by the walls, a little cool
       diffuseColor.rgb = col;`);
   };
   mat.customProgramCacheKey = () => 'ground-new';

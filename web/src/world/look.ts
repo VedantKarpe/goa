@@ -13,9 +13,9 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
  *  against the sky, people against the road), a warmer and gently muted palette, and shadows lifted a little, like a
  *  hand-painted city-builder. One full-screen pass, nine taps. */
 const PaintShader = {
-  uniforms: { tDiffuse: { value: null }, px: { value: new THREE.Vector2(1, 1) }, ink: { value: 0.7 } },
+  uniforms: { tDiffuse: { value: null }, px: { value: new THREE.Vector2(1, 1) }, ink: { value: 0.7 }, levels: { value: 0 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 px; uniform float ink; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 px; uniform float ink; uniform float levels; varying vec2 vUv;
     float L(vec2 o){ return dot(texture2D(tDiffuse, vUv + o * px).rgb, vec3(.299, .587, .114)); }
     void main(){
       vec3 c = texture2D(tDiffuse, vUv).rgb;
@@ -26,6 +26,7 @@ const PaintShader = {
       c = mix(vec3(l), c, 0.78);                                   // a touch less saturated
       c = c * vec3(0.95, 0.94, 0.86) + vec3(0.07, 0.065, 0.045);    // warm, with the darks lifted
       c = mix(c, c * vec3(0.42, 0.33, 0.27), edge * ink);          // the soft brown line
+      if (levels > 0.) c = floor(c * levels + 0.5) / levels;      // pixel-art mode: a limited palette
       gl_FragColor = vec4(c, 1.);
     }`,
 };
@@ -97,6 +98,17 @@ export class Look {
     if (this.bloom?.enabled) { this.bloom.enabled = false; return true; }
     if (this.composer && this.scale > 0.5) { this.scale -= 0.15; this.setSize(...this.size); return true; }
     return false;
+  }
+
+  /** Pixel-art mode: hard edges (no smoothing in the effects' target), a limited palette and a firmer outline. The
+   *  low resolution itself is the renderer's pixel ratio (main.ts), shown with nearest-neighbour scaling. */
+  setPixel(on: boolean) {
+    if (!this.composer) return;
+    const c = this.composer as unknown as { renderTarget1: THREE.WebGLRenderTarget; renderTarget2: THREE.WebGLRenderTarget };
+    for (const t of [c.renderTarget1, c.renderTarget2]) { t.samples = on ? 0 : 4; t.dispose(); }
+    if (this.paint) { this.paint.uniforms.levels.value = on ? 24 : 0; this.paint.uniforms.ink.value = on ? 0.45 : 0.7; }
+    if (this.bloom) this.bloom.enabled = !on;   // at a few hundred pixels the glow spreads into a haze
+    this.setSize(...this.size);
   }
 
   render() {
