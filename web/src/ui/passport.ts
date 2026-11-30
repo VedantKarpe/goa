@@ -1,6 +1,6 @@
 // The Goa passport: a stamp for every place visited and every good turn done (helping someone, befriending a dog,
 // driving, the jet ski...). For this visit only (the game keeps no saved progress). New stamps pop up as they come.
-export interface Stamp { id: string; name: string; icon: string; kind: 'place' | 'deed'; got: boolean }
+export interface Stamp { id: string; name: string; icon: string; kind: 'place' | 'deed' | 'theme'; got: boolean; sec?: string }
 
 const DEEDS: [string, string, string][] = [
   ['help1', 'Helped someone', '🤝'], ['help3', 'Helped three people', '🏅'], ['dog', 'Made a dog friend', '🐕'],
@@ -19,6 +19,11 @@ export class Passport {
     for (const [id, name, icon] of DEEDS) this.stamps.push({ id, name, icon, kind: 'deed', got: false });
     this.panel.id = 'passport'; document.body.appendChild(this.panel);
     this.toastEl.id = 'stampToast'; document.body.appendChild(this.toastEl);
+  }
+
+  /** A theme's finds (waterfalls and lakes...), in a section of their own. */
+  addTheme(sec: string, items: { id: string; name: string; icon: string }[]) {
+    for (const it of items) if (!this.stamps.some(s => s.id === it.id)) this.stamps.push({ ...it, kind: 'theme', got: false, sec });
   }
 
   get count() { return this.stamps.filter(s => s.got).length; }
@@ -41,7 +46,8 @@ export class Passport {
     const deeds = this.stamps.filter(s => s.kind === 'deed'), places = this.stamps.filter(s => s.kind === 'place');
     this.panel.innerHTML = `<div class="ph"><h2>🛂 My Goa passport</h2><span>${this.count} of ${this.stamps.length} stamps · this visit</span><button class="x" aria-label="Close">✕</button></div>
       <div class="pl"><div class="sec">Good turns · ${deeds.filter(s => s.got).length}/${deeds.length}</div><div class="grid">${deeds.map(cell).join('')}</div>
-      <div class="sec">Places visited · ${places.filter(s => s.got).length}/${places.length}</div><div class="grid">${places.map(cell).join('')}</div></div>`;
+      <div class="sec">Places visited · ${places.filter(s => s.got).length}/${places.length}</div><div class="grid">${places.map(cell).join('')}</div>`
+      + [...new Set(this.stamps.filter(s => s.kind === 'theme').map(s => s.sec!))].map(sec => { const th = this.stamps.filter(s => s.sec === sec); return `<div class="sec">${sec} · ${th.filter(s => s.got).length}/${th.length}</div><div class="grid">${th.map(cell).join('')}</div>`; }).join('') + `</div>`;
     this.panel.querySelector('.x')!.addEventListener('click', () => this.close());
   }
 }

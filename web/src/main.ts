@@ -28,6 +28,7 @@ import { SalesAssistants } from './entities/salesAssistants';
 import { Bubbles, type Thing } from './ui/bubbles';
 import { Guide } from './ui/guide';
 import { Passport } from './ui/passport';
+import { Discover } from './ui/discover';
 import { Obstacles, carCircles } from './systems/obstacles';
 import { titosAt } from './areas/titosSpot';
 import { Ambience } from './systems/ambience';
@@ -230,6 +231,13 @@ async function start() {
   setInterval(() => { let best = '', bd = 1e9; for (const a of townAnchors) { const dd = Math.hypot(a.x - px, a.z - pz); if (dd < bd) { bd = dd; best = a.t; } } if (bd > 2500) best = 'Goa'; map.town = best; if (townEl.textContent !== best) townEl.textContent = best; }, 1000);
   document.getElementById('bWhat')!.addEventListener('click', e => { (e.currentTarget as HTMLElement).blur(); if (whats) closeWhats(); else openWhats(); });
   document.getElementById('bPass')!.addEventListener('click', e => { (e.currentTarget as HTMLElement).blur(); passport.toggle(); });
+  // Discover: themes of places to find (waterfalls and lakes first), glowing drops on this map, stamps in the passport
+  const disc = new Discover(d, g); scene.add(disc.group); disc.here = () => [px, pz];
+  disc.onGuide = p => { places2.target = { name: p.name, x: p.x, z: p.z, note: '', seen: false }; hud.whisper(`Okay, ${p.name}. Follow the green light, baba.`, 6); };
+  disc.onGo = p => places2.onTravel({ name: p.name, x: p.x, z: p.z, note: '', seen: false });
+  disc.onFound = p => { st.points += 10; passport.give('w:' + p.id); };
+  disc.load('water').then(th => { if (!th) return; passport.addTheme(th.title, disc.onMap.map(p => ({ id: 'w:' + p.id, name: p.name, icon: th.icon }))); map.activities = [...map.activities, ...disc.onMap.map(p => ({ x: p.x, z: p.z, icon: th.icon, name: p.name }))]; });
+  document.getElementById('bDisc')!.addEventListener('click', e => { (e.currentTarget as HTMLElement).blur(); passport.close(); disc.toggle(); });
   const mapX = document.getElementById('mapX')!; mapX.addEventListener('click', () => { if (whats) closeWhats(); else map.close(); });
   setInterval(() => { mapX.style.display = map.isBig && !whats ? 'block' : 'none'; }, 200);
   const pets = new Pets(net, (x, z) => g.heightAt(x, z), (x, z) => move.free(x, z) && !si.at(x, z)); scene.add(pets.group);
@@ -597,6 +605,7 @@ async function start() {
     // vehicles, people and quest markers come and go: give the new ones the cartoon look too
     inkT -= dt;
     if (inkT <= 0) { inkT = 0.5; for (const gr of [traffic.group, people.group, quests.group]) toonify(gr, [gr], () => false); }
+    disc.update(px, pz, performance.now() / 1000);
     const seen = places2.update(px, pz, rig.camera, performance.now() / 1000);
     if (seen) { st.points += 5; hud.whisper(`${seen.name}! ${seen.note}`, 6); passport.give('p:' + seen.name); }
     // performance: hide what is far away (trees by map square, and small things one by one); the haze hides the rest

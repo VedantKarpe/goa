@@ -109,6 +109,20 @@
   #passport.open { display: flex; } #passport .ph { padding: 14px 16px 8px; position: relative; } #passport h2 { margin: 0; font-size: 20px; color: var(--lamp); } #passport .ph span { color: var(--muted); font-size: 13px; }
   #passport .x { position: absolute; right: 10px; top: 10px; background: none; border: 0; color: var(--ink); font-size: 18px; cursor: pointer; } #passport .pl { overflow: auto; padding: 4px 12px 14px; }
   #passport .sec { color: var(--muted); font-size: 12px; letter-spacing: .05em; text-transform: uppercase; margin: 10px 2px 6px; }
+  #discover { position: fixed; inset: 6vh 50% auto auto; transform: translateX(50%); width: min(94vw, 520px); max-height: 80vh; display: none; flex-direction: column; background: rgba(14,20,36,.96); border: 1px solid rgba(79,195,247,.55); border-radius: 14px; z-index: 30; color: var(--ink); }
+  #discover.open { display: flex; } #discover .ph { padding: 14px 16px 8px; position: relative; } #discover h2 { margin: 0; font-size: 20px; color: #8fdcff; } #discover .ph span { color: var(--muted); font-size: 13px; }
+  #discover .x, #dcard .x { position: absolute; right: 10px; top: 10px; background: none; border: 0; color: var(--ink); font-size: 18px; cursor: pointer; } #discover .pl { overflow: auto; padding: 4px 10px 12px; }
+  #discover .sec { color: var(--muted); font-size: 12px; letter-spacing: .05em; text-transform: uppercase; margin: 10px 4px 4px; } #discover .cr { color: var(--muted); font-size: 11px; margin: 10px 4px 0; }
+  #discover .drow { display: flex; gap: 10px; align-items: center; width: 100%; text-align: left; background: rgba(255,255,255,.04); border: 1px solid transparent; border-radius: 8px; color: var(--ink); padding: 7px 10px; margin: 4px 0; cursor: pointer; font: 14px Mukta, sans-serif; }
+  #discover .drow:hover { border-color: #4fc3f7; } #discover .drow i { font-style: normal; font-size: 20px; width: 28px; text-align: center; } #discover .drow.got { background: rgba(79,195,247,.14); } #discover .drow.away { opacity: .72; }
+  #discover .drow b { display: block; font-size: 15px; } #discover .drow em { color: var(--muted); font-style: normal; font-size: 12px; }
+  #dcard { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); width: min(92vw, 440px); display: none; background: #fff8e6; color: #1a1410; border-radius: 14px; padding: 14px 16px 12px; z-index: 31; box-shadow: 0 8px 30px rgba(0,0,0,.45); font: 15px Mukta, sans-serif; }
+  #dcard.open { display: block; } #dcard .x { color: #1a1410; } #dcard .dh { display: flex; gap: 10px; align-items: center; padding-right: 24px; } #dcard .dh i { font-style: normal; font-size: 30px; }
+  #dcard .dh b { display: block; font-size: 18px; line-height: 1.2; } #dcard .dh em { font-style: normal; color: #6a5f4e; font-size: 13px; }
+  #dcard .new { display: inline-block; margin-top: 8px; background: #1f8fc4; color: #fff; border-radius: 999px; padding: 1px 10px; font-weight: 700; font-size: 13px; }
+  #dcard .line { margin: 8px 0 6px; font-style: italic; } #dcard ul { margin: 4px 0 6px; padding-left: 18px; } #dcard li { margin: 3px 0; font-size: 14px; } #dcard .lock { color: #6a5f4e; font-size: 13px; margin: 4px 0; }
+  #dcard .da { display: flex; gap: 8px; margin-top: 8px; } #dcard .da button { flex: 1; font: 700 14px Mukta, sans-serif; border-radius: 999px; padding: 7px; border: 2px solid #1a1410; background: #fff; color: #1a1410; cursor: pointer; } #dcard .da button.go { background: #1f8fc4; color: #fff; border-color: #1f8fc4; }
+  @media (max-width: 700px) { #dcard { bottom: auto; top: 64px; } }
   #passport .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
   #passport .st { border: 1px dashed rgba(236,228,207,.25); border-radius: 10px; padding: 8px 4px; text-align: center; opacity: .5; } #passport .st.got { opacity: 1; border: 2px solid #f2c230; background: rgba(242,194,48,.08); }
   #passport .st i { display: block; font-style: normal; font-size: 24px; } #passport .st span { display: block; font-size: 11.5px; line-height: 1.2; margin-top: 3px; }
@@ -163,7 +177,7 @@
   <canvas id="map" title="Map of Panjim (tap to open)"></canvas>
   <div class="hud" id="help">WASD: walk · Shift: run · click, then move the mouse: look around (Esc frees it) · Q/E, Z/X: turn · wheel/±: zoom · T: talk · F: lift · L: torch · [ ]: tilt · 0: reset view · P: places · M: map · N: skip to night/day</div>
   <button id="mapX" aria-label="Close the map">✕ Close</button><button id="mapBtn" aria-label="Open the map of this town"></button><button id="town" aria-label="Open the map of this town"></button><div id="stick"><i></i></div><div id="places"></div><div id="arrow"></div>
-  <div class="act"><button id="bAuto" style="display:none">Auto drive</button><button id="bWhat">What's on</button><button id="bPass">🛂 Passport</button><button id="bShare" style="border-color:rgba(95,216,200,.6);color:#a8f0e6">Share your story</button><button id="bTalk">Talk</button><button id="bLift">Lift</button></div>
+  <div class="act"><button id="bAuto" style="display:none">Auto drive</button><button id="bWhat">What's on</button><button id="bDisc">💧 Discover</button><button id="bPass">🛂 Passport</button><button id="bShare" style="border-color:rgba(95,216,200,.6);color:#a8f0e6">Share your story</button><button id="bTalk">Talk</button><button id="bLift">Lift</button></div>
   <div class="vignette"></div>
   <div class="btns"><button id="bHome" aria-label="Reset the view" title="Reset the view (0)">⌂</button><button id="bTiltD" aria-label="Tilt down">⤓</button><button id="bTiltU" aria-label="Tilt up">⤒</button><button id="bL" aria-label="Turn the view left" title="Turn left">↺</button><button id="bR" aria-label="Turn the view right" title="Turn right">↻</button><button id="bOut" aria-label="Zoom out" title="Zoom out">−</button><button id="bIn" aria-label="Zoom in" title="Zoom in">+</button></div>
   <script type="module" src="/src/main.ts"></script>
