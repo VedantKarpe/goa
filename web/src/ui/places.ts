@@ -99,11 +99,11 @@ export class Places {
   }
 
   /** Mark places visited; move the beam and the edge arrow. Returns a newly visited place, if any. */
-  update(cx: number, cz: number, camera: THREE.Camera, t: number): Place | null {
+  update(cx: number, cz: number, camera: THREE.Camera, t: number, visit = true): Place | null {
     let fresh: Place | null = null;
-    for (const p of this.list) if (!p.seen && Math.hypot(p.x - cx, p.z - cz) < 60) { p.seen = true; fresh = p; }
+    for (const p of this.list) if (visit && !p.seen && Math.hypot(p.x - cx, p.z - cz) < 60) { p.seen = true; fresh = p; }
     const tg = this.target;
-    if (tg && Math.hypot(tg.x - cx, tg.z - cz) < 30) { this.target = null; fresh = fresh ?? tg; }
+    if (visit && tg && Math.hypot(tg.x - cx, tg.z - cz) < 30) { this.target = null; fresh = fresh ?? tg; }
     this.beam.visible = !!this.target;
     if (!this.target) { this.arrow.style.display = 'none'; return fresh; }
     const p = this.target;

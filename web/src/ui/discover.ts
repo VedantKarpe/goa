@@ -68,13 +68,13 @@ export class Discover {
   }
 
   /** Each frame: bob the markers; find a place when the child is close. */
-  update(px: number, pz: number, t: number): ThemePlace | null {
+  update(px: number, pz: number, t: number, visit = true): ThemePlace | null {
     let fresh: ThemePlace | null = null;
     for (const p of this.onMap) {
       const m = this.marks.get(p.id)!;
       m.rotation.y = t * 0.8; m.position.y = m.userData.y + Math.sin(t * 2 + p.x) * 0.8;
       const ring = m.getObjectByName('ring')!; ring.scale.setScalar(1 + (t * 0.6 % 1) * 0.6);
-      if (!p.found && Math.hypot(p.x - px, p.z - pz) < p.r) { p.found = true; fresh = p; m.scale.setScalar(0.55); m.userData.y -= 8; m.getObjectByName('beam')!.visible = false; }
+      if (visit && !p.found && Math.hypot(p.x - px, p.z - pz) < p.r) { p.found = true; fresh = p; m.scale.setScalar(0.55); m.userData.y -= 8; m.getObjectByName('beam')!.visible = false; }
     }
     if (fresh) { this.onFound(fresh); this.show(fresh); if (this.isOpen) this.render(); }
     return fresh;

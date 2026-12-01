@@ -2,6 +2,14 @@
 // corners (ambient occlusion), a gentle glow on bright lamps at night, and no hard cel bands or ink outlines.
 import * as THREE from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
+
+// The haze, as it really is over Goa: thick close by, then hardly thicker for tens of kilometres, so the far hills
+// still show through it. Past the middle of the fog's range the distance counts for very little (every material in
+// the game, the far land and sea included, uses the same curve, so the near town and the far hills meet in one haze).
+export const HORIZON = typeof location === 'undefined' || !location.search.includes('horizon=off');   // ?horizon=off: the old look, haze to white
+if (HORIZON) THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace(
+  'float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );',
+  'float fogMid = 0.5 * ( fogNear + fogFar ); float fogD = vFogDepth < fogMid ? vFogDepth : fogMid + ( vFogDepth - fogMid ) * 0.015; float fogFactor = smoothstep( fogNear, fogFar, fogD );');
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
@@ -38,6 +46,19 @@ export const LIGHT = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || 
 
 export class Look {
   sky: Sky | null = null;
+  /** The far land and the sky, drawn first (its own camera reaches hundreds of kilometres). */
+  far: THREE.Scene | null = null;
+  private farCam = new THREE.PerspectiveCamera();
+  private mainPass: RenderPass | null = null;
+  private dome: THREE.Mesh | null = null;
+  /** With the far land behind, the game is drawn only within this ring round the child (an octagon of planes): past it
+   *  the far land shows, not the bare water sheet and the roads lying on it. */
+  private clip: THREE.Plane[] = [];
+  setClip(x: number, z: number, r: number) {
+    if (!this.far) return;
+    if (!this.clip.length) for (let i = 0; i < 8; i++) this.clip.push(new THREE.Plane());
+    for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, nx = -Math.cos(a), nz = -Math.sin(a); this.clip[i].normal.set(nx, 0, nz); this.clip[i].constant = r - (nx * x + nz * z); }   // kept: within r of (x, z) towards each side
+  }
   private composer: EffectComposer | null = null;
   private ao: GTAOPass | null = null;
   private bloom: UnrealBloomPass | null = null;
@@ -55,7 +76,11 @@ export class Look {
     // the effects draw into a multisampled target (smooth edges) at no more than 1x the screen's pixels: drawing them at
     // the 2x the plain game uses made a big screen four times the work
     this.composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
-    this.composer.addPass(new RenderPass(scene, camera));
+    this.mainPass = new RenderPass(scene, camera);
+    const mp = this.mainPass, rr = this.renderer, clip = () => this.clip;
+    const draw = mp.render.bind(mp);   // the game's pass, clipped to the ring when the far land is behind it
+    mp.render = (...a: Parameters<RenderPass['render']>) => { const o = rr.clippingPlanes; rr.clippingPlanes = clip(); draw(...a); rr.clippingPlanes = o; };
+    this.composer.addPass(this.mainPass);
     if (!LIGHT && q.includes('ao')) {   // the soft corner shadows cost three quarters of a frame: only on request (?ao)
       this.ao = new GTAOPass(scene, camera, 1, 1);
       this.ao.updateGtaoMaterial({ radius: 2.2, distanceExponent: 1.4, thickness: 1.5, scale: 1.0, samples: 8 });
@@ -70,11 +95,18 @@ export class Look {
 
   /** The sun's direction (towards the sun) and how dark it is (0 day, 1 night): the sky and the glow follow. */
   setSun(dir: THREE.Vector3, dark: number) {
+    if (this.dome) {
+      const u = (this.dome.material as THREE.ShaderMaterial).uniforms, dusk = Math.max(0, 1 - Math.abs(dir.y) * 4) * (1 - dark);
+      u.sun.value.copy(dir);
+      (u.top.value as THREE.Color).setRGB(0.16, 0.36, 0.68).lerp(new THREE.Color(0.02, 0.03, 0.09), dark);
+      (u.low.value as THREE.Color).setRGB(0.68 - dark * 0.54, 0.78 - dark * 0.6, 0.88 - dark * 0.6).lerp(new THREE.Color(0.95, 0.62, 0.42), dusk * 0.6);
+      (u.glow.value as THREE.Color).setRGB(1, 0.75 - dusk * 0.2, 0.45 - dusk * 0.2).multiplyScalar(1 - dark * 0.9);
+    }
     if (!this.sky) return;
     const u = this.sky.material.uniforms;
     u.sunPosition.value.copy(dir).multiplyScalar(1000);
     u.rayleigh.value = 1.4 + dark * 1.2;
-    this.scene.background = null;
+    this.scene.background = null; if (this.far) this.far.background = null;
     // a light, slightly blue tropical haze by day, warm at dusk, deep blue at night
     if (this.scene.fog) (this.scene.fog as THREE.Fog).color.setRGB(0.68 - dark * 0.54, 0.78 - dark * 0.6, 0.88 - dark * 0.6);
     this.renderer.toneMappingExposure = 1.0 - dark * 0.4;
@@ -111,7 +143,35 @@ export class Look {
     this.setSize(...this.size);
   }
 
+  /** Draw `far` (the horizon) behind the game: the sky moves into it, and the game is drawn over it. */
+  addFar(far: THREE.Scene) {
+    this.far = far; far.fog = this.scene.fog;
+    if (this.sky) { this.scene.remove(this.sky); }
+    // the sky over the far land: blue overhead, melting into the haze at the horizon, warm round the sun
+    this.dome = new THREE.Mesh(new THREE.SphereGeometry(300000, 32, 16), new THREE.ShaderMaterial({
+      uniforms: { top: { value: new THREE.Color(0x6aa2d8) }, low: { value: new THREE.Color(0xc8d8e4) }, sun: { value: new THREE.Vector3(0, 1, 0) }, glow: { value: new THREE.Color(0xffe0a8) } },
+      vertexShader: 'varying vec3 vD; void main() { vD = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position.z = gl_Position.w; }',
+      fragmentShader: `uniform vec3 top; uniform vec3 low; uniform vec3 sun; uniform vec3 glow; varying vec3 vD;
+        void main() { float h = max(vD.y, 0.0); vec3 c = mix(low, top, pow(smoothstep(0.0, 0.2, h), 0.7));
+          float s = max(dot(normalize(vD), normalize(sun)), 0.0); c += glow * (pow(s, 12.0) * 0.35 + pow(s, 400.0) * 2.0);
+          gl_FragColor = vec4(c, 1.0); }`,
+      side: THREE.BackSide, depthWrite: false, fog: false }));
+    this.dome.renderOrder = -10; this.dome.frustumCulled = false; far.add(this.dome);
+    if (this.scene.background) { far.background = this.scene.background; this.scene.background = null; }
+    if (this.composer && this.mainPass) {
+      this.composer.insertPass(new RenderPass(far, this.farCam), 0);
+      this.mainPass.clear = false; this.mainPass.clearDepth = true;
+    }
+  }
+
   render() {
-    if (this.composer) this.composer.render(); else this.renderer.render(this.scene, this.camera);
+    if (this.far) {
+      const c = this.camera, f = this.farCam;
+      f.position.copy(c.position); f.quaternion.copy(c.quaternion); this.dome?.position.copy(c.position); f.fov = c.fov; f.aspect = c.aspect; f.near = 20; f.far = 400000; f.updateProjectionMatrix(); f.updateMatrixWorld();
+    }
+    if (this.composer) { this.composer.render(); return; }
+    if (!this.far) { this.renderer.render(this.scene, this.camera); return; }
+    const r = this.renderer, ac = r.autoClear;
+    r.autoClear = false; r.clear(); r.render(this.far, this.farCam); r.clearDepth(); r.clippingPlanes = this.clip; r.render(this.scene, this.camera); r.clippingPlanes = []; r.autoClear = ac;
   }
 }

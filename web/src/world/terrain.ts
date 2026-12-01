@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { LazyChunks } from './lazy';
 import { Ground, T, WATER_Y, pts, inPoly, type PanjimData } from './data';
-import { NEW_LOOK } from './look';
+import { NEW_LOOK, HORIZON } from './look';
 
 const TILE_COL: Record<string, [number, number, number]> = {
   G: [0.22, 0.38, 0.15], L: [0.22, 0.38, 0.15], R: [0.22, 0.38, 0.15], P: [0.44, 0.56, 0.28],
@@ -194,9 +194,9 @@ function newWater(d: PanjimData, g: Ground): THREE.MeshPhongMaterial {
   const wetTex = new THREE.DataTexture(wd, W, H, THREE.RedFormat); wetTex.magFilter = wetTex.minFilter = THREE.LinearFilter; wetTex.needsUpdate = true;
   const mat = new THREE.MeshPhongMaterial({ color: 0x1f6a86, specular: 0x4a5c66, shininess: 140 });
   mat.onBeforeCompile = sh => {
-    sh.uniforms.uTime = waterTime; sh.uniforms.uLand = { value: tex }; sh.uniforms.uSize = { value: new THREE.Vector2(d.W * T, d.H * T) }; sh.uniforms.uLake = { value: d.wl !== undefined ? 1 : 0 }; sh.uniforms.uWet = { value: wetTex };
+    sh.uniforms.uTime = waterTime; sh.uniforms.uLand = { value: tex }; sh.uniforms.uSize = { value: new THREE.Vector2(d.W * T, d.H * T) }; sh.uniforms.uLake = { value: d.wl !== undefined ? 1 : 0 }; sh.uniforms.uWet = { value: wetTex }; sh.uniforms.uDry = { value: HORIZON ? 1 : 0 };
     sh.vertexShader = 'varying vec3 vW;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vW = (modelMatrix * vec4(position, 1.0)).xyz;');
-    sh.fragmentShader = `uniform float uTime; uniform sampler2D uLand; uniform vec2 uSize; uniform float uLake; uniform sampler2D uWet;
+    sh.fragmentShader = `uniform float uTime; uniform sampler2D uLand; uniform vec2 uSize; uniform float uLake; uniform sampler2D uWet; uniform float uDry;
 varying vec3 vW;
 float wh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float wn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -206,7 +206,7 @@ float waves(vec2 p) { return wn(p * 0.09 + vec2(uTime * 0.05, uTime * 0.02)) * 0
       .replace('#include <color_fragment>', `#include <color_fragment>
       vec2 uv = vW.xz / uSize;
       float near = (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) ? 0.0 : texture2D(uLand, uv).r;
-      if (uLake > 0.5 && texture2D(uWet, uv).r < 0.5) discard;   // a lake map: the valleys below the lake are dry land, not under it
+      if ((uLake > 0.5 || uDry > 0.5) && texture2D(uWet, uv).r < 0.5) discard;   // a lake map: the valleys below the lake are dry land, not under it; with the far land behind, the sheet is only over the water (land not built yet shows the far land, not bare water)
       vec3 deep = vec3(0.07, 0.30, 0.42), mid = vec3(0.10, 0.45, 0.52), shallow = vec3(0.28, 0.66, 0.62);
       vec3 col = mix(deep, mid, smoothstep(0.0, 0.25, near));
       col = mix(col, shallow, smoothstep(0.25, 0.55, near));

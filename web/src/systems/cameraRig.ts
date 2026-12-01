@@ -21,7 +21,13 @@ export class CameraRig {
   chase(h: number, dt: number) { const d = Math.atan2(Math.sin(h + Math.PI - this.yawTarget), Math.cos(h + Math.PI - this.yawTarget)); this.yawTarget += d * Math.min(1, dt * 2.2); }
   /** Back to the default zoom and tilt (the direction stays). */
   reset() { this.spanTarget = CameraRig.SPAN; this.tiltTarget = CameraRig.TILT; }
-  zoom(steps: number) { this.spanTarget = Math.max(30, Math.min(600, this.spanTarget * Math.pow(0.87, steps))); }
+  /** How far out the view may zoom (further while flying). */
+  maxSpan = 600;
+  zoom(steps: number) { this.spanTarget = Math.max(30, Math.min(this.maxSpan, this.spanTarget * Math.pow(0.87, steps))); }
+  /** Flying: a wide chase view from behind and above the plane. */
+  flyView() { this.maxSpan = 1500; this.spanTarget = 170; this.tiltTarget = 0.3; }
+  /** Back on the ground after a flight. */
+  groundView() { this.maxSpan = 600; this.reset(); }
   /** Tilt the view: positive looks more from above, negative more from the side. */
   tiltBy(r: number) { this.tiltTarget = Math.max(0.2, Math.min(1.25, this.tiltTarget + r)); }
 

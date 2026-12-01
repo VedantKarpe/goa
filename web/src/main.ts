@@ -6,6 +6,7 @@ import { showLoader, loaderStep, loaderBar, hideLoader } from './ui/loader';
 import { buildTerrain, groundShade, buildWater, buildStreams, waterTime } from './world/terrain';
 import { buildRoads, StreetIndex } from './world/roads';
 import { buildBridges } from './world/bridges';
+import { buildHorizon, lightHorizon } from './world/horizon';
 import { buildBuildings, BuildingIndex, windowsLit, cullChunks } from './world/buildings';
 import type { LazyChunks } from './world/lazy';
 import { buildTrees } from './world/trees';
@@ -30,6 +31,7 @@ import { Bubbles, type Thing } from './ui/bubbles';
 import { Guide } from './ui/guide';
 import { Passport } from './ui/passport';
 import { Discover } from './ui/discover';
+import { Plane } from './entities/plane';
 import { Obstacles, carCircles } from './systems/obstacles';
 import { titosAt } from './areas/titosSpot';
 import { Ambience } from './systems/ambience';
@@ -41,7 +43,7 @@ import { Boats } from './entities/boats';
 import { Pumps } from './entities/pumps';
 import { Bikes } from './entities/bikes';
 import { toonify as toonifyOld } from './world/toon';
-import { Look, NEW_LOOK, LIGHT } from './world/look';
+import { Look, NEW_LOOK, LIGHT, HORIZON } from './world/look';
 // the cartoon look (cel bands, ink outlines) only in the old look
 const toonify: typeof toonifyOld = (...a) => { if (!NEW_LOOK) toonifyOld(...a); };
 import { infill } from './world/infill';
@@ -281,6 +283,26 @@ async function start() {
   // tap a bubble: the child walks over, then does it
   let walkTo: { x: number; z: number; then: () => void } | null = null;
   const bubbles = new Bubbles(), guide = new Guide();
+  // the little plane: take off from anywhere, fly over Goa, land wherever there is open ground
+  const plane = new Plane(); scene.add(plane.obj);
+  const flyBtn = document.getElementById('bFly')!;
+  const shopNames = new Set(shops.list.map(sh => sh.name));   // no business names in what the game says (places and areas only)
+  const nearestPlace = (x: number, z: number) => { let best = 'here', bd = 1e9; for (const q of d.places) { if (shopNames.has(q[0])) continue; const dd = Math.hypot(q[1] * T - x, q[2] * T - z); if (dd < bd) { bd = dd; best = q[0]; } } return best; };
+  plane.onLanded = (x, z) => {
+    px = x; pz = z; child.obj.visible = true; rig.groundView(); flyBtn.textContent = '✈ Fly'; sfx.done();
+    blds.lazy.ensure(px, pz, 700); (terrain.userData.lazy as LazyChunks).ensure(px, pz, 1500);
+    hud.whisper(`Landed near ${nearestPlace(px, pz)}! The pilot waves bye-bye. "Next time pay for petrol, baba."`, 5, true);
+  };
+  const fly = () => {
+    if (plane.flying) { plane.land(); hud.whisper('Coming down! Find a field or a road under you, baba.', 3); return; }
+    if (map.isBig) return;
+    if (drive.riding) { drive.park(); }
+    if (bikes.riding) bikes.park(px, pz);
+    if (traffic.riding) traffic.hopOff();
+    walkTo = null; child.obj.visible = false;
+    plane.takeOff(px, pz, move.standY(px, pz), child.heading); rig.flyView(); flyBtn.textContent = '🛬 Land'; passport.give('fly');
+    hud.whisper('Up we go! Push where you want to fly, Shift to go fast, and Land to come down anywhere.', 6, true);
+  };
   bubbles.onTap = () => unlockAudio();
   const lift = () => {
     if (drive.riding) { drive.lights(0); const o = drive.park(); if (o && move.free(o.x, o.z)) { px = o.x; pz = o.z; } child.obj.visible = true; pets.hopOut(px, pz); hud.whisper('Parked. Pull the handbrake, baba, this is Goa, everything rolls downhill.', 3); return; }
@@ -299,7 +321,8 @@ async function start() {
     if (k === 'n') day.min = day.night ? 7 * 60 : 19 * 60 + 30;
     if (k === 't') talk();
     if (k === 'j') passport.toggle();
-    if (k === 'f') lift();
+    if (k === 'f') { if (!plane.flying) lift(); }
+    if (k === 'y') fly();
     if (k === 'l') st.lamp = !st.lamp;
     if (k === 'p') document.getElementById('bWhat')!.click();
     if (k === '0' || k === 'home') rig.reset();
@@ -320,7 +343,7 @@ async function start() {
     for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, () => { input.btnTurn = 0; });
   } btn('bIn', () => rig.zoom(2)); btn('bOut', () => rig.zoom(-2));
   btn('bHome', () => rig.reset()); btn('bTiltD', () => rig.tiltBy(-0.12)); btn('bTiltU', () => rig.tiltBy(0.12));
-  btn('bTalk', () => talk()); btn('bLift', lift);
+  btn('bTalk', () => { if (!plane.flying) talk(); }); btn('bLift', () => { if (!plane.flying) lift(); }); btn('bFly', fly);
   btn('bAuto', () => {
     if (!drive.riding) return;
     if (drive.auto) { drive.auto = null; hud.whisper('Auto drive off. You have the wheel.', 2); return; }
@@ -331,6 +354,9 @@ async function start() {
 
   const places = d.places.map(([n, x, y]) => ({ n, X: x * T, Z: y * T }));
   const look = new Look(renderer, scene, rig.camera);
+  // the far land and sea round the map, drawn behind the game (loaded after the town: the game starts without it)
+  let horizon: THREE.Group | null = null;
+  if (HORIZON) buildHorizon(d).then(h => { if (!h) return; horizon = h; const far = new THREE.Scene(); far.add(h); look.addFar(far); });
   const resize = () => {
     if (pixelMode) renderer.setPixelRatio(pixelPR());
     renderer.setSize(app.clientWidth, app.clientHeight, false); look.setSize(app.clientWidth, app.clientHeight, renderer.getPixelRatio());
@@ -448,8 +474,16 @@ async function start() {
     // a night passes three times faster than a day
     day.rate = night ? 3 : 2;
     let speed = 0;
-    const held = areaMgr.hold();   // on a ride in an area (a jet ski at Dona Paula)
-    if (held) {
+    const held = plane.flying ? null : areaMgr.hold();   // on a ride in an area (a jet ski at Dona Paula)
+    if (plane.flying) {
+      const m = input.move(), mag = Math.hypot(m.x, m.y);
+      const w = mag > 0.15 ? rig.screenToGround(m.x, m.y) : null;
+      const said = plane.update(dt, w ? Math.atan2(w.z, w.x) : null, input.has('shift'), (x, z) => g.groundAt(x, z),
+        (x, z) => x > T * 6 && z > T * 6 && x < (d.W - 6) * T && z < (d.H - 6) * T,
+        (x, z) => { for (let r = 0; r < 160; r += 4) for (let a = 0; a < 6.28; a += r ? 4 / r : 7) { const qx = x + Math.cos(a) * r, qz = z + Math.sin(a) * r; if (move.free(qx, qz) && !g.isWet(qx, qz)) return [qx, qz]; } return null; });
+      if (said && said !== 'landed') hud.whisper(said, 3);
+      if (plane.flying) { px = plane.x; pz = plane.z; child.heading = plane.h; rig.chase(plane.h, dt * (w ? 1 : 0.35)); }   // the view swings round behind the plane
+    } else if (held) {
       if (bikes.riding) bikes.park(px, pz);
       if (traffic.riding) traffic.hopOff();
       px = held.x; pz = held.z; child.heading = held.heading;
@@ -511,7 +545,7 @@ async function start() {
       }
     }
     const gy = move.standY(px, pz);
-    const py = held ? held.y : drive.riding ? gy + 1.2 : traffic.riding ? traffic.riding.obj.position.y + 2.2 : bikes.riding ? gy + 0.6 : gy;
+    const py = plane.flying ? plane.y : held ? held.y : drive.riding ? gy + 1.2 : traffic.riding ? traffic.riding.obj.position.y + 2.2 : bikes.riding ? gy + 0.6 : gy;
     bikes.follow(px, gy + 0.15, pz, child.heading, performance.now() / 1000);
     child.obj.position.set(px, py, pz);
     const lampLit = st.lamp;   // the child's torch (L turns it off)
@@ -524,12 +558,12 @@ async function start() {
     signals.update(dt);
     waterTime.value += dt;
     const hit = traffic.update(dt, px, pz, night);
-    if (hit && !traffic.riding && !drive.riding) { knockX = hit.kx; knockZ = hit.kz; hurtT = 0.6; }
+    if (hit && !traffic.riding && !drive.riding && !plane.flying) { knockX = hit.kx; knockZ = hit.kz; hurtT = 0.6; }
     people.update(dt, day.min, px, pz);
-    if (!drive.riding && !traffic.riding) { const call = assistants.update(dt, px, pz, performance.now() / 1000); if (call) { const t = assistants.near(px, pz) ?? assistants.list.reduce((a, b) => Math.hypot(a.x - px, a.z - pz) < Math.hypot(b.x - px, b.z - pz) ? a : b); say(call, 4, t); passport.give('assistant'); } }
-    { const c = rentals.closest(px, pz); pets.update(dt, px, pz, input.has('shift'), !!(drive.riding || traffic.riding || bikes.riding), c ? c.d : 1e9, sfx.bark); }
+    if (!drive.riding && !traffic.riding && !plane.flying) { const call = assistants.update(dt, px, pz, performance.now() / 1000); if (call) { const t = assistants.near(px, pz) ?? assistants.list.reduce((a, b) => Math.hypot(a.x - px, a.z - pz) < Math.hypot(b.x - px, b.z - pz) ? a : b); say(call, 4, t); passport.give('assistant'); } }
+    { const c = rentals.closest(px, pz); pets.update(dt, px, pz, input.has('shift'), !!(drive.riding || traffic.riding || bikes.riding || plane.flying), c ? c.d : 1e9, sfx.bark); }
     // the rental cars: hit by one and you lose (safe while riding a pilot or the bus)
-    if (rentals.update(dt, px, pz, night, !!traffic.riding)) {
+    if (rentals.update(dt, px, pz, night, !!traffic.riding || plane.flying)) {
       sfx.crash(); rentals.clearNear(px, pz); st.points = Math.max(0, st.points - 25); if (drive.riding) { drive.park(); child.obj.visible = true; }
       if (bikes.riding) bikes.park(px, pz);
       const spots = d.places.filter(q => STARTS.includes(q[0])), q = spots[Math.floor(Math.random() * spots.length)];
@@ -599,7 +633,10 @@ async function start() {
       sunDisc.position.copy(cam).addScaledVector(dirS, 850); sunDisc.scale.setScalar(70 + eve * 40);
       (sunDisc.material as THREE.SpriteMaterial).color.setRGB(1, 0.85 - eve * 0.45, 0.45 - eve * 0.35);
     }
-    const camD = rig.camera.position.distanceTo(child.obj.position); const fog = scene.fog as THREE.Fog; fog.near = Math.max(260, camD * 1.5) * (NEW_LOOK ? 1.6 : 1); fog.far = Math.max(900, camD * 4.5) * (NEW_LOOK ? 1.4 : 1);
+    const camD = rig.camera.position.distanceTo(child.obj.position); const fog = scene.fog as THREE.Fog; fog.near = Math.max(260, camD * 1.5) * (NEW_LOOK ? 1.6 : 1);
+    const cullFar = Math.max(900, camD * 4.5) * (NEW_LOOK ? 1.4 : 1) + 150;   // the town is drawn out to here
+    fog.far = horizon ? 2 * cullFar - fog.near : cullFar - 150;   // with the far land behind, the haze is half way at the town's edge (look.ts bends the rest)
+    if (horizon) { lightHorizon(horizon, day.dark); look.setClip(px, pz, cullFar); }
     let near = '', nd = 1e9;
     for (const p of places) { const dd = Math.hypot(p.X - px, p.Z - pz); if (dd < nd) { nd = dd; near = p.n; } }
     map.reveal(px, pz, 6);
@@ -608,15 +645,15 @@ async function start() {
     // vehicles, people and quest markers come and go: give the new ones the cartoon look too
     inkT -= dt;
     if (inkT <= 0) { inkT = 0.5; for (const gr of [traffic.group, people.group, quests.group]) toonify(gr, [gr], () => false); }
-    disc.update(px, pz, performance.now() / 1000);
-    const seen = places2.update(px, pz, rig.camera, performance.now() / 1000);
+    disc.update(px, pz, performance.now() / 1000, !plane.flying);   // places are found on foot, not from the air
+    const seen = places2.update(px, pz, rig.camera, performance.now() / 1000, !plane.flying);
     if (seen) { st.points += 5; hud.whisper(`${seen.name}! ${seen.note}`, 6); passport.give('p:' + seen.name); }
     // performance: hide what is far away (trees by map square, and small things one by one); the haze hides the rest
     cullT -= dt;
     if (cullT <= 0) {
       cullT = 0.3;
       areaMgr.refresh(px, pz);
-      const far = fog.far + 150, near = 320;
+      const far = cullFar, near = 320;
       cullInstances(LIGHT ? 380 : 520); map.loadedR = far;
       blds.lazy.ensure(px, pz, far + 300, LIGHT ? 5 : 8); (terrain.userData.lazy as LazyChunks).ensure(px, pz, far + 600, LIGHT ? 3 : 5);   // build the squares coming into view, a few at a time
       cullChunks(blds.group, px, pz, far); cullChunks(streetLife.group, px, pz, Math.min(far, NEW_LOOK ? 600 : far)); cullChunks(terrain, px, pz, far + 100);   // building squares beyond the haze
@@ -629,7 +666,7 @@ async function start() {
     bubT -= dt;
     if (bubT <= 0) {
       bubT = 0.2;
-      const on = !drive.riding && !traffic.riding && !bikes.riding && !held && !map.isBig, list: (Thing & { d: number })[] = [];
+      const on = !drive.riding && !traffic.riding && !bikes.riding && !held && !map.isBig && !plane.flying, list: (Thing & { d: number })[] = [];
       if (on) {
         const add = (key: string, x: number, z: number, icon: string, label: string, act: () => void, h = 3) => { const d2 = Math.hypot(x - px, z - pz); if (d2 < 18) list.push({ key, x, z, y: g.heightAt(x, z) + h, icon, label, act, d: d2 }); };
         const go = (x: number, z: number, then: () => void) => { walkTo = { x, z, then }; };
