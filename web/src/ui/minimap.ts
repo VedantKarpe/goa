@@ -104,6 +104,8 @@ export class Minimap {
   onOpen: () => void = () => {};
   /** The town the child is in (drawn on the big map's corner), and how far around them the town is loaded (metres). */
   town = ''; loadedR = 0;
+  /** The guide's way to its target (world points), drawn as a line. */
+  route: [number, number][] = [];
   /** Things to do, as icons on the big map (the jet ski, stuck cars on the beach, the churches...). */
   activities: { x: number; z: number; icon: string; name: string }[] = [];
   /** While What's on is open, a tap on empty map does not close it. */
@@ -139,7 +141,7 @@ export class Minimap {
   draw(cx: number, cz: number, yaw: number, pins: Spot[], night: boolean) {
     if (this.dirty) {
       const a = this.fogImg.data;
-      for (let i = 0; i < this.fog.length; i++) { a[i * 4] = 8; a[i * 4 + 1] = 12; a[i * 4 + 2] = 24; a[i * 4 + 3] = this.fog[i] ? 0 : 235; }
+      for (let i = 0; i < this.fog.length; i++) { a[i * 4] = 8; a[i * 4 + 1] = 12; a[i * 4 + 2] = 24; a[i * 4 + 3] = this.fog[i] ? 0 : 150; }   // not seen yet: dimmed, still readable
       this.fogCan.getContext('2d')!.putImageData(this.fogImg, 0, 0); this.dirty = false;
     }
     const cv = this.cv, W = cv.clientWidth, H = cv.clientHeight;
@@ -200,8 +202,22 @@ export class Minimap {
         c.fillStyle = 'rgba(10,16,32,.85)'; c.fillRect(h.x - w / 2, h.y - R - 22, w, 17); c.fillStyle = biz ? '#ffc79a' : ad ? '#f2c230' : story ? '#a8f0e6' : '#ffb0d0'; c.fillText(t, h.x, h.y - R - 9);
       }
     }
+    if (this.route.length > 1) {   // the guide's way, along the streets
+      c.save(); c.lineCap = c.lineJoin = 'round';
+      for (const [col, w] of [['rgba(10,16,32,.7)', this.big ? 6 : 5], ['#7cf0c8', this.big ? 3.5 : 3]] as [string, number][]) {
+        c.strokeStyle = col; c.lineWidth = w; c.beginPath(); this.route.forEach(([x, z], i) => { const X = ox + (x / T) * k, Y = oy + (z / T) * k; if (i) c.lineTo(X, Y); else c.moveTo(X, Y); }); c.stroke();
+      }
+      c.restore();
+    }
     for (const p of pins) {
-      const x = ox + (p.x / T) * k, y = oy + (p.z / T) * k;
+      let x = ox + (p.x / T) * k, y = oy + (p.z / T) * k;
+      const R = Math.min(W, H) / 2 - 9, dx = x - W / 2, dy = y - H / 2, dd = Math.hypot(dx, dy);
+      if (!this.big && dd > R) {   // off the small map: a pointer on its rim, towards it
+        x = W / 2 + dx / dd * R; y = H / 2 + dy / dd * R; const a = Math.atan2(dy, dx);
+        c.fillStyle = '#f2b441'; c.strokeStyle = '#0a1020'; c.lineWidth = 1.5; c.beginPath();
+        c.moveTo(x + Math.cos(a) * 7, y + Math.sin(a) * 7); c.lineTo(x + Math.cos(a + 2.4) * 6, y + Math.sin(a + 2.4) * 6); c.lineTo(x + Math.cos(a - 2.4) * 6, y + Math.sin(a - 2.4) * 6); c.closePath(); c.fill(); c.stroke();
+        continue;
+      }
       c.fillStyle = '#f2b441'; c.beginPath(); c.arc(x, y, 4, 0, Math.PI * 2); c.fill();
       c.strokeStyle = '#0a1020'; c.lineWidth = 1.5; c.stroke();
     }

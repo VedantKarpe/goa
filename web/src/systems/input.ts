@@ -61,6 +61,8 @@ export class Input {
     el.addEventListener('wheel', e => { e.preventDefault(); this.zoomDelta += e.deltaY < 0 ? 1 : -1; }, { passive: false });
   }
 
+  /** The plane's climb (▲ +1) and dive (▼ -1) buttons, while held. */
+  btnClimb = 0;
   has(k: string) { return this.keys.has(k); }
 
   /** The walk direction on screen (x right, y down), length 0..1. */

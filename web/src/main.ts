@@ -219,6 +219,7 @@ async function start() {
   setupShare(document.getElementById('bShare')!);
   // What's on: one list of what is happening (events, stories, ads) and the places, nearest first
   places2.here = () => [px, pz];
+  places2.net = net; places2.yAt = (x, z) => move.standY(x, z);   // the guide leads along the streets
   // What's on is one screen: the whole map with every event, story and ad pinned on it, and the list under it (beside it
   // on a wide screen). The What's on button and a tap on the minimap both open it; ✕ closes both.
   let whats = false;
@@ -289,7 +290,7 @@ async function start() {
   const shopNames = new Set(shops.list.map(sh => sh.name));   // no business names in what the game says (places and areas only)
   const nearestPlace = (x: number, z: number) => { let best = 'here', bd = 1e9; for (const q of d.places) { if (shopNames.has(q[0])) continue; const dd = Math.hypot(q[1] * T - x, q[2] * T - z); if (dd < bd) { bd = dd; best = q[0]; } } return best; };
   plane.onLanded = (x, z) => {
-    px = x; pz = z; child.obj.visible = true; rig.groundView(); flyBtn.textContent = '✈ Fly'; sfx.done();
+    px = x; pz = z; child.obj.visible = true; rig.groundView(); flyBtn.textContent = '✈ Fly'; sfx.done(); document.body.classList.remove('flying');
     blds.lazy.ensure(px, pz, 700); (terrain.userData.lazy as LazyChunks).ensure(px, pz, 1500);
     hud.whisper(`Landed near ${nearestPlace(px, pz)}! The pilot waves bye-bye. "Next time pay for petrol, baba."`, 5, true);
   };
@@ -300,8 +301,8 @@ async function start() {
     if (bikes.riding) bikes.park(px, pz);
     if (traffic.riding) traffic.hopOff();
     walkTo = null; child.obj.visible = false;
-    plane.takeOff(px, pz, move.standY(px, pz), child.heading); rig.flyView(); flyBtn.textContent = '🛬 Land'; passport.give('fly');
-    hud.whisper('Up we go! Push where you want to fly, Shift to go fast, and Land to come down anywhere.', 6, true);
+    plane.takeOff(px, pz, move.standY(px, pz), child.heading); rig.flyView(); flyBtn.textContent = '🛬 Land'; passport.give('fly'); document.body.classList.add('flying');
+    hud.whisper('Up we go! Push where you want to fly, ▲ ▼ (or R and F) to climb and dive, Shift to go fast, and Land to come down anywhere.', 7, true);
   };
   bubbles.onTap = () => unlockAudio();
   const lift = () => {
@@ -341,7 +342,13 @@ async function start() {
     const b = document.getElementById(id)!;
     b.addEventListener('pointerdown', e => { e.preventDefault(); input.btnTurn = dir; b.setPointerCapture(e.pointerId); });
     for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, () => { input.btnTurn = 0; });
-  } btn('bIn', () => rig.zoom(2)); btn('bOut', () => rig.zoom(-2));
+  }
+  for (const [id, dir] of [['bUp', 1], ['bDown', -1]] as [string, number][]) {   // the plane: climb and dive while held
+    const b = document.getElementById(id)!;
+    b.addEventListener('pointerdown', e => { e.preventDefault(); input.btnClimb = dir; b.setPointerCapture(e.pointerId); });
+    for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, () => { input.btnClimb = 0; });
+  }
+  btn('bIn', () => rig.zoom(2)); btn('bOut', () => rig.zoom(-2));
   btn('bHome', () => rig.reset()); btn('bTiltD', () => rig.tiltBy(-0.12)); btn('bTiltU', () => rig.tiltBy(0.12));
   btn('bTalk', () => { if (!plane.flying) talk(); }); btn('bLift', () => { if (!plane.flying) lift(); }); btn('bFly', fly);
   btn('bAuto', () => {
@@ -417,7 +424,7 @@ async function start() {
   const smallStuff = [bikes.group, cows.group, pumps.group, traffic.group, drive.group, pets.group];   // (people show and hide themselves)
   const shopTag = document.createElement('div'); shopTag.id = 'shopTag'; document.body.appendChild(shopTag);
   shopTag.style.cssText = 'position:fixed;left:50%;top:14px;transform:translateX(-50%);background:#7a1e1ee6;color:#fff4d8;font:600 14px Georgia,serif;padding:4px 12px;border-radius:6px;border:2px solid #f2c230;display:none;pointer-events:none;z-index:5';
-  (window as unknown as { rk: unknown }).rk = { bubbles, guide, passport, get walkTo() { return walkTo; }, look, rentals, areaMgr, cows, THREE, d, g, si, bi, signals, scene, renderer, rig, child, day, traffic, people, quests, st, move, get drive() { return drive; }, carStep: (x: number, z: number, dx: number, dz: number) => carStep(x, z, dx, dz), get pos() { return [px, pz]; }, set pos(v: number[]) { px = v[0]; pz = v[1]; } };
+  (window as unknown as { rk: unknown }).rk = { plane, bubbles, guide, passport, get walkTo() { return walkTo; }, look, rentals, areaMgr, cows, THREE, d, g, si, bi, signals, scene, renderer, rig, child, day, traffic, people, quests, st, move, get drive() { return drive; }, carStep: (x: number, z: number, dx: number, dz: number) => carStep(x, z, dx, dz), get pos() { return [px, pz]; }, set pos(v: number[]) { px = v[0]; pz = v[1]; } };
   // the sun's disc (a soft glowing sprite, not fogged)
   const sunDisc = (() => {
     const cv = document.createElement('canvas'); cv.width = cv.height = 128; const c = cv.getContext('2d')!;
@@ -478,6 +485,7 @@ async function start() {
     if (plane.flying) {
       const m = input.move(), mag = Math.hypot(m.x, m.y);
       const w = mag > 0.15 ? rig.screenToGround(m.x, m.y) : null;
+      plane.climb = (input.has('r') || input.btnClimb > 0 ? 1 : 0) - (input.has('f') || input.btnClimb < 0 ? 1 : 0);
       const said = plane.update(dt, w ? Math.atan2(w.z, w.x) : null, input.has('shift'), (x, z) => g.groundAt(x, z),
         (x, z) => x > T * 6 && z > T * 6 && x < (d.W - 6) * T && z < (d.H - 6) * T,
         (x, z) => { for (let r = 0; r < 160; r += 4) for (let a = 0; a < 6.28; a += r ? 4 / r : 7) { const qx = x + Math.cos(a) * r, qz = z + Math.sin(a) * r; if (move.free(qx, qz) && !g.isWet(qx, qz)) return [qx, qz]; } return null; });
@@ -633,13 +641,14 @@ async function start() {
       sunDisc.position.copy(cam).addScaledVector(dirS, 850); sunDisc.scale.setScalar(70 + eve * 40);
       (sunDisc.material as THREE.SpriteMaterial).color.setRGB(1, 0.85 - eve * 0.45, 0.45 - eve * 0.35);
     }
-    const camD = rig.camera.position.distanceTo(child.obj.position); const fog = scene.fog as THREE.Fog; fog.near = Math.max(260, camD * 1.5) * (NEW_LOOK ? 1.6 : 1);
+    const camD = Math.min(rig.camera.position.distanceTo(child.obj.position), plane.flying ? 650 : Infinity);   // in the air the town is drawn no further out than from 650 m (the far land beyond): climbing costs nothing
+    const fog = scene.fog as THREE.Fog; fog.near = Math.max(260, camD * 1.5) * (NEW_LOOK ? 1.6 : 1);
     const cullFar = Math.max(900, camD * 4.5) * (NEW_LOOK ? 1.4 : 1) + 150;   // the town is drawn out to here
     fog.far = horizon ? 2 * cullFar - fog.near : cullFar - 150;   // with the far land behind, the haze is half way at the town's edge (look.ts bends the rest)
     if (horizon) { lightHorizon(horizon, day.dark); look.setClip(px, pz, cullFar); }
     let near = '', nd = 1e9;
     for (const p of places) { const dd = Math.hypot(p.X - px, p.Z - pz); if (dd < nd) { nd = dd; near = p.n; } }
-    map.reveal(px, pz, 6);
+    map.reveal(px, pz, plane.flying ? 30 : 12); map.route = places2.target ? places2.path : [];
     mapT -= dt;
     if (mapT <= 0) { mapT = map.busy ? 0 : 0.1; map.draw(px, pz, rig.yaw, [...quests.pins, ...(places2.target ? [{ x: places2.target.x, z: places2.target.z, name: places2.target.name, done: false }] : [])], night); }
     // vehicles, people and quest markers come and go: give the new ones the cartoon look too
@@ -677,7 +686,11 @@ async function start() {
         for (const e of map.events ?? []) if (e.type === 'business') add('b' + e.id, e.x, e.z, '🏪', e.title.replace(' (sample)', ''), () => evCard.show(e), 5.5);
         const car = drive.near(px, pz, 14); if (car) add('car', car.x, car.z, '🚗', 'Drive', () => go(car.x, car.z, () => lift()), 2.6);
       }
-      list.sort((a, b) => a.d - b.d); bubbles.set(list.slice(0, 6));
+      if (plane.flying && plane.phase === 'cruise' && plane.above < 220) {   // flying low: what's on below shows, tap one for its card
+        const ICON: Record<string, string> = { event: '★', story: '✎', business: '🏪', ad: '₹' };
+        for (const e of map.events ?? []) { const d2 = Math.hypot(e.x - px, e.z - pz); if (d2 < 1600) list.push({ key: 'f' + e.id, x: e.x, z: e.z, y: g.groundAt(e.x, e.z) + 14, icon: ICON[e.type] ?? '★', label: e.title.replace(' (sample)', '').slice(0, 26), act: () => evCard.show(e), d: d2 }); }
+      }
+      list.sort((a, b) => a.d - b.d); bubbles.set(list.slice(0, plane.flying ? 8 : 6));
       // stamps for places reached, the night, a car pushed out of the sand, the jet ski
       if (night) passport.give('night');
     }

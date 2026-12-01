@@ -32,6 +32,8 @@ export class Plane {
   obj = plane();
   flying = false;
   phase: Phase = 'up';
+  /** The player's climb (+1) or dive (-1) this frame; the height kept over the ground. */
+  climb = 0; above = 120;
   x = 0; z = 0; y = 0; h = 0; speed = 0; private bank = 0; private ground = 0;
   /** Set down: the spot found under the plane, passed on to the game. */
   onLanded: (x: number, z: number) => void = () => {};
@@ -39,7 +41,7 @@ export class Plane {
   constructor() { this.obj.visible = false; }
 
   takeOff(x: number, z: number, y: number, h: number) {
-    this.flying = true; this.phase = 'up'; this.x = x; this.z = z; this.y = y; this.h = h; this.speed = 0; this.bank = 0; this.ground = y;
+    this.flying = true; this.phase = 'up'; this.above = 120; this.x = x; this.z = z; this.y = y; this.h = h; this.speed = 0; this.bank = 0; this.ground = y;
     this.obj.visible = true;
   }
 
@@ -61,10 +63,11 @@ export class Plane {
     if (this.phase === 'up') {
       this.speed = Math.min(cruise, this.speed + 30 * dt);
       this.y += Math.min(24, 6 + this.speed * 0.3) * dt;
-      if (this.y > this.ground + 110) this.phase = 'cruise';
+      if (this.y > this.ground + Math.min(110, this.above - 10)) this.phase = 'cruise';
     } else if (this.phase === 'cruise') {
       this.speed += (cruise - this.speed) * Math.min(1, dt * 0.8);
-      const alt = this.ground + 120; this.y += (alt - this.y) * Math.min(1, dt * 0.9);
+      this.above = Math.max(35, Math.min(300, this.above + this.climb * 60 * dt));   // 35 m over the roofs to 300 m up (higher, the town would have to be drawn much further out)
+      const alt = this.ground + this.above; this.y += (alt - this.y) * Math.min(1, dt * (this.climb ? 2.5 : 0.9));
     } else {
       // landing: slow down and come straight down onto open ground under the plane
       this.speed = Math.max(0, this.speed - 16 * dt);
@@ -85,7 +88,7 @@ export class Plane {
     this.bank += (-turn * 0.7 - this.bank) * Math.min(1, dt * 3);
     const step = this.phase === 'down' ? this.speed * 0.4 : this.speed;
     if (inside(this.x + Math.cos(this.h) * step * dt, this.z + Math.sin(this.h) * step * dt)) { this.x += Math.cos(this.h) * step * dt; this.z += Math.sin(this.h) * step * dt; }
-    const pitch = this.phase === 'up' ? 0.18 : this.phase === 'down' ? -0.08 : 0;
+    const pitch = this.phase === 'up' ? 0.18 : this.phase === 'down' ? -0.08 : this.climb * 0.2;
     this.obj.position.set(this.x, this.y + 1.8, this.z);
     this.obj.rotation.set(0, 0, 0); this.obj.rotateY(-this.h); this.obj.rotateX(this.bank); this.obj.rotateZ(pitch);
     const prop = this.obj.getObjectByName('prop')!; prop.rotation.x += dt * (20 + this.speed);
