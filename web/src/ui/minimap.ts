@@ -172,7 +172,7 @@ export class Minimap {
     }
     if (night) { c.fillStyle = 'rgba(10,16,40,.45)'; c.fillRect(0, 0, W, H); }
     c.imageSmoothingEnabled = true;
-    c.drawImage(this.fogCan, ox, oy, this.d.W * k, this.d.H * k);
+    c.globalAlpha = this.big ? 0.3 : 1; c.drawImage(this.fogCan, ox, oy, this.d.W * k, this.d.H * k); c.globalAlpha = 1;   // the big map: only a light veil over what is not seen yet
     // shops, once that part of the city is seen: small dots, and the famous places to eat as gold ones
     for (const [, , x, y, f] of this.d.shops ?? []) {
       if (!this.fog[Math.floor(y) * this.d.W + Math.floor(x)]) continue;
@@ -180,7 +180,7 @@ export class Minimap {
     }
     if (this.big) {
       c.font = '600 11px Mukta, sans-serif'; c.fillStyle = '#ece4cf'; c.textAlign = 'center';
-      for (const [n, x, y] of this.d.places) if (this.fog[Math.floor(y) * this.d.W + Math.floor(x)]) c.fillText(n, ox + x * k, oy + y * k);
+      if (k > 1.6) for (const [n, x, y] of this.d.places) if (this.fog[Math.floor(y) * this.d.W + Math.floor(x)]) c.fillText(n, ox + x * k, oy + y * k);
     }
     // what's on: pins grouped when they sit close together on screen
     this.hits = [];
@@ -197,10 +197,11 @@ export class Minimap {
       c.fillStyle = '#0a1020'; c.font = '700 11px Mukta, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
       c.fillText(h.ev.length > 1 ? String(h.ev.length) : biz ? '🏪' : ad ? '₹' : story ? '✎' : '★', h.x, h.y + 0.5);
       c.textBaseline = 'alphabetic';
-      if (k > 3 || h.ev.length === 1) {   // a label once zoomed in (or a lone pin)
+      if (k > 3 || (sel && h.ev.length === 1)) {   // a label once zoomed in (or the picked pin): they piled up on the whole map
         const t = h.ev.length > 1 ? `${h.ev.length} things on here` : e.title.length > 34 ? e.title.slice(0, 32) + '…' : e.title;
         c.font = '700 12px Mukta, sans-serif'; const w = c.measureText(t).width + 10;
-        c.fillStyle = 'rgba(10,16,32,.85)'; c.fillRect(h.x - w / 2, h.y - R - 22, w, 17); c.fillStyle = biz ? '#ffc79a' : ad ? '#f2c230' : story ? '#a8f0e6' : '#ffb0d0'; c.fillText(t, h.x, h.y - R - 9);
+        const lx = Math.max(w / 2 + 4, Math.min(W - w / 2 - 4, h.x));   // whole on the map
+        c.fillStyle = 'rgba(10,16,32,.85)'; c.fillRect(lx - w / 2, h.y - R - 22, w, 17); c.fillStyle = biz ? '#ffc79a' : ad ? '#f2c230' : story ? '#a8f0e6' : '#ffb0d0'; c.fillText(t, lx, h.y - R - 9);
       }
     }
     if (this.route.length > 1) {   // the guide's way, along the streets
@@ -231,9 +232,10 @@ export class Minimap {
       c.textAlign = 'center'; c.textBaseline = 'middle';
       for (const a of this.activities) {
         const x = ox + (a.x / T) * k, y = oy + (a.z / T) * k; if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
-        c.fillStyle = 'rgba(255,248,232,.92)'; c.beginPath(); c.arc(x, y, 13, 0, Math.PI * 2); c.fill(); c.strokeStyle = '#0a1020'; c.lineWidth = 1.5; c.stroke();
-        c.font = '15px sans-serif'; c.fillStyle = '#000'; c.fillText(a.icon, x, y + 1);
-        if (k > 1.2) { c.font = '700 11px Mukta, sans-serif'; c.fillStyle = '#fff4d8'; c.strokeStyle = 'rgba(10,16,32,.85)'; c.lineWidth = 3; c.strokeText(a.name, x, y + 22); c.fillText(a.name, x, y + 22); }
+        const ar = k > 1.2 ? 13 : 9;   // smaller on the whole map, where they crowd
+        c.fillStyle = 'rgba(255,248,232,.92)'; c.beginPath(); c.arc(x, y, ar, 0, Math.PI * 2); c.fill(); c.strokeStyle = '#0a1020'; c.lineWidth = 1.5; c.stroke();
+        c.font = `${ar + 2}px sans-serif`; c.fillStyle = '#000'; c.fillText(a.icon, x, y + 1);
+        if (k > 1.6) { c.font = '700 11px Mukta, sans-serif'; c.fillStyle = '#fff4d8'; c.strokeStyle = 'rgba(10,16,32,.85)'; c.lineWidth = 3; c.strokeText(a.name, x, y + 22); c.fillText(a.name, x, y + 22); }
       }
       c.textBaseline = 'alphabetic';
     }

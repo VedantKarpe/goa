@@ -46,6 +46,8 @@ export const LIGHT = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || 
 
 export class Look {
   sky: Sky | null = null;
+  /** How much it is sunset (0 to 1), for the clouds. */
+  get dusk(): number { return this.dome ? (this.dome.material as THREE.ShaderMaterial).uniforms.dusk.value : 0; }
   /** The far land and the sky, drawn first (its own camera reaches hundreds of kilometres). */
   far: THREE.Scene | null = null;
   private farCam = new THREE.PerspectiveCamera();
@@ -97,11 +99,16 @@ export class Look {
   /** The sun's direction (towards the sun) and how dark it is (0 day, 1 night): the sky and the glow follow. */
   setSun(dir: THREE.Vector3, dark: number) {
     if (this.dome) {
-      const u = (this.dome.material as THREE.ShaderMaterial).uniforms, dusk = Math.max(0, 1 - Math.abs(dir.y) * 4) * (1 - dark);
-      u.sun.value.copy(dir);
-      (u.top.value as THREE.Color).setRGB(0.16, 0.36, 0.68).lerp(new THREE.Color(0.02, 0.03, 0.09), dark);
-      (u.low.value as THREE.Color).setRGB(0.68 - dark * 0.54, 0.78 - dark * 0.6, 0.88 - dark * 0.6).lerp(new THREE.Color(0.95, 0.62, 0.42), dusk * 0.6);
-      (u.glow.value as THREE.Color).setRGB(1, 0.75 - dusk * 0.2, 0.45 - dusk * 0.2).multiplyScalar(1 - dark * 0.9);
+      // strong colours on purpose: the painted look washes them out and warms them (a plain blue came out cream)
+      const u = (this.dome.material as THREE.ShaderMaterial).uniforms, dusk = Math.max(0, 1 - Math.abs(dir.y) * 3.2) * (1 - dark * 0.7);
+      u.sun.value.copy(dir); u.dusk.value = dusk;
+      // (linear values: the effects brighten and soften them a lot on the way to the screen)
+      (u.top.value as THREE.Color).setRGB(0.012, 0.07, 0.62).lerp(new THREE.Color(0.06, 0.03, 0.22), dusk * 0.75).lerp(new THREE.Color(0.002, 0.005, 0.03), dark);   // deep blue overhead; violet at dusk; night
+      (u.low.value as THREE.Color).setRGB(0.1, 0.27, 0.78).lerp(new THREE.Color(0.01, 0.02, 0.06), dark);                                                    // blue lower down
+      (u.warm.value as THREE.Color).setRGB(1.4, 0.3, 0.01).multiplyScalar(1 - dark * 0.6);    // the sunset's orange
+      (u.rose.value as THREE.Color).setRGB(0.72, 0.13, 0.3).multiplyScalar(1 - dark * 0.7);    // and pink the other way
+      if (this.scene.fog) (u.hz.value as THREE.Color).copy((this.scene.fog as THREE.Fog).color);
+      (u.glow.value as THREE.Color).setRGB(1, 0.78 - dusk * 0.35, 0.5 - dusk * 0.35).multiplyScalar(1 - dark * 0.9);
     }
     if (!this.sky) return;
     const u = this.sky.material.uniforms;
@@ -109,7 +116,7 @@ export class Look {
     u.rayleigh.value = 1.4 + dark * 1.2;
     this.scene.background = null; if (this.far) this.far.background = null;
     // a light, slightly blue tropical haze by day, warm at dusk, deep blue at night
-    if (this.scene.fog) (this.scene.fog as THREE.Fog).color.setRGB(0.68 - dark * 0.54, 0.78 - dark * 0.6, 0.88 - dark * 0.6);
+    if (this.scene.fog) { const dusk = Math.max(0, 1 - Math.abs(dir.y) * 3.2) * (1 - dark * 0.7); (this.scene.fog as THREE.Fog).color.setRGB(0.6 - dark * 0.5, 0.74 - dark * 0.6, 0.94 - dark * 0.66).lerp(new THREE.Color(0.95, 0.6, 0.48), this.dome ? dusk * 0.75 : 0); }
     this.renderer.toneMappingExposure = 1.0 - dark * 0.4;
     if (this.bloom) { this.bloom.strength = 0.2 + dark * 0.25; this.bloom.threshold = 0.95 - dark * 0.08; }   // only the lamps themselves glow, not what they light
   }
@@ -119,9 +126,9 @@ export class Look {
     this.size = [w, h, pr];
     // phones have 2-3 pixels per point: drawing at 1 made them blurry. Phones (no occlusion pass) get up to 2, other
     // screens up to 1.25; frames running slow lower `scale`
-    this.composer.setPixelRatio(Math.max(LIGHT ? 0 : Math.min(1, pr), Math.min(LIGHT ? 1.5 : 1.25, pr) * this.scale));   // a desktop never drops below its own pixels (blocky)
+    this.composer.setPixelRatio(Math.max(LIGHT ? 0 : Math.min(1, pr), Math.min(LIGHT ? 1.75 : 1.25, pr) * this.scale));   // a desktop never drops below its own pixels (blocky)
     this.composer.setSize(w, h);
-    if (this.paint) { const r = Math.max(LIGHT ? 0 : Math.min(1, pr), Math.min(LIGHT ? 1.5 : 1.25, pr) * this.scale); this.paint.uniforms.px.value.set(1 / (w * r), 1 / (h * r)); }
+    if (this.paint) { const r = Math.max(LIGHT ? 0 : Math.min(1, pr), Math.min(LIGHT ? 1.75 : 1.25, pr) * this.scale); this.paint.uniforms.px.value.set(1 / (w * r), 1 / (h * r)); }
   }
 
   /** Frames are running slow: give up the costliest effect still on (the occlusion first, then the glow). Returns false
@@ -150,11 +157,18 @@ export class Look {
     if (this.sky) { this.scene.remove(this.sky); }
     // the sky over the far land: blue overhead, melting into the haze at the horizon, warm round the sun
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(300000, 32, 16), new THREE.ShaderMaterial({
-      uniforms: { top: { value: new THREE.Color(0x6aa2d8) }, low: { value: new THREE.Color(0xc8d8e4) }, sun: { value: new THREE.Vector3(0, 1, 0) }, glow: { value: new THREE.Color(0xffe0a8) } },
+      uniforms: { top: { value: new THREE.Color(0x6aa2d8) }, low: { value: new THREE.Color(0xc8d8e4) }, sun: { value: new THREE.Vector3(0, 1, 0) }, glow: { value: new THREE.Color(0xffe0a8) }, warm: { value: new THREE.Color(0xff7a30) }, rose: { value: new THREE.Color(0xd8708a) }, dusk: { value: 0 }, hz: { value: new THREE.Color(0xc8d8e4) } },
       vertexShader: 'varying vec3 vD; void main() { vD = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position.z = gl_Position.w; }',
-      fragmentShader: `uniform vec3 top; uniform vec3 low; uniform vec3 sun; uniform vec3 glow; varying vec3 vD;
-        void main() { float h = max(vD.y, 0.0); vec3 c = mix(low, top, pow(smoothstep(0.0, 0.2, h), 0.7));
-          float s = max(dot(normalize(vD), normalize(sun)), 0.0); c += glow * (pow(s, 12.0) * 0.35 + pow(s, 400.0) * 2.0);
+      fragmentShader: `uniform vec3 top; uniform vec3 low; uniform vec3 sun; uniform vec3 glow; uniform vec3 warm; uniform vec3 rose; uniform float dusk; uniform vec3 hz; varying vec3 vD;
+        void main() {
+          vec3 d = normalize(vD); float h = max(d.y, 0.0);
+          // towards the sun round the horizon (1) or away from it (-1): at sunset the sun's side burns orange, the rest goes pink
+          vec2 a = normalize(d.xz + 1e-5), b = normalize(sun.xz + 1e-5); float side = dot(a, b);
+          vec3 lo = mix(low, mix(rose, warm, smoothstep(-0.3, 0.85, side)), min(1.0, dusk * 1.3) * (1.0 - smoothstep(0.0, 0.5, h)));
+          vec3 c = mix(lo, top, pow(smoothstep(0.02, 0.3, h), 0.8));
+          c = mix(mix(hz, lo, 0.35 + dusk * 0.5), c, smoothstep(0.0, 0.045, h));   // a thin pale band where the sky meets the haze
+          float s = max(dot(d, normalize(sun)), 0.0);
+          c += glow * (pow(s, 6.0) * (0.25 + dusk * 1.4) + pow(s, 600.0) * 3.0);   // the glow round the sun (a big one at sunset), and its disc
           gl_FragColor = vec4(c, 1.0); }`,
       side: THREE.BackSide, depthWrite: false, fog: false }));
     this.dome.renderOrder = -10; this.dome.frustumCulled = false; far.add(this.dome);

@@ -63,6 +63,8 @@ export class Input {
 
   /** The plane's climb (▲ +1) and dive (▼ -1) buttons, while held. */
   btnClimb = 0;
+  /** The plane's ⏩ button, while held: twice as fast. */
+  btnBoost = false;
   has(k: string) { return this.keys.has(k); }
 
   /** The walk direction on screen (x right, y down), length 0..1. */

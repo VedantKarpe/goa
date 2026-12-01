@@ -70,7 +70,7 @@ async function start() {
   const app = document.getElementById('app')!;
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   // draw at least 1.5x the screen's pixels (2x on phones) so edges come out smooth
-  const basePR = LIGHT ? Math.min(1.25, devicePixelRatio) : Math.min(2, Math.max(1.5, devicePixelRatio));   // phones: a quarter of the pixels of 2x (they were getting hot)
+  const basePR = LIGHT ? Math.min(1.5, devicePixelRatio) : Math.min(2, Math.max(1.5, devicePixelRatio));   // phones: a quarter of the pixels of 2x (they were getting hot)
   renderer.setPixelRatio(basePR);
   let pixelMode = location.search.includes('pixel'); try { pixelMode ||= localStorage.getItem('rk-pixel') === '1'; } catch { /* private mode */ }
   const pixelPR = () => Math.min(1, 360 / Math.max(1, app.clientHeight));   // about 360 pixels from top to bottom, whatever the screen
@@ -240,7 +240,7 @@ async function start() {
   if (!home) townAnchors.push(...d.places.slice(0, 40).map(q => ({ t: q[0], x: q[1] * T, z: q[2] * T })));   // a piece of Goa: its own towns and villages (the biggest first)
   const townEl = document.getElementById('town')!;
   for (const id of ['mapBtn', 'town']) document.getElementById(id)!.addEventListener('click', e => { (e.currentTarget as HTMLElement).blur(); if (!map.isBig) { map.focus(px, pz, 110); } });
-  setInterval(() => { let best = '', bd = 1e9; for (const a of townAnchors) { const dd = Math.hypot(a.x - px, a.z - pz); if (dd < bd) { bd = dd; best = a.t; } } if (bd > 2500) best = 'Goa'; map.town = best; if (townEl.textContent !== best) townEl.textContent = best; }, 1000);
+  setInterval(() => { let best = '', bd = 1e9; for (const a of townAnchors) { const dd = Math.hypot(a.x - px, a.z - pz); if (dd < bd) { bd = dd; best = a.t; } } if (bd > 2500) { let nd = 1e9; for (const q of d.places) { const dd = Math.hypot(q[1] * T - px, q[2] * T - pz); if (dd < nd) { nd = dd; best = q[0]; } } } map.town = best; if (townEl.textContent !== best) townEl.textContent = best; }, 1000);
   document.getElementById('bWhat')!.addEventListener('click', e => { (e.currentTarget as HTMLElement).blur(); if (whats) closeWhats(); else openWhats(); });
   document.getElementById('bPass')!.addEventListener('click', e => { (e.currentTarget as HTMLElement).blur(); passport.toggle(); });
   // Discover: themes of places to find (waterfalls and lakes first), glowing drops on this map, stamps in the passport
@@ -353,6 +353,9 @@ async function start() {
   }
   const zoomOrClimb = (steps: number) => { if (plane.flying) plane.above = Math.max(35, Math.min(3000, plane.above * Math.pow(0.8, steps))); else rig.zoom(steps); };   // flying: scroll, pinch and + − take the plane down and up
   btn('bIn', () => zoomOrClimb(2)); btn('bOut', () => zoomOrClimb(-2));
+  { const b = document.getElementById('bBoost')!;   // flying: hold to go twice as fast
+    b.addEventListener('pointerdown', e => { e.preventDefault(); input.btnBoost = true; b.setPointerCapture(e.pointerId); });
+    for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, () => { input.btnBoost = false; }); }
   btn('bHome', () => rig.reset()); btn('bTiltD', () => rig.tiltBy(-0.12)); btn('bTiltU', () => rig.tiltBy(0.12));
   btn('bTalk', () => { if (!plane.flying) talk(); }); btn('bLift', () => { if (!plane.flying) lift(); }); btn('bFly', fly);
   btn('bAuto', () => {
@@ -528,7 +531,7 @@ async function start() {
     if (plane.flying) {
       const m = input.move(), w = Math.abs(m.x) > 0.12;   // flying: the stick's sideways push banks and turns, its up and down climbs and dives
       plane.climb = Math.max(-1, Math.min(1, -m.y * (Math.abs(m.y) > 0.15 ? 1 : 0) + (input.has('r') || input.btnClimb > 0 ? 1 : 0) - (input.has('f') || input.btnClimb < 0 ? 1 : 0)));
-      const said = plane.update(dt, w ? plane.h + m.x * 1.2 : null, input.has('shift'), (x, z) => g.groundAt(x, z),
+      const said = plane.update(dt, w ? plane.h + m.x * 1.2 : null, input.has('shift') || input.btnBoost, (x, z) => g.groundAt(x, z),
         (x, z) => (x > T * 6 && z > T * 6 && x < (d.W - 6) * T && z < (d.H - 6) * T) || !!edgeWay(x, z, T * 6),   // more of Goa that way: fly on
         (x, z) => { for (let r = 0; r < 160; r += 4) for (let a = 0; a < 6.28; a += r ? 4 / r : 7) { const qx = x + Math.cos(a) * r, qz = z + Math.sin(a) * r; if (move.free(qx, qz) && !g.isWet(qx, qz)) return [qx, qz]; } return null; });
       if (said && said !== 'landed') hud.whisper(said, 3);
@@ -690,7 +693,7 @@ async function start() {
     const cullFar = (Math.max(900, camD * 4.5) * (NEW_LOOK ? 1.4 : 1) + 150) * (LIGHT ? 0.72 : 1);   // the town is drawn out to here (phones: less far)
     if (plane.flying) fog.near = Math.max(fog.near, camRaw * 1.2);   // high up: the haze starts further out, so the taluka shows
     fog.far = horizon ? 2 * Math.max(cullFar, camRaw * 4) - fog.near : cullFar - 150;   // with the far land behind, the haze is half way at the town's edge (look.ts bends the rest)
-    if (horizon) { lightHorizon(horizon, day.dark); look.setClip(px, pz, cullFar); }
+    if (horizon) { lightHorizon(horizon, day.dark, look.dusk); look.setClip(px, pz, cullFar); }
     let near = '', nd = 1e9;
     for (const p of places) { const dd = Math.hypot(p.X - px, p.Z - pz); if (dd < nd) { nd = dd; near = p.n; } }
     map.reveal(px, pz, plane.flying ? 30 : 12); map.route = places2.target ? places2.path : [];
@@ -762,7 +765,7 @@ async function start() {
   (window as unknown as { rkFrame: (dt: number) => void }).rkFrame = frame;   // for tests: run one frame by hand
   // adaptive resolution: draw fewer pixels when frames run slow, more when there is room, so it stays smooth
   let pr = renderer.getPixelRatio(), slow = 0, fast = 0;
-  const maxPR = LIGHT ? Math.min(1.5, devicePixelRatio) : Math.min(2, Math.max(1.5, devicePixelRatio)), minPR = LIGHT ? 1 : Math.min(1.25, devicePixelRatio);   // never so low it looks blurry
+  const maxPR = LIGHT ? Math.min(1.75, devicePixelRatio) : Math.min(2, Math.max(1.5, devicePixelRatio)), minPR = LIGHT ? 1 : Math.min(1.25, devicePixelRatio);   // never so low it looks blurry
   // phones: 30 frames a second is smooth enough here and runs the GPU half as hard (they were getting hot)
   let acc = 0, still = 0, shadowT = 0, lastPx = 0, lastPz = 0;
   for (const ev of ['pointerdown', 'pointermove', 'keydown', 'wheel']) addEventListener(ev, () => { still = 0; }, { passive: true });

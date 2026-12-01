@@ -63,8 +63,8 @@ export async function buildHorizon(d: PanjimData): Promise<THREE.Group | null> {
   const cxm = d.W * T / 2, czm = d.H * T / 2;
   for (let i = 0; i < 34; i++) {
     const a = i / 34 * Math.PI * 2 + Math.sin(i * 12.9) * 0.08, R = 38000 + ((i * 7) % 11) * 3500, w = 9000 + ((i * 13) % 7) * 1800;
-    const m = new THREE.SpriteMaterial({ map: tex[i % 4], transparent: true, depthWrite: false, fog: false, opacity: 0.85 }); cmats.push(m);
-    const sp = new THREE.Sprite(m); sp.scale.set(w, w * 0.5, 1);
+    const m = new THREE.SpriteMaterial({ map: tex[i % 4], transparent: true, depthWrite: false, fog: false, opacity: 0.75 }); cmats.push(m);
+    const sp = new THREE.Sprite(m); sp.scale.set(w * 0.75, w * 0.38, 1);
     sp.position.set(cxm + Math.cos(a) * R, 1800 + ((i * 5) % 4) * 500, czm + Math.sin(a) * R); sp.renderOrder = -1; group.add(sp);
   }
   group.userData.clouds = cmats;
@@ -91,7 +91,7 @@ export function buildOverview(d: PanjimData, g: { groundAt(x: number, z: number)
 }
 
 /** Day and night: the far land darkens with the light. */
-export function lightHorizon(g: THREE.Group, dark: number) {
+export function lightHorizon(g: THREE.Group, dark: number, dusk = 0) {
   for (const m of g.userData.mats as THREE.MeshBasicMaterial[]) m.color.setScalar(1 - dark * 0.8);
-  for (const m of g.userData.clouds as THREE.SpriteMaterial[]) { m.color.setScalar(1 - dark * 0.85); m.opacity = 0.85 - dark * 0.5; }
+  for (const m of g.userData.clouds as THREE.SpriteMaterial[]) { m.color.setRGB(1, 1 - dusk * 0.4, 1 - dusk * 0.55).multiplyScalar(1 - dark * 0.85); m.opacity = 0.75 - dark * 0.45; }   // lit orange and pink at sunset
 }
