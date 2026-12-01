@@ -136,7 +136,7 @@ export class Look {
   degrade(): boolean {
     if (this.ao?.enabled) { this.ao.enabled = false; return true; }
     if (this.bloom?.enabled) { this.bloom.enabled = false; return true; }
-    if (this.composer && this.scale > 0.5) { this.scale -= 0.15; this.setSize(...this.size); return true; }
+    if (this.composer && this.scale > (LIGHT ? 0.8 : 0.5)) { this.scale -= 0.1; this.setSize(...this.size); return true; }   // phones: never below 80% (it went blurry)
     return false;
   }
 
@@ -182,7 +182,7 @@ export class Look {
   render() {
     if (this.far) {
       const c = this.camera, f = this.farCam;
-      f.position.copy(c.position); f.quaternion.copy(c.quaternion); this.dome?.position.copy(c.position); f.fov = c.fov; f.aspect = c.aspect; f.near = 20; f.far = 400000; f.updateProjectionMatrix(); f.updateMatrixWorld();
+      f.position.copy(c.position); f.quaternion.copy(c.quaternion); this.dome?.position.copy(c.position); f.fov = c.fov; f.aspect = c.aspect; f.near = 60; f.far = 400000; f.updateProjectionMatrix(); f.updateMatrixWorld();   // (a nearer near-plane makes the far layers fight: flicker)
     }
     if (this.composer) { this.composer.render(); return; }
     if (!this.far) { this.renderer.render(this.scene, this.camera); return; }

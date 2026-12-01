@@ -40,7 +40,8 @@ for j in range(ny):
         r = max(1, int(STEP / 3 * (rows - 1))); c = max(1, int(STEP / 3 * (cols - 1)))
         y0, y1, x0, x1 = max(0, int(fy) - r), min(rows, int(fy) + r + 1), max(0, int(fx) - c), min(cols, int(fx) + c + 1)
         block = t[y0:y1, x0:x1]
-        h[j, i] = float(np.percentile(block, 85)) if block.size else 0.0
+        # sea where most of the cell is sea (Copernicus has small bumps over the water, which read as beaches)
+        h[j, i] = 0.0 if not block.size or (block <= 1.5).mean() > 0.35 else float(np.percentile(block, 85))
 h = np.clip(h, 0, None)
 out = ROOT / 'web' / 'public' / 'data' / 'horizon.json'
 out.write_text(json.dumps({'s': S, 'w': W, 'n': N, 'e': E, 'nx': nx, 'ny': ny, 'h': [int(round(v)) for v in h.ravel()]}, separators=(',', ':')), encoding='utf-8')

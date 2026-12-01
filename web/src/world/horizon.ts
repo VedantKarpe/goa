@@ -26,7 +26,7 @@ export async function buildHorizon(d: PanjimData): Promise<THREE.Group | null> {
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     const k = j * nx + i, h = f.h[k], x = X(f.w + i * dlo), z = Z(f.s + j * dla);
     const onMap = x > 0 && z > 0 && x < d.W * T && z < d.H * T;
-    pos[k * 3] = x; pos[k * 3 + 1] = (h > 0 ? h : -1) - (onMap ? 60 : 0); pos[k * 3 + 2] = z;
+    pos[k * 3] = x; pos[k * 3 + 1] = (h > 0 ? h : -6) - (onMap ? 60 : 0); pos[k * 3 + 2] = z;
     // the colour by height, lit by a fixed sun from the slope (the haze does the rest)
     if (h <= 0) c.copy(SEA); else if (h < 8) c.copy(SHORE).lerp(LOW, h / 8); else if (h < 120) c.copy(LOW).lerp(MID, (h - 8) / 112); else c.copy(MID).lerp(HIGH, Math.min(1, (h - 120) / 500));
     if (h > 0) {
@@ -43,7 +43,7 @@ export async function buildHorizon(d: PanjimData): Promise<THREE.Group | null> {
   const group = new THREE.Group(); group.name = 'horizon';
   const land = new THREE.Mesh(geo, mat); land.frustumCulled = false; group.add(land);
   // the open sea beyond: one wide sheet, a little under the coast
-  const sea = new THREE.Mesh(new THREE.PlaneGeometry(600000, 600000).rotateX(-Math.PI / 2).translate(d.W * T / 2, -1.5, d.H * T / 2), new THREE.MeshBasicMaterial({ color: SEA }));
+  const sea = new THREE.Mesh(new THREE.PlaneGeometry(600000, 600000).rotateX(-Math.PI / 2).translate(d.W * T / 2, -14, d.H * T / 2), new THREE.MeshBasicMaterial({ color: SEA }));
   sea.frustumCulled = false; group.add(sea);
   group.userData.mats = [mat, sea.material];
   // clouds: soft cumulus piled up round the horizon, as over Goa most afternoons (a few painted puffs, drawn once)
@@ -81,17 +81,17 @@ export function buildOverview(d: PanjimData, g: { groundAt(x: number, z: number)
   const S = 5, nx = Math.floor(d.W / S) + 1, ny = Math.floor(d.H / S) + 1, pos = new Float32Array(nx * ny * 3), uv = new Float32Array(nx * ny * 2), idx: number[] = [];
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     const x = Math.min(d.W, i * S) * T, z = Math.min(d.H, j * S) * T, k2 = j * nx + i;
-    pos[k2 * 3] = x; pos[k2 * 3 + 1] = g.isWet(x, z) ? -0.5 : g.groundAt(x, z) - 0.5; pos[k2 * 3 + 2] = z;
+    pos[k2 * 3] = x; pos[k2 * 3 + 1] = g.isWet(x, z) ? -0.5 : g.groundAt(x, z) + 1; pos[k2 * 3 + 2] = z;
     uv[k2 * 2] = x / (d.W * T); uv[k2 * 2 + 1] = 1 - z / (d.H * T);
   }
   for (let j = 0; j + 1 < ny; j++) for (let i = 0; i + 1 < nx; i++) { const a = j * nx + i; idx.push(a, a + nx, a + 1, a + 1, a + nx, a + nx + 1); }
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); geo.setIndex(idx);
-  const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex })); m.name = 'overview'; m.frustumCulled = false; m.renderOrder = 1;
+  const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 })); m.name = 'overview'; m.frustumCulled = false; m.renderOrder = 1;
   return m;
 }
 
 /** Day and night: the far land darkens with the light. */
 export function lightHorizon(g: THREE.Group, dark: number, dusk = 0) {
-  for (const m of g.userData.mats as THREE.MeshBasicMaterial[]) m.color.setScalar(1 - dark * 0.8);
+  for (const m of g.userData.mats as THREE.MeshBasicMaterial[]) { const base = (m.userData.base ??= m.color.clone()) as THREE.Color; m.color.copy(base).multiplyScalar(1 - dark * 0.8); }   // each keeps its own colour (the open sea is blue)
   for (const m of g.userData.clouds as THREE.SpriteMaterial[]) { m.color.setRGB(1, 1 - dusk * 0.4, 1 - dusk * 0.55).multiplyScalar(1 - dark * 0.85); m.opacity = 0.75 - dark * 0.45; }   // lit orange and pink at sunset
 }

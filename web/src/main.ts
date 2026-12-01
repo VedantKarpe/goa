@@ -690,7 +690,8 @@ async function start() {
     }
     const camRaw = rig.camera.position.distanceTo(child.obj.position), camD = Math.min(camRaw, plane.flying ? 650 : Infinity);   // in the air the town is drawn no further out than from 650 m (the far land beyond): climbing costs nothing
     const fog = scene.fog as THREE.Fog; fog.near = Math.max(260, camD * 1.5) * (NEW_LOOK ? 1.6 : 1);
-    const cullFar = (Math.max(900, camD * 4.5) * (NEW_LOOK ? 1.4 : 1) + 150) * (LIGHT ? 0.72 : 1);   // the town is drawn out to here (phones: less far)
+    let cullFar = (Math.max(900, camD * 4.5) * (NEW_LOOK ? 1.4 : 1) + 150) * (LIGHT ? 0.72 : 1);   // the town is drawn out to here (phones: less far)
+    if (plane.flying && plane.above > 350) cullFar = Math.min(cullFar, plane.above > 500 ? 80 : LIGHT ? 1400 : 2600);   // high up the overview shows the ground: less 3D under the plane, and above 500 m only the plane itself
     if (plane.flying) fog.near = Math.max(fog.near, camRaw * 1.2);   // high up: the haze starts further out, so the taluka shows
     fog.far = horizon ? 2 * Math.max(cullFar, camRaw * 4) - fog.near : cullFar - 150;   // with the far land behind, the haze is half way at the town's edge (look.ts bends the rest)
     if (horizon) { lightHorizon(horizon, day.dark, look.dusk); look.setClip(px, pz, cullFar); }
@@ -713,8 +714,11 @@ async function start() {
       const far = cullFar, near = 320;
       cullInstances(LIGHT ? 380 : 520); map.loadedR = far;
       blds.lazy.ensure(px, pz, far + 300, LIGHT ? 5 : 8); (terrain.userData.lazy as LazyChunks).ensure(px, pz, far + 600, LIGHT ? 3 : 5);   // build the squares coming into view, a few at a time
-      cullChunks(blds.group, px, pz, far); for (const sq of roads.group.children) cullChunks(sq, px, pz, far + 250);   // the streets, square by square cullChunks(streetLife.group, px, pz, Math.min(far, NEW_LOOK ? 600 : far)); cullChunks(terrain, px, pz, far + 100);   // building squares beyond the haze
-      const treeFar = NEW_LOOK ? Math.min(far + 170, LIGHT ? 420 : 700) : far + 170;   // the new look's fuller trees: drawn out to where the haze takes them
+      cullChunks(blds.group, px, pz, far); for (const sq of roads.group.children) cullChunks(sq, px, pz, far + 250);   // the streets, square by square
+      cullChunks(streetLife.group, px, pz, Math.min(far, NEW_LOOK ? 600 : far)); cullChunks(terrain, px, pz, far + 100);   // building squares beyond the haze
+      const high = plane.flying && plane.above > 350;   // high up: the overview shows the green, and cars are specks
+      const treeFar = high ? 0 : NEW_LOOK ? Math.min(far + 170, LIGHT ? 420 : 700) : far + 170;   // the new look's fuller trees: drawn out to where the haze takes them
+      traffic.group.visible = !high;
       for (const m of treeGroup.children) { const c = m.userData.cell as [number, number] | undefined; if (c) m.visible = Math.hypot(c[0] - px, c[1] - pz) < treeFar; }
       for (const gr of smallStuff) for (const o of gr.children) o.visible = Math.hypot(o.position.x - px, o.position.z - pz) < near || o.position.lengthSq() === 0;
     }
@@ -765,7 +769,7 @@ async function start() {
   (window as unknown as { rkFrame: (dt: number) => void }).rkFrame = frame;   // for tests: run one frame by hand
   // adaptive resolution: draw fewer pixels when frames run slow, more when there is room, so it stays smooth
   let pr = renderer.getPixelRatio(), slow = 0, fast = 0;
-  const maxPR = LIGHT ? Math.min(1.75, devicePixelRatio) : Math.min(2, Math.max(1.5, devicePixelRatio)), minPR = LIGHT ? 1 : Math.min(1.25, devicePixelRatio);   // never so low it looks blurry
+  const maxPR = LIGHT ? Math.min(1.75, devicePixelRatio) : Math.min(2, Math.max(1.5, devicePixelRatio)), minPR = LIGHT ? 1.25 : Math.min(1.25, devicePixelRatio);   // never so low it looks blurry
   // phones: 30 frames a second is smooth enough here and runs the GPU half as hard (they were getting hot)
   let acc = 0, still = 0, shadowT = 0, lastPx = 0, lastPz = 0;
   for (const ev of ['pointerdown', 'pointermove', 'keydown', 'wheel']) addEventListener(ev, () => { still = 0; }, { passive: true });
