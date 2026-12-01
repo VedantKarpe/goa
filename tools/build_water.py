@@ -106,6 +106,9 @@ BOX = {}
 for key, f in MAPS.items():
     m = json.loads(f.read_text(encoding='utf-8')); cla, clo = m['centre']; hw = m['W'] * m['tile'] / 2 - 100; hh = m['H'] * m['tile'] / 2 - 100
     BOX[key] = (cla - hh / 110540, cla + hh / 110540, clo - hw / (111320 * math.cos(math.radians(cla))), clo + hw / (111320 * math.cos(math.radians(cla))))
+# and the pieces of Goa (tools/fetch_goa.py): a place on none of the maps above is on its piece ('r1c0'...)
+for pc in json.loads((ROOT / 'data' / 'goa' / 'pieces.json').read_text(encoding='utf-8')):
+    BOX[pc['name']] = (pc['bbox'][0], pc['bbox'][2], pc['bbox'][1], pc['bbox'][3])
 def on_map(la, lo):
     return next((k for k, (s, n, w, e) in BOX.items() if s < la < n and w < lo < e), None)
 

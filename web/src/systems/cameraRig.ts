@@ -26,6 +26,8 @@ export class CameraRig {
   zoom(steps: number) { this.spanTarget = Math.max(30, Math.min(this.maxSpan, this.spanTarget * Math.pow(0.87, steps))); }
   /** Flying: a wide chase view from behind and above the plane. */
   flyView() { this.maxSpan = 1500; this.spanTarget = 170; this.tiltTarget = 0.3; }
+  /** Flying: the higher the plane, the further back and more from above the view (a taluka from 3 km up). */
+  flyHeight(above: number) { this.spanTarget = 170 + Math.max(0, above - 120) * 1.15; this.tiltTarget = 0.3 + Math.min(0.5, Math.max(0, above - 120) / 4000); this.maxSpan = Math.max(1500, this.spanTarget); }
   /** Back on the ground after a flight. */
   groundView() { this.maxSpan = 600; this.reset(); }
   /** Tilt the view: positive looks more from above, negative more from the side. */

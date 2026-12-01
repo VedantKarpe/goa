@@ -4,7 +4,7 @@ import json, math, sys
 FAMOUS = ['ritz classic', 'viva panjim', 'venite', "mum's kitchen", 'kokni kanteen', 'george restaurant', 'horse shoe',
           'vihar', 'anand', "fisherman's wharf", 'upper house', 'quarterdeck', 'goenchin', 'kamat', 'cafe tato',
           'clube nacional', 'bhonsle', 'confeitaria', 'mr. baker', 'cafe real', 'hospedaria venite', 'cafe central']
-d = json.load(open('web/public/data/panjim.json', encoding='utf-8'))
+d = json.load(open(__import__('os').environ.get('GOA_OUT', 'web/public/data/panjim.json'), encoding='utf-8'))
 lat, lon = d['centre']; t = d['tile']; W, H = d['W'], d['H']
 kx = 111320 * math.cos(math.radians(lat)) / t; ky = 110540 / t
 out, seen = [], set()
@@ -20,5 +20,5 @@ for e in json.load(open(sys.argv[1], encoding='utf-8'))['elements']:
     if food and not famous: continue                     # only the famous places to eat; every named shop
     out.append([name, kind, round(x, 2), round(y, 2), 1 if famous else 0])
 d['shops'] = out
-json.dump(d, open('web/public/data/panjim.json', 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
+json.dump(d, open(__import__('os').environ.get('GOA_OUT', 'web/public/data/panjim.json'), 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
 print(len(out), 'shops,', sum(s[4] for s in out), 'famous:', [s[0] for s in out if s[4]])

@@ -214,7 +214,40 @@ export function buildRoads(d: PanjimData, g: Ground): { group: THREE.Group; segs
     const bg = new THREE.CylinderGeometry(0.07, 0.08, 0.9, 6).translate(0, 0.45, 0), bm = new THREE.MeshLambertMaterial({ color: 0xf07a22 });
     const im = new THREE.InstancedMesh(bg, bm, bollards.length); bollards.forEach((m, i) => im.setMatrixAt(i, m)); im.name = 'bollards'; im.castShadow = true; group.add(im);
   }
+  // in map squares, so only the streets near the child are drawn (one mesh for all of them was millions of triangles,
+  // drawn every frame however far away)
+  for (const m of [...group.children]) if ((m as THREE.Mesh).isMesh && !(m as THREE.InstancedMesh).isInstancedMesh) { const sq = chunkify(m as THREE.Mesh); group.remove(m); group.add(sq); }
   return { group, segs };
+}
+
+const SQUARE = 1200;
+/** One mesh split into a group of meshes, one per map square (each triangle goes to the square its middle is in); each
+ *  knows its square's centre (userData.cx/cz, as cullChunks wants). Same material, same drawing order. */
+function chunkify(mesh: THREE.Mesh): THREE.Group {
+  const geo = mesh.geometry, idx = geo.index!, pos = geo.attributes.position, out = new THREE.Group(); out.name = mesh.name;
+  const buckets = new Map<string, number[]>();
+  for (let t = 0; t < idx.count; t += 3) {
+    const a = idx.getX(t), b = idx.getX(t + 1), c = idx.getX(t + 2);
+    const k = `${Math.floor((pos.getX(a) + pos.getX(b) + pos.getX(c)) / 3 / SQUARE)},${Math.floor((pos.getZ(a) + pos.getZ(b) + pos.getZ(c)) / 3 / SQUARE)}`;
+    let l = buckets.get(k); if (!l) buckets.set(k, l = []); l.push(a, b, c);
+  }
+  const names = Object.keys(geo.attributes);
+  for (const [k, tri] of buckets) {
+    const remap = new Map<number, number>(), src: number[] = [];
+    const ix = tri.map(v => { let n = remap.get(v); if (n === undefined) { n = src.length; remap.set(v, n); src.push(v); } return n; });
+    const g2 = new THREE.BufferGeometry();
+    for (const nm of names) {
+      const at = geo.attributes[nm] as THREE.BufferAttribute, sz = at.itemSize, arr = new Float32Array(src.length * sz);
+      src.forEach((v, i) => { for (let q = 0; q < sz; q++) arr[i * sz + q] = at.array[v * sz + q] as number; });
+      g2.setAttribute(nm, new THREE.BufferAttribute(arr, sz));
+    }
+    g2.setIndex(ix);
+    const m = new THREE.Mesh(g2, mesh.material); m.renderOrder = mesh.renderOrder; m.receiveShadow = mesh.receiveShadow; m.castShadow = mesh.castShadow;
+    const [i, j] = k.split(',').map(Number); m.userData.cx = (i + 0.5) * SQUARE; m.userData.cz = (j + 0.5) * SQUARE;
+    out.add(m);
+  }
+  geo.dispose();
+  return out;
 }
 
 /** A grid of street segments for quick "is this on a street?" lookups. */

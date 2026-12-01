@@ -7,7 +7,8 @@ import type { GoaEvent } from './events';
 const COL: Record<string, string> = { G: '#5c7a40', F: '#3d6b38', M: '#2a4a30', W: '#2b6a8a', R: '#8a8478', L: '#9a9284', P: '#8aa050', S: '#d8c690', B: '#d8c690' };
 
 export class Minimap {
-  private base: HTMLCanvasElement;
+  /** The map as a picture (tiles, water, houses, roads): also the overview under the plane. */
+  base: HTMLCanvasElement;
   // the same map as shapes (tile units), drawn crisp at any zoom on the big map
   private vWater = new Path2D(); private vBld = new Path2D(); private vRoads: [number, Path2D][] = [];
   private fog: Uint8Array;

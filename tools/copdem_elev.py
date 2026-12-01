@@ -21,8 +21,9 @@ def tile(la, lo):
         t = f'Copernicus_DSM_COG_10_N{k[0]:02d}_00_E{k[1]:03d}_00_DEM'
         f = DATA / 'copdem' / f'{t}.tif'
         if not f.exists():
-            subprocess.run(['curl', '-s', '-f', '-o', str(f), f'https://copernicus-dem-30m.s3.amazonaws.com/{t}/{t}.tif'], check=True)
-        tiles[k] = tifffile.imread(f)
+            r = subprocess.run(['curl', '-s', '-f', '-o', str(f), f'https://copernicus-dem-30m.s3.amazonaws.com/{t}/{t}.tif'])
+            if r.returncode: f.unlink(missing_ok=True)
+        tiles[k] = tifffile.imread(f) if f.exists() else np.zeros((3601, 3601), np.float32)   # no tile: all sea
     return tiles[k], k
 S = 1 / 3600
 nx, ny = int(round((e - w) / S)) + 1, int(round((n - s) / S)) + 1

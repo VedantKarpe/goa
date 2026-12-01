@@ -4,6 +4,7 @@
 // far hills and the sea show through, in the same haze.
 import * as THREE from 'three';
 import { T, type PanjimData } from './data';
+import { LIGHT } from './look';
 
 interface Far { s: number; w: number; n: number; e: number; nx: number; ny: number; h: number[] }
 
@@ -12,6 +13,11 @@ const SEA = new THREE.Color(0x2b7891), SHORE = new THREE.Color(0xa7a06a), LOW = 
 export async function buildHorizon(d: PanjimData): Promise<THREE.Group | null> {
   let f: Far;
   try { const r = await fetch(`${import.meta.env.BASE_URL}data/horizon.json`); if (!r.ok) return null; f = await r.json(); } catch { return null; }
+  if (LIGHT) {   // phones: every other point each way (1.2 km), a quarter of the triangles
+    const nx = Math.ceil(f.nx / 2), ny = Math.ceil(f.ny / 2), h: number[] = [];
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) h.push(f.h[Math.min(f.ny - 1, j * 2) * f.nx + Math.min(f.nx - 1, i * 2)]);
+    f = { ...f, e: f.w + (f.e - f.w) * (nx - 1) * 2 / (f.nx - 1), n: f.s + (f.n - f.s) * (ny - 1) * 2 / (f.ny - 1), nx, ny, h };
+  }
   const [clat, clon] = d.centre, kx = 111320 * Math.cos(clat * Math.PI / 180), ky = 110540;
   const X = (lo: number) => (lo - clon) * kx + d.W * T / 2, Z = (la: number) => (clat - la) * ky + d.H * T / 2;
   const { nx, ny } = f, dlo = (f.e - f.w) / (nx - 1), dla = (f.n - f.s) / (ny - 1);
@@ -19,7 +25,8 @@ export async function buildHorizon(d: PanjimData): Promise<THREE.Group | null> {
   const pos = new Float32Array(nx * ny * 3), col = new Float32Array(nx * ny * 3), sun = new THREE.Vector3(-0.4, 0.75, 0.5).normalize(), c = new THREE.Color();
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     const k = j * nx + i, h = f.h[k], x = X(f.w + i * dlo), z = Z(f.s + j * dla);
-    pos[k * 3] = x; pos[k * 3 + 1] = h > 0 ? h : -1; pos[k * 3 + 2] = z;
+    const onMap = x > 0 && z > 0 && x < d.W * T && z < d.H * T;
+    pos[k * 3] = x; pos[k * 3 + 1] = (h > 0 ? h : -1) - (onMap ? 60 : 0); pos[k * 3 + 2] = z;
     // the colour by height, lit by a fixed sun from the slope (the haze does the rest)
     if (h <= 0) c.copy(SEA); else if (h < 8) c.copy(SHORE).lerp(LOW, h / 8); else if (h < 120) c.copy(LOW).lerp(MID, (h - 8) / 112); else c.copy(MID).lerp(HIGH, Math.min(1, (h - 120) / 500));
     if (h > 0) {
@@ -62,6 +69,25 @@ export async function buildHorizon(d: PanjimData): Promise<THREE.Group | null> {
   }
   group.userData.clouds = cmats;
   return group;
+}
+
+/** The whole map as seen from high up: its picture (the minimap's: fields, water, houses and roads) draped over the
+ *  ground on a 100 m grid. It is drawn behind the town with the far land, so past where the town is drawn in detail
+ *  (and from the plane high up) the taluka below still shows its roads, villages and rivers. */
+export function buildOverview(d: PanjimData, g: { groundAt(x: number, z: number): number; isWet(x: number, z: number): boolean }, base: HTMLCanvasElement): THREE.Mesh {
+  const k = Math.min(1, 2048 / Math.max(base.width, base.height)), cv = document.createElement('canvas');
+  cv.width = Math.round(base.width * k); cv.height = Math.round(base.height * k); cv.getContext('2d')!.drawImage(base, 0, 0, cv.width, cv.height);
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  const S = 5, nx = Math.floor(d.W / S) + 1, ny = Math.floor(d.H / S) + 1, pos = new Float32Array(nx * ny * 3), uv = new Float32Array(nx * ny * 2), idx: number[] = [];
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const x = Math.min(d.W, i * S) * T, z = Math.min(d.H, j * S) * T, k2 = j * nx + i;
+    pos[k2 * 3] = x; pos[k2 * 3 + 1] = g.isWet(x, z) ? -0.5 : g.groundAt(x, z) - 0.5; pos[k2 * 3 + 2] = z;
+    uv[k2 * 2] = x / (d.W * T); uv[k2 * 2 + 1] = 1 - z / (d.H * T);
+  }
+  for (let j = 0; j + 1 < ny; j++) for (let i = 0; i + 1 < nx; i++) { const a = j * nx + i; idx.push(a, a + nx, a + 1, a + 1, a + nx, a + nx + 1); }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); geo.setIndex(idx);
+  const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex })); m.name = 'overview'; m.frustumCulled = false; m.renderOrder = 1;
+  return m;
 }
 
 /** Day and night: the far land darkens with the light. */

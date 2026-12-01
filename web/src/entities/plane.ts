@@ -66,8 +66,8 @@ export class Plane {
       if (this.y > this.ground + Math.min(110, this.above - 10)) this.phase = 'cruise';
     } else if (this.phase === 'cruise') {
       this.speed += (cruise - this.speed) * Math.min(1, dt * 0.8);
-      this.above = Math.max(35, Math.min(300, this.above + this.climb * 60 * dt));   // 35 m over the roofs to 300 m up (higher, the town would have to be drawn much further out)
-      const alt = this.ground + this.above; this.y += (alt - this.y) * Math.min(1, dt * (this.climb ? 2.5 : 0.9));
+      this.above = Math.max(35, Math.min(3000, this.above + this.climb * (60 + this.above * 0.5) * dt));   // 35 m over the roofs to 3 km up (a whole taluka below); faster the higher it is
+      const alt = this.ground + this.above; this.y += (alt - this.y) * Math.min(1, dt * 2.5);
     } else {
       // landing: slow down and come straight down onto open ground under the plane
       this.speed = Math.max(0, this.speed - 16 * dt);

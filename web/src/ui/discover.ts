@@ -4,7 +4,7 @@
 // too, marked as on a day trip's map or not on the map yet. Found places are stamps in the passport, for this visit only.
 import * as THREE from 'three';
 import type { PanjimData, Ground } from '../world/data';
-import { T } from '../world/data';
+import { T, pieceKey } from '../world/data';
 
 export interface ThemePlace {
   id: string; name: string; kind: 'fall' | 'spring' | 'lake'; where: string; map: string | null;
@@ -23,7 +23,7 @@ export class Discover {
   private card = document.createElement('div');
   private marks = new Map<string, THREE.Object3D>();
   /** The current map's key ('' = home). */
-  mapKey = new URLSearchParams(location.search).get('map') ?? '';
+  mapKey = new URLSearchParams(location.search).get('map') ?? (pieceKey() ?? '');
   here: () => [number, number] = () => [0, 0];
   onGuide: (p: ThemePlace) => void = () => {};
   onGo: (p: ThemePlace) => void = () => {};
@@ -92,6 +92,7 @@ export class Discover {
   private status(p: ThemePlace) {
     if (p.here) return p.found ? '✓ Found' : this.far(p) + ' away';
     if (p.map === '') return 'On the Panjim map';
+    if (p.map && /^r-?\d+c-?\d+$/.test(p.map)) return 'Elsewhere in Goa · fly there';
     if (p.map) return 'On a day trip';
     return 'Not on the map yet';
   }
@@ -120,7 +121,7 @@ export class Discover {
     this.card.innerHTML = `<div class="dh"><i>${KIND[p.kind][1]}</i><div><b>${esc(p.name)}</b><em>${KIND[p.kind][0]} · ${esc(p.where)}</em></div><button class="x" aria-label="Close">✕</button></div>
       ${p.found ? '<div class="new">✓ Found!</div>' : ''}<p class="line">${esc(p.line)}</p>
       ${open ? `<ul>${p.facts.map(f => `<li>${esc(f)}</li>`).join('')}</ul>` : '<p class="lock">Find it to read its facts.</p>'}
-      ${!p.here && p.map === null ? '<p class="lock">Not on the map yet: it comes as more of Goa gets built.</p>' : ''}
+      ${!p.here && p.map === null ? '<p class="lock">Just outside Goa, past the border.</p>' : ''}
       ${acts ? `<div class="da">${acts}</div>` : ''}`;
     this.card.classList.add('open');
     this.card.querySelector('.x')!.addEventListener('click', () => this.hideCard());
@@ -128,7 +129,7 @@ export class Discover {
       const a = b.dataset.a; this.hideCard(); this.close();
       if (a === 'guide') this.onGuide(p);
       else if (a === 'go') this.onGo(p);
-      else if (a === 'fly') { const u = new URL(location.href); if (p.map) u.searchParams.set('map', p.map); else u.searchParams.delete('map'); location.href = u.toString(); }
+      else if (a === 'fly') { const u = new URL(location.href); for (const k of ['map', 'piece', 'at', 'h', 't', 'pts', 'fly', 'alt']) u.searchParams.delete(k); if (p.map && /^r-?\d+c-?\d+$/.test(p.map)) u.searchParams.set('piece', p.map); else if (p.map) u.searchParams.set('map', p.map); location.href = u.toString(); }
     }));
   }
   hideCard() { this.card.classList.remove('open'); }

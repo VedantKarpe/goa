@@ -27,6 +27,13 @@ export interface PanjimData {
   named?: [string, string, number, number, number][];   // style, name, x, y (tiles), storeys (0 = unknown)
   casinos?: [string, number, number, number, number][]; // name, x, y (tiles), heading (rad), length (m)
   shops?: [string, string, number, number, number][];   // name, kind, x, y (tiles), famous (1), from OpenStreetMap
+  piece?: { r: number; c: number };                     // a piece of Goa (tools/build_piece.sh): r pieces north and c east of the home one
+}
+
+/** The piece of Goa asked for (?piece=r1c0), or null for the home one (Panjim, r0c0). */
+export function pieceKey(): string | null {
+  const k = new URLSearchParams(location.search).get('piece');
+  return k && /^r-?\d+c-?\d+$/.test(k) && k !== 'r0c0' ? k : null;
 }
 
 /** Load the map, telling `progress` how far along it is (0 to 1). The file comes compressed with no size given, so the
@@ -67,6 +74,9 @@ export async function loadPanjim(progress: (f: number) => void = () => {}): Prom
   // a separate piece of Goa (a day trip: ?map=selaulim): its own map file, nothing joined on
   const away = new URLSearchParams(location.search).get('map');
   if (away && /^[a-z0-9-]+$/.test(away)) return fetchJson(`${base}data/maps/${away}.json`, progress, 2_000_000);
+  // another piece of Goa: its own map file, built the same way as the home one
+  const pk = pieceKey();
+  if (pk) return fetchJson(`${base}data/goa/${pk}.json`, progress, 6_000_000);
   let list: string[] = [];
   try { const r = await fetch(`${base}data/regions.json`); if (r.ok) list = await r.json(); } catch { /* just the home piece */ }
   const parts = new Array(list.length + 1).fill(0), tell = () => progress(parts.reduce((a, b) => a + b, 0) / parts.length);

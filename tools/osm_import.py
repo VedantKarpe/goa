@@ -12,6 +12,7 @@ data/NAME.map.json; with --inline it also replaces the VILLAGE block inside the 
 
 Map data (c) OpenStreetMap contributors, available under the Open Database License (ODbL).
 """
+import sys as _sys; _sys.stdout.reconfigure(encoding="utf-8", errors="replace")   # place names in any script
 import argparse, json, math, pathlib, re, subprocess, sys, time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent

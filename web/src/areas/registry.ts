@@ -14,6 +14,7 @@ import { damAt } from './selaulimSpot';
 /** Miramar's sand (world tile centres): the base game uses it for the place pin and the beach cows. */
 export function beachSand(d: PanjimData): [number, number][] {
   const out: [number, number][] = [];
+  if (d.piece) return out;   // Miramar is on the home map
   const m = miramarBox(d);   // Miramar's beach
   for (let y = m.y0; y < m.y1; y++) for (let x = m.x0; x < m.x1; x++) { const c = d.rows[y][x]; if (c === 'S' || c === 'B') out.push([(x + 0.5) * T, (y + 0.5) * T]); }
   return out;
@@ -26,6 +27,14 @@ export function areas(d: PanjimData): AreaEntry[] {
   const away = (d as { away?: string }).away;
   if (away) {
     if (away === 'selaulim') { const c = damAt(d); if (c) out.push({ name: 'Salaulim Dam', ...c, r: 1500, load: () => import('./selaulim') }); }
+    return out;
+  }
+  // another piece of Goa: only the areas found from its own map (beaches, Tito's Lane, Old Goa by their real places);
+  // the ones placed on Panjim's own map (Miramar, Dona Paula, IFFI) stay at home
+  if (d.piece) {
+    const og2 = oldGoaAt(d); if (og2) out.push({ name: 'Old Goa', ...og2.centre, r: 450, load: () => import('./oldgoa') });
+    for (const b of beachesOn(d)) out.push({ name: b.name + ' beach', x: b.x, z: b.z, r: 1500, load: () => import('./beach').then(m => ({ build: (ctx: Parameters<typeof m.build>[0]) => m.build(ctx, b.name) })) });
+    const tl2 = titosAt(d); if (tl2) out.push({ name: "Tito's Lane", ...tl2, r: 450, load: () => import('./titos') });
     return out;
   }
   const fq = place('Fontainhas');

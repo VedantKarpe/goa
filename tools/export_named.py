@@ -52,7 +52,7 @@ for e in els:
     lv = t.get('building:levels')
     named.append([style, nm, round(cx, 3), round(cy, 3), int(float(lv)) if lv and lv.replace('.', '').isdigit() else 0])
 
-dst = ROOT / 'web' / 'public' / 'data' / 'panjim.json'
+dst = (__import__('pathlib').Path(__import__('os').environ['GOA_OUT']) if __import__('os').environ.get('GOA_OUT') else ROOT / 'web' / 'public' / 'data' / 'panjim.json')   # GOA_OUT: build a piece of Goa into its own file
 d = json.loads(dst.read_text(encoding='utf-8'))
 d['named'], d['casinos'] = named, casinos
 dst.write_text(json.dumps(d, separators=(',', ':')), encoding='utf-8')

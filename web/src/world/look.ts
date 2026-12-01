@@ -75,7 +75,7 @@ export class Look {
     scene.add(this.sky);
     // the effects draw into a multisampled target (smooth edges) at no more than 1x the screen's pixels: drawing them at
     // the 2x the plain game uses made a big screen four times the work
-    this.composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
+    this.composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: LIGHT ? 0 : 4 }));   // phones: no multisampling (the ink outlines hide the steps)
     this.mainPass = new RenderPass(scene, camera);
     const mp = this.mainPass, rr = this.renderer, clip = () => this.clip;
     const draw = mp.render.bind(mp);   // the game's pass, clipped to the ring when the far land is behind it
@@ -88,6 +88,7 @@ export class Look {
       this.composer.addPass(this.ao);
     }
     this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.35, 0.6, 0.92);
+    this.bloom.enabled = !LIGHT;   // phones: no glow (five extra passes over the screen)
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
     if (!q.includes('paint=off')) { this.paint = new ShaderPass(PaintShader); this.composer.addPass(this.paint); }
@@ -118,9 +119,9 @@ export class Look {
     this.size = [w, h, pr];
     // phones have 2-3 pixels per point: drawing at 1 made them blurry. Phones (no occlusion pass) get up to 2, other
     // screens up to 1.25; frames running slow lower `scale`
-    this.composer.setPixelRatio(Math.max(LIGHT ? 0 : Math.min(1, pr), Math.min(LIGHT ? 2 : 1.25, pr) * this.scale));   // a desktop never drops below its own pixels (blocky)
+    this.composer.setPixelRatio(Math.max(LIGHT ? 0 : Math.min(1, pr), Math.min(LIGHT ? 1.5 : 1.25, pr) * this.scale));   // a desktop never drops below its own pixels (blocky)
     this.composer.setSize(w, h);
-    if (this.paint) { const r = Math.max(LIGHT ? 0 : Math.min(1, pr), Math.min(LIGHT ? 2 : 1.25, pr) * this.scale); this.paint.uniforms.px.value.set(1 / (w * r), 1 / (h * r)); }
+    if (this.paint) { const r = Math.max(LIGHT ? 0 : Math.min(1, pr), Math.min(LIGHT ? 1.5 : 1.25, pr) * this.scale); this.paint.uniforms.px.value.set(1 / (w * r), 1 / (h * r)); }
   }
 
   /** Frames are running slow: give up the costliest effect still on (the occlusion first, then the glow). Returns false
@@ -137,9 +138,9 @@ export class Look {
   setPixel(on: boolean) {
     if (!this.composer) return;
     const c = this.composer as unknown as { renderTarget1: THREE.WebGLRenderTarget; renderTarget2: THREE.WebGLRenderTarget };
-    for (const t of [c.renderTarget1, c.renderTarget2]) { t.samples = on ? 0 : 4; t.dispose(); }
+    for (const t of [c.renderTarget1, c.renderTarget2]) { t.samples = on || LIGHT ? 0 : 4; t.dispose(); }
     if (this.paint) { this.paint.uniforms.levels.value = on ? 24 : 0; this.paint.uniforms.ink.value = on ? 0.45 : 0.7; }
-    if (this.bloom) this.bloom.enabled = !on;   // at a few hundred pixels the glow spreads into a haze
+    if (this.bloom) this.bloom.enabled = !on && !LIGHT;   // at a few hundred pixels the glow spreads into a haze
     this.setSize(...this.size);
   }
 

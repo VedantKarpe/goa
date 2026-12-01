@@ -17,7 +17,7 @@ if REG != 'panjim':
 if REG != 'panjim': vil['rows'] = [r.replace('S', 'W') for r in vil['rows']]   # the importer's sea fill is the game's water
 OX_, OY_ = int(__import__('os').environ.get('GOA_OX', '90')), int(__import__('os').environ.get('GOA_OY', '0'))
 out = {'ox': OX_ if REG != 'panjim' else 0, 'oy': OY_ if REG != 'panjim' else 0, 'W': vil['W'], 'H': vil['H'], 'tile': vil['tile'], 'rows': vil['rows'], 'centre': vil['centre'], **real}
-dst = ROOT / 'web' / 'public' / 'data' / 'panjim.json'
+dst = (__import__('pathlib').Path(__import__('os').environ['GOA_OUT']) if __import__('os').environ.get('GOA_OUT') else ROOT / 'web' / 'public' / 'data' / 'panjim.json')   # GOA_OUT: build a piece of Goa into its own file
 dst.parent.mkdir(parents=True, exist_ok=True)
 dst.write_text(json.dumps(out, separators=(',', ':')), encoding='utf-8')
 print(f"{len(real['b'])} buildings, {len(real['r'])} streets, map {vil['W']}x{vil['H']}; {dst.stat().st_size // 1024} KB")
