@@ -1,0 +1,95 @@
+/* The loading screen: a bright Goan beach town. Every layer is plain CSS + small inline SVG, and every animation
+   moves only transforms (cheap on phones). */
+#loading.ld {
+  display: block; overflow: hidden; color: #fff;
+  background: linear-gradient(180deg, #23a9e1 0%, #5cc8ee 24%, #a9e4f2 38%, #ffeab0 46%, #ffeab0 46.5%);
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+#loading.ld > * { position: absolute; }
+
+/* sun with turning rays */
+.ld-sun { top: 3%; right: 5%; width: clamp(110px, 24vmin, 230px); aspect-ratio: 1; }
+.ld-sun::before { content: ''; position: absolute; inset: -38%; border-radius: 50%;
+  background: repeating-conic-gradient(rgba(255,240,150,.55) 0 7deg, transparent 7deg 22deg);
+  -webkit-mask: radial-gradient(closest-side, #000 55%, transparent); mask: radial-gradient(closest-side, #000 55%, transparent);
+  animation: ld-spin 40s linear infinite; }
+.ld-sun::after { content: ''; position: absolute; inset: 0; border-radius: 50%;
+  background: radial-gradient(circle at 38% 36%, #fff6b8 0 18%, #ffd93b 46%, #ffb21e 100%);
+  box-shadow: 0 0 40px 14px rgba(255,214,70,.55); }
+
+.ld-birds { top: 18%; left: 0; width: 70px; color: #2b3a55; animation: ld-fly 26s linear infinite; }
+
+/* church on the hill, sitting on the horizon */
+.ld-hill { bottom: 53.5%; left: 9%; width: clamp(150px, 30vw, 360px); }
+
+/* sea and its rolling waves */
+.ld-sea { top: 46%; left: 0; right: 0; bottom: 0; background: linear-gradient(180deg, #2ec4d6 0%, #13a2c4 30%, #0b86ad 100%); overflow: hidden; }
+.ld-sea i { position: absolute; left: 0; width: calc(100% + 240px); height: 22px; background-size: 240px 22px; background-repeat: repeat-x; animation: ld-wave 7s linear infinite; }
+.ld-sea i:nth-child(1) { top: 5%; opacity: .55; }
+.ld-sea i:nth-child(2) { top: 14%; animation-duration: 10s; animation-direction: reverse; opacity: .45; }
+.ld-sea i:nth-child(3) { top: 24%; animation-duration: 8s; opacity: .35; }
+.ld-boat { bottom: 39%; left: 58%; width: clamp(70px, 12vw, 130px); animation: ld-bob 3.2s ease-in-out infinite; transform-origin: 50% 80%; }
+
+/* a row of Portuguese-style houses (one tile repeated) */
+.ld-town { left: 0; right: 0; bottom: 15%; height: clamp(120px, 24vh, 260px); background-repeat: repeat-x; background-size: auto 100%; background-position: center bottom; }
+
+/* sand in front */
+.ld-sand { left: -10%; right: -10%; bottom: 0; height: 17%; background: linear-gradient(180deg, #f9dc9c, #f0c473);
+  border-radius: 50% 50% 0 0 / 34px 34px 0 0; box-shadow: 0 -4px 0 #fff3d1; }
+
+.ld-palm { bottom: 9%; height: min(62vh, 520px); transform-origin: 50% 100%; animation: ld-sway 5s ease-in-out infinite; }
+.ld-palm svg, .ld-hill svg, .ld-boat svg, .ld-birds svg { display: block; width: 100%; height: auto; }
+.ld-palm svg { height: 100%; width: auto; }
+.ld-palm.l { left: -4%; }
+.ld-palm.r { right: -5%; animation-delay: -2.5s; animation-duration: 6s; }
+
+/* title + progress */
+.ld-top { top: 6%; left: 50%; transform: translateX(-50%); width: min(88vw, 440px); text-align: center; }
+.ld-title { font: 800 clamp(40px, 11vw, 66px)/1 Georgia, 'Times New Roman', serif; letter-spacing: .01em; color: #fff;
+  text-shadow: 0 3px 0 #e8417a, 0 6px 0 #1b5fa8, 0 10px 22px rgba(0,40,80,.35); }
+.ld-sub { display: inline-block; margin: 16px 0 18px; padding: 5px 14px; border-radius: 999px; background: #1b5fa8; color: #fff6d6;
+  font-size: clamp(11px, 3.2vw, 13px); font-weight: 700; letter-spacing: .14em; box-shadow: 0 3px 0 #0f3f73; }
+/* azulejo-tiled frame around the bar */
+.ld-panel { padding: 7px; border-radius: 16px;
+  background: repeating-conic-gradient(#1b5fa8 0 25%, #fff 0 50%) 0 0 / 14px 14px; box-shadow: 0 8px 22px rgba(0,50,90,.28); }
+.ld-panel > div { background: #fffaf0; border-radius: 10px; padding: 12px 14px 10px; }
+.ld-track { height: 14px; border-radius: 999px; background: #f1e3c6; overflow: hidden; box-shadow: inset 0 2px 3px rgba(0,0,0,.18); }
+.ld-track i { display: block; height: 100%; width: 2%; border-radius: 999px; transition: width .35s ease;
+  background: repeating-linear-gradient(-45deg, #ffcf2e 0 10px, #ff8a3d 10px 20px, #e8417a 20px 30px) 0 0 / 42.4px 42.4px;
+  animation: ld-stripe 1.2s linear infinite; }
+.ld-label { margin-top: 9px; color: #1b3f6a; font-size: 15px; font-weight: 600; }
+
+/* the gang, and whoever is talking */
+.ld-gang { bottom: 2.5%; left: 50%; transform: translateX(-50%); width: min(96vw, 620px); height: clamp(120px, 23vh, 240px);
+  display: flex; justify-content: space-evenly; align-items: flex-end; }
+.ld-gang > div { height: 100%; transform-origin: 50% 100%; }
+.ld-gang svg, .ld-gang img { height: 100%; width: auto; display: block; filter: drop-shadow(0 4px 4px rgba(0,0,0,.18)); }
+.ld-gang > div.talk { animation: ld-hop .9s ease-in-out infinite; }
+.ld-bubble { bottom: calc(2.5% + clamp(120px, 23vh, 240px) + 14px); left: 50%; transform: translateX(-50%); width: min(90vw, 460px);
+  background: #fff; color: #23324d; border-radius: 18px; padding: 10px 14px; font-size: clamp(13px, 3.6vw, 15px); line-height: 1.4;
+  text-align: center; box-shadow: 0 6px 18px rgba(0,40,80,.22); border: 3px solid #23324d; transition: opacity .25s; }
+.ld-bubble::after { content: ''; position: absolute; top: 100%; left: var(--tail, 50%); width: 18px; height: 18px; background: #fff;
+  border: 3px solid #23324d; border-top: 0; border-left: 0; transform: translate(-50%, -9px) rotate(45deg); transition: left .3s; }
+.ld-bubble b { color: #e8417a; }
+
+@keyframes ld-spin { to { transform: rotate(360deg); } }
+@keyframes ld-wave { to { transform: translateX(-240px); } }
+@keyframes ld-bob { 0%, 100% { transform: translateY(0) rotate(-3deg); } 50% { transform: translateY(5px) rotate(3deg); } }
+@keyframes ld-sway { 0%, 100% { transform: rotate(-1.6deg); } 50% { transform: rotate(1.6deg); } }
+@keyframes ld-hop { 0%, 100% { transform: translateY(0) rotate(0); } 30% { transform: translateY(-6px) rotate(-2deg); } 60% { transform: translateY(0) rotate(2deg); } }
+@keyframes ld-stripe { to { background-position: 42.4px 0; } }
+@keyframes ld-fly { from { transform: translateX(-80px); } to { transform: translateX(105vw); } }
+
+/* phones held upright: smaller palms pushed to the edges, the sun tucked into the corner */
+@media (max-width: 600px) {
+  .ld-palm { height: min(46vh, 92vw); bottom: 12%; }
+  .ld-palm.l { left: -16%; } .ld-palm.r { right: -16%; }
+  .ld-sun { top: 1.5%; right: -7%; }
+  .ld-hill { left: 18%; width: 46vw; }
+}
+/* short, wide screens (phones turned sideways): drop the gang a little lower and smaller */
+@media (max-height: 480px) {
+  .ld-top { top: 3%; } .ld-title { font-size: 34px; } .ld-sub { margin: 8px 0 8px; }
+  .ld-gang { display: none; } .ld-bubble { bottom: 4%; } .ld-bubble::after { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { #loading.ld *, #loading.ld *::before { animation: none !important; } }
