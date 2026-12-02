@@ -36,6 +36,7 @@ import { PhotoMode } from './ui/photo';
 import { showStart, seenStart } from './ui/start';
 import { loadSave, writeSave, clearSave, type SaveData } from './systems/save';
 import { townProfile, townCast } from './systems/town';
+import { FOODS, foodOf, sounds, festivalsOn, christmasStars, Rain, monsoon, Ferries } from './systems/goanlife';
 import { Obstacles, carCircles } from './systems/obstacles';
 import { titosAt } from './areas/titosSpot';
 import { Ambience } from './systems/ambience';
@@ -381,6 +382,21 @@ async function start() {
   const photo = new PhotoMode({ canvas: renderer.domElement, render: () => look.render(), town: () => townEl.textContent ?? 'Goa', turn: r => rig.turn(r), zoom: s => rig.zoom(s),
     me: on => { child.obj.visible = on && !drive.riding && !plane.flying; plane.obj.visible = on && plane.flying; }, onShot: () => passport.give('photo') });
   btn('bPhoto', () => photo.open());
+  // food of Goa: from the poder, the bhaji stall, the shacks, the beach aunties and the cafés (a passport collection)
+  passport.addTheme('Food of Goa', FOODS.map(f => ({ id: 'food:' + f.id, name: f.name, icon: f.icon })));
+  let ate = 0;
+  const eat = (what: string, who: string) => {
+    const menu = foodOf(what); if (!menu.length) return;
+    const f = menu[ate++ % menu.length];
+    hud.whisper(`${f.icon} ${f.name}${who ? ` from ${who}` : ''}: ${f.line}`, 7, true); sfx.pick(); passport.give('food:' + f.id);
+  };
+  // the river ferries: each boat runs its real route; wait at a ramp and ride across
+  const ferries = new Ferries(); scene.add(ferries.group); ferries.load(d, T, (x, z, not) => { let best = 'the other bank', bd = 1e9; for (const q of d.places) { if (q[0] === not || shopNames.has(q[0]) || /setu|ponte|bridge|church|temple|chapel|market|road|circle|stand|ferry/i.test(q[0])) continue; const dd = Math.hypot(q[1] * T - x, q[2] * T - z); if (dd < bd) { bd = dd; best = q[0]; } } return best; });
+  ferries.onBoard = f => { if (bikes.riding) bikes.park(px, pz); if (drive.riding) { drive.park(); child.obj.visible = true; } passport.give('ferry'); sfx.honk(); hud.whisper(`All aboard the ${f.name}! Free for people on foot, baba. Hold the railing.`, 6, true); };
+  ferries.onLanded = (x, z) => { for (let r = 0; r < 80; r += 3) for (let a = 0; a < 6.28; a += r ? 3 / r : 7) { const qx = x + Math.cos(a) * r, qz = z + Math.sin(a) * r; if (move.free(qx, qz) && !g.isWet(qx, qz)) { px = qx; pz = qz; hud.whisper('Across the river! Mind the step, baba.', 4, true); return; } } };
+  // the monsoon: rain from June to September, or any time with ☔
+  const rain = new Rain(); scene.add(rain.obj); rain.set(monsoon());
+  btn('bRain', () => { rain.set(!rain.on); hud.whisper(rain.on ? 'Monsoon! Paus ailo, the rain has come. Everything turns green and every road becomes a river.' : 'The rain stops. Steam rises off the roads.', 5, true); });
   btn('bAuto', () => {
     if (!drive.riding) return;
     if (drive.auto) { drive.auto = null; hud.whisper('Auto drive off. You have the wheel.', 2); return; }
@@ -454,7 +470,7 @@ async function start() {
   const smallStuff = [bikes.group, cows.group, pumps.group, traffic.group, drive.group, pets.group];   // (people show and hide themselves)
   const shopTag = document.createElement('div'); shopTag.id = 'shopTag'; document.body.appendChild(shopTag);
   shopTag.style.cssText = 'position:fixed;left:50%;top:14px;transform:translateX(-50%);background:#7a1e1ee6;color:#fff4d8;font:600 14px Georgia,serif;padding:4px 12px;border-radius:6px;border:2px solid #f2c230;display:none;pointer-events:none;z-index:5';
-  (window as unknown as { rk: unknown }).rk = { plane, bubbles, guide, passport, get walkTo() { return walkTo; }, look, rentals, areaMgr, cows, THREE, d, g, si, bi, signals, scene, renderer, rig, child, day, traffic, people, quests, st, move, get drive() { return drive; }, carStep: (x: number, z: number, dx: number, dz: number) => carStep(x, z, dx, dz), get pos() { return [px, pz]; }, set pos(v: number[]) { px = v[0]; pz = v[1]; } };
+  (window as unknown as { rk: unknown }).rk = { plane, ferries, bubbles, guide, passport, get walkTo() { return walkTo; }, look, rentals, areaMgr, cows, THREE, d, g, si, bi, signals, scene, renderer, rig, child, day, traffic, people, quests, st, move, get drive() { return drive; }, carStep: (x: number, z: number, dx: number, dz: number) => carStep(x, z, dx, dz), get pos() { return [px, pz]; }, set pos(v: number[]) { px = v[0]; pz = v[1]; } };
   // the sun's disc (a soft glowing sprite, not fogged)
   const sunDisc = (() => {
     const cv = document.createElement('canvas'); cv.width = cv.height = 128; const c = cv.getContext('2d')!;
@@ -572,20 +588,34 @@ async function start() {
     move.obs = obs; move.alive = c => !(c.tag && typeof c.tag === 'object' && 'start' in (c.tag as object)) || (c.tag as { mesh: unknown }).mesh !== null;   // a kerb car driven away is gone
   }
   await loaderStep(100, 'Aao, welcome to Goa!'); hideLoader();
+  // festivals by the real calendar: Christmas stars on the houses now
+  const fests = festivalsOn();
+  const starGroup = fests.some(f => f.id === 'christmas') ? christmasStars(blds.list, town ? town.catholic : 0.45) : null; if (starGroup) scene.add(starGroup);
+  // the sounds of the day: the Angelus at noon and six, temple bells, the poder's horn in the morning
+  const churchSpots = (d.named ?? []).filter(q => q[0] === 'church').map(q => ({ x: q[2] * T, z: q[3] * T })), templeSpots = (d.named ?? []).filter(q => q[0] === 'temple').map(q => ({ x: q[2] * T, z: q[3] * T }));
+  let lastMin = day.min, bellT = 0, hornT = 0;
+  setInterval(() => {
+    const near = (l: { x: number; z: number }[]) => l.reduce((a, q) => Math.min(a, Math.hypot(q.x - px, q.z - pz)), Infinity);
+    for (const at of [720, 1080]) if (lastMin < at && day.min >= at) sounds.churchBell(Math.max(0, 1 - near(churchSpots) / 1500), 12);
+    lastMin = day.min;
+    bellT -= 1; const dt2 = near(templeSpots); if (dt2 < 120 && bellT <= 0 && day.min > 330 && day.min < 1260) { bellT = 6 + Math.random() * 6; sounds.templeBell(1 - dt2 / 120); }
+    hornT -= 1; if (day.min > 360 && day.min < 630 && hornT <= 0) { const pd = people.list.filter(p => /poder|baker/.test(p.c.job) && p.phase !== 'home').reduce((a, p) => Math.min(a, Math.hypot(p.x - px, p.z - pz)), Infinity); if (pd < 80) { hornT = 5 + Math.random() * 4; sounds.poderHorn(1 - pd / 80); } }
+  }, 1000);
   // the start screen over the live town (once a visit; travelling on goes straight in)
   let title = false;
   if (!seenStart()) {
     title = true; document.body.classList.add('title');
-    showStart({ carry: saved ? `Day ${dayNo + 1}, near ${nearestPlace(px, pz)}` : null, onPlay: () => { title = false; document.body.classList.remove('title'); unlockAudio(); }, onFresh: () => passport.onReset() });
+    showStart({ carry: saved ? `Day ${dayNo + 1}, near ${nearestPlace(px, pz)}` : null, note: fests[0]?.line, onPlay: () => { title = false; document.body.classList.remove('title'); unlockAudio(); rain.set(rain.on); }, onFresh: () => passport.onReset() });
   }
   const frame = (dt: number) => {
     if (title) rig.turn(dt * 0.07);   // the start screen: the camera circles slowly
-    photo.update(dt);
+    photo.update(dt); rain.update(dt, rig.camera.position); look.wet += ((rain.on ? 1 : 0) - look.wet) * Math.min(1, dt * 0.5); day.wet = look.wet;
     const night = day.night;
     // a night passes three times faster than a day
     day.rate = night ? 3 : 2;
     let speed = 0;
-    const held = plane.flying ? null : areaMgr.hold();   // on a ride in an area (a jet ski at Dona Paula)
+    ferries.update(dt);
+    const held = plane.flying ? null : ferries.hold() ?? areaMgr.hold();   // on a ride: a ferry, or in an area (a jet ski at Dona Paula)
     if (plane.flying) {
       const m = input.move(), w = Math.abs(m.x) > 0.12;   // flying: the stick's sideways push banks and turns, its up and down climbs and dives
       plane.climb = Math.max(-1, Math.min(1, -m.y * (Math.abs(m.y) > 0.15 ? 1 : 0) + (input.has('r') || input.btnClimb > 0 ? 1 : 0) - (input.has('f') || input.btnClimb < 0 ? 1 : 0)));
@@ -773,6 +803,7 @@ async function start() {
       cullInstances(LIGHT ? 380 : 520); map.loadedR = far;
       blds.lazy.ensure(px, pz, far + 300, LIGHT ? 5 : 8); (terrain.userData.lazy as LazyChunks).ensure(px, pz, far + 600, LIGHT ? 3 : 5);   // build the squares coming into view, a few at a time
       cullChunks(blds.group, px, pz, far); for (const sq of roads.group.children) cullChunks(sq, px, pz, far + 250);   // the streets, square by square
+      if (starGroup) cullChunks(starGroup, px, pz, Math.min(far, 900));   // Christmas stars near the child
       cullChunks(streetLife.group, px, pz, Math.min(far, NEW_LOOK ? 600 : far)); cullChunks(terrain, px, pz, far + 100);   // building squares beyond the haze
       const high = plane.flying && plane.above > 350;   // high up: the overview shows the green, and cars are specks
       const treeFar = high ? 0 : NEW_LOOK ? Math.min(far + 170, LIGHT ? 420 : 700) : far + 170;   // the new look's fuller trees: drawn out to where the haze takes them
@@ -794,6 +825,10 @@ async function start() {
         for (const t of assistants.list) add('t' + t.shop.name, t.x, t.z, '₹', 'Deals', () => go(t.x, t.z, () => talk(t)), 3.2);
         for (const a of pets.list) if (a !== pets.mine) add('a' + a.hx + ',' + a.hz, a.x, a.z, '🍪', a.kind === 'dog' ? 'Feed' : 'Cat', () => go(a.x, a.z, () => talk(a)), 1.3);
         for (const e of map.events ?? []) if (e.type === 'business') add('b' + e.id, e.x, e.z, '🏪', e.title.replace(' (sample)', ''), () => evCard.show(e), 5.5);
+        for (const p of people.list) if (p.phase === 'work' && foodOf(p.c.job).length) add('f' + p.c.name, p.x + 0.8, p.z, '🍛', 'Eat', () => go(p.x, p.z, () => eat(p.c.job, p.c.name.split(' ')[0])), 3.9);
+        const ramp = ferries.riding ? null : ferries.rampNear(px, pz);
+        if (ramp) add('ferry', ramp.x, ramp.z, '⛴', 'Ferry', () => go(ramp.x, ramp.z, () => { if (!ferries.wait(ramp.f, ramp.end)) hud.whisper(`Waiting for the ${ramp.f.name}. It comes and goes all day, baba: stand by the ramp.`, 5, true); }), 2.5);
+        for (const s of shops.list) if (/cafe|restaurant|fast_food|bakery/.test(s.kind)) add('s' + s.x + s.z, s.x, s.z, '🍛', s.kind === 'bakery' ? 'Bakery' : 'Café', () => go(s.x, s.z, () => eat(s.kind === 'bakery' ? 'bakery' : 'cafe', '')), 4.5);
         const car = drive.near(px, pz, 14); if (car) add('car', car.x, car.z, '🚗', 'Drive', () => go(car.x, car.z, () => lift()), 2.6);
       }
       if (plane.flying && plane.phase === 'cruise' && plane.above < 220) {   // flying low: what's on below shows, tap one for its card

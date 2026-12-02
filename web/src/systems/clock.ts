@@ -94,6 +94,8 @@ export class Clock {
   get dark(): number { const t = this.min; return t < 300 ? 1 : t < 420 ? 1 - (t - 300) / 120 : t < 1050 ? 0 : t < 1170 ? (t - 1050) / 120 : 1; }
   get label(): string { const h = Math.floor(this.min / 60), m = Math.floor(this.min % 60); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`; }
 
+  /** Rain (0 to 1): the sun goes behind the clouds and the light goes flat. */
+  wet = 0;
   update(dt: number, scene: THREE.Scene, hemi: THREE.HemisphereLight, sun: THREE.DirectionalLight, cx: number, cz: number) {
     this.min = (this.min + dt * this.rate) % 1440;
     const k = this.dark;
@@ -103,6 +105,7 @@ export class Clock {
     const eve = Math.max(0, Math.min(1, (this.min - 960) / 150));
     sun.intensity = (1.7 + eve * 0.5) * (1 - k) + 0.45 * k;
     sun.color.set(0xfff0d8).lerp(new THREE.Color(0xffb870), eve).lerp(new THREE.Color(0x8fa6d8), k);
+    if (this.wet > 0) { sun.intensity *= 1 - 0.75 * this.wet; hemi.intensity *= 1 - 0.3 * this.wet; hemi.color.lerp(new THREE.Color(0xa8b4c0), 0.6 * this.wet); }   // the monsoon: grey, flat light
     if (scene.fog) (scene.fog as THREE.Fog).color.copy(scene.background as THREE.Color);
     const on = k > 0.55;
     // each lamp's glow: lit at night unless a blackout has switched its street off

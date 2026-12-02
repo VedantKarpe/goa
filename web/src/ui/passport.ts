@@ -5,7 +5,7 @@ export interface Stamp { id: string; name: string; icon: string; kind: 'place' |
 const DEEDS: [string, string, string][] = [
   ['help1', 'Helped someone', '🤝'], ['help3', 'Helped three people', '🏅'], ['dog', 'Made a dog friend', '🐕'],
   ['drive', 'Drove a car', '🚗'], ['auto', 'Took an auto drive', '🗺️'], ['beach', 'Pushed a car out of the sand', '🏖️'],
-  ['jetski', 'Rode a jet ski', '🛥️'], ['fly', 'Flew over Goa', '✈️'], ['night', 'Out at night', '🌙'], ['assistant', 'Met a sales assistant', '₹'], ['story', 'Read a story', '✎'], ['photo', 'Sent a postcard', '📷'],
+  ['jetski', 'Rode a jet ski', '🛥️'], ['fly', 'Flew over Goa', '✈️'], ['night', 'Out at night', '🌙'], ['assistant', 'Met a sales assistant', '₹'], ['story', 'Read a story', '✎'], ['photo', 'Sent a postcard', '📷'], ['ferry', 'Took a ferry', '⛴️'],
 ];
 
 export class Passport {

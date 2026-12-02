@@ -97,6 +97,8 @@ export class Look {
   }
 
   /** The sun's direction (towards the sun) and how dark it is (0 day, 1 night): the sky and the glow follow. */
+  /** It is raining (0 to 1): the sky and the haze go grey. */
+  wet = 0;
   setSun(dir: THREE.Vector3, dark: number) {
     if (this.dome) {
       // strong colours on purpose: the painted look washes them out and warms them (a plain blue came out cream)
@@ -117,7 +119,12 @@ export class Look {
     this.scene.background = null; if (this.far) this.far.background = null;
     // a light, slightly blue tropical haze by day, warm at dusk, deep blue at night
     if (this.scene.fog) { const dusk = Math.max(0, 1 - Math.abs(dir.y) * 3.2) * (1 - dark * 0.7); (this.scene.fog as THREE.Fog).color.setRGB(0.6 - dark * 0.5, 0.74 - dark * 0.6, 0.94 - dark * 0.66).lerp(new THREE.Color(0.95, 0.6, 0.48), this.dome ? dusk * 0.75 : 0); }
-    this.renderer.toneMappingExposure = 1.0 - dark * 0.4;
+    this.renderer.toneMappingExposure = 1.0 - dark * 0.4 - this.wet * 0.12;
+    if (this.wet > 0) {   // the monsoon: a low grey sky, the haze closing in grey
+      const grey = new THREE.Color(0.42 - dark * 0.35, 0.46 - dark * 0.38, 0.5 - dark * 0.4);
+      if (this.scene.fog) (this.scene.fog as THREE.Fog).color.lerp(grey, 0.7 * this.wet);
+      if (this.dome) { const u = (this.dome.material as THREE.ShaderMaterial).uniforms; (u.top.value as THREE.Color).lerp(grey, 0.85 * this.wet); (u.low.value as THREE.Color).lerp(grey, 0.8 * this.wet); (u.hz.value as THREE.Color).lerp(grey, 0.8 * this.wet); u.dusk.value *= 1 - this.wet; (u.glow.value as THREE.Color).multiplyScalar(1 - 0.85 * this.wet); }
+    }
     if (this.bloom) { this.bloom.strength = 0.2 + dark * 0.25; this.bloom.threshold = 0.95 - dark * 0.08; }   // only the lamps themselves glow, not what they light
   }
 

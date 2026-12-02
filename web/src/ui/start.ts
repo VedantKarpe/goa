@@ -5,14 +5,14 @@ const KEY = 'vg_started';
 
 export function seenStart(): boolean { try { return sessionStorage.getItem(KEY) === '1'; } catch { return false; } }
 
-export function showStart(o: { carry: string | null; onPlay: () => void; onFresh: () => void }) {
+export function showStart(o: { carry: string | null; note?: string; onPlay: () => void; onFresh: () => void }) {
   const el = document.createElement('div'); el.id = 'start';
   el.innerHTML = `<div class="sc">
       <h1>Virtual Goa</h1>
       <p class="sub">Walk, drive and fly all of Goa</p>
       <button class="go">▶ ${o.carry ? 'Carry on' : 'Play'}</button>
       ${o.carry ? `<p class="carry">${o.carry}</p><button class="fresh">Start fresh</button>` : ''}
-      <p class="small">From Pernem to Canacona · real roads, real houses · people who talk like Goa</p>
+      ${o.note ? `<p class="note">${o.note}</p>` : ''}<p class="small">From Pernem to Canacona · real roads, real houses · people who talk like Goa</p>
     </div>`;
   document.body.appendChild(el);
   const done = () => { try { sessionStorage.setItem(KEY, '1'); } catch { /* private mode */ } el.classList.add('gone'); setTimeout(() => el.remove(), 500); };
