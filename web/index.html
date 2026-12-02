@@ -77,8 +77,16 @@
     #bMore { display: inline-flex; align-items: center; order: 9; font-size: 18px !important; }
     #bFly { order: 3; } #bDisc { order: 4; }
     .act .opt { display: none; }
-    body.more .act { flex-wrap: wrap; overflow: visible; bottom: 20px; }
-    body.more .act .opt { display: inline-flex; align-items: center; order: 10; }
+    /* ⋯ opens a small sheet just above it: one row per button, icon and label; a tap anywhere else folds it away */
+    body.more .act { z-index: 20; overflow: visible; }
+    body.more #bMore { background: rgba(242,194,48,.9); color: #1a1410; border-color: transparent; }
+    body.more .act::before { content: ''; position: absolute; right: 44px; bottom: calc(100% + 4px); width: 206px; height: 232px; background: rgba(12,16,30,.95); border: 1px solid rgba(236,228,207,.28); border-radius: 14px; box-shadow: 0 8px 26px rgba(0,0,0,.5); }
+    body.more .act .opt { display: flex; align-items: center; gap: 6px; position: absolute; right: 50px; width: 194px; height: 44px; padding: 0 12px; border: 0 !important; border-radius: 10px; background: transparent; font: 600 15px Mukta, sans-serif; text-align: left; }
+    body.more .act .opt:active { background: rgba(255,255,255,.1); }
+    body.more #bWhat  { bottom: calc(100% + 10px + 176px); } body.more #bPass  { bottom: calc(100% + 10px + 132px); }
+    body.more #bPhoto { bottom: calc(100% + 10px + 88px); }  body.more #bRain  { bottom: calc(100% + 10px + 44px); }
+    body.more #bShare { bottom: calc(100% + 10px); }
+    body.more #bWhat::before { content: '🎉'; } body.more #bShare::before { content: '📣'; }
     #guide { top: 96px; }
   }
   /* photo mode: nothing on screen but the camera bar */

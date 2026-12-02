@@ -378,6 +378,7 @@ async function start() {
   // ⋯ on phones: the rest of the buttons; picking one folds them away again
   btn('bMore', () => document.body.classList.toggle('more'));
   for (const b of document.querySelectorAll('.act .opt')) b.addEventListener('click', () => document.body.classList.remove('more'));
+  addEventListener('pointerdown', e => { if (document.body.classList.contains('more') && !(e.target as Element).closest?.('.act .opt, #bMore')) document.body.classList.remove('more'); }, true);   // a tap anywhere else folds it away
   // photo mode: a postcard to keep or share
   const photo = new PhotoMode({ canvas: renderer.domElement, render: () => look.render(), town: () => townEl.textContent ?? 'Goa', turn: r => rig.turn(r), zoom: s => rig.zoom(s),
     me: on => { child.obj.visible = on && !drive.riding && !plane.flying; plane.obj.visible = on && plane.flying; }, onShot: () => passport.give('photo') });

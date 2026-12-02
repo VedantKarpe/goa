@@ -119,8 +119,14 @@ export class Look {
     u.sunPosition.value.copy(dir).multiplyScalar(1000);
     u.rayleigh.value = 1.4 + dark * 1.2;
     this.scene.background = null; if (this.far) this.far.background = null;
-    // a light, slightly blue tropical haze by day, warm at dusk, deep blue at night
-    if (this.scene.fog) { const dusk = Math.max(0, 1 - Math.abs(dir.y) * 3.2) * (1 - dark * 0.7); (this.scene.fog as THREE.Fog).color.setRGB(0.6 - dark * 0.5, 0.74 - dark * 0.6, 0.94 - dark * 0.66).lerp(new THREE.Color(0.95, 0.6, 0.48), this.dome ? dusk * 0.75 : 0); }
+    // a clear tropical blue haze by day, warm at dusk, deep blue at night. A strong blue on purpose: the painted finish
+    // warms and lifts it, and the old pale blue (0.6, 0.74, 0.94) came out as a grey-beige band along the horizon. As the
+    // sun goes down it eases back to that pale blue before turning warm (blue and orange together made a slate grey)
+    if (this.scene.fog) {
+      const dusk = Math.max(0, 1 - Math.abs(dir.y) * 3.2) * (1 - dark * 0.7), fc = (this.scene.fog as THREE.Fog).color;
+      fc.setRGB(0.22 - dark * 0.12, 0.42 - dark * 0.28, 0.9 - dark * 0.62);
+      if (this.dome) fc.lerp(new THREE.Color(0.6 - dark * 0.5, 0.74 - dark * 0.6, 0.94 - dark * 0.66), Math.min(1, dusk * 1.6)).lerp(new THREE.Color(0.95, 0.6, 0.48), dusk * 0.75);
+    }
     this.renderer.toneMappingExposure = 1.0 - dark * 0.4 - this.wet * 0.12;
     if (this.wet > 0) {   // the monsoon: a low grey sky, the haze closing in grey
       const grey = new THREE.Color(0.42 - dark * 0.35, 0.46 - dark * 0.38, 0.5 - dark * 0.4);
