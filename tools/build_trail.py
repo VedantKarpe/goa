@@ -1,8 +1,8 @@
-"""Build the Goa trail's themes for Discover: beaches, forts, churches and temples, markets (the waterfalls and lakes
+"""Build the Goa trail's themes for Discover: beaches, forts, churches & mosques, temples, markets (the waterfalls and lakes
 are tools/build_water.py). Where each place is comes from OpenStreetMap (all of Goa, data/goa/*.osm.json.gz from
 tools/fetch_goa.py, and the home map's data/goa3.osm.json); what is said about it is written here.
 
-    python tools/build_trail.py      # -> web/public/data/themes/{beaches,forts,faith,markets}.json
+    python tools/build_trail.py      # -> web/public/data/themes/{beaches,forts,faith,temples,markets}.json
 """
 import gzip, json, math, pathlib, re
 
@@ -85,13 +85,6 @@ FAITH = {
     'Rachol Church': ('Rachol church and seminary: centuries of learning by the river.', ['The Rachol Seminary has trained priests since the early 1600s.']),
     'Santana Church': ('St Anne\'s at Talaulim: a huge church in the middle of the fields.', ['Its baroque front is one of the finest in Goa.']),
     'Three Kings Chapel': ('The Three Kings Chapel on the hill at Cansaulim: famous for its ghost stories!', ['Its feast of the Three Kings is on 6 January.']),
-    'Shri Manguesh Temple': ('Mangueshi: the temple with the tall white lamp tower. Shiva\'s home in Goa.', ['The deity was moved here from Cortalim in the 1500s.', 'Its seven-storey deepstambha (lamp tower) is lit on festival nights.']),
-    'Shri Shantadurga Temple': ('Shantadurga at Kavlem: the goddess of peace, in a temple painted pink and gold.', ['The present temple was built in the 1700s.', 'Shantadurga is said to have made peace between Shiva and Vishnu.']),
-    'Shri Nageshi Temple': ('Nagueshi: Shiva\'s temple with a big water tank in front.', ['Its wooden friezes show stories from the Ramayana and Mahabharata.']),
-    'Shree Ramnathi Temple': ('Ramnathi: one of the old temples of Ponda\'s temple country.', ['Ponda taluka has more old temples than anywhere else in Goa.']),
-    'Shri Damodar Temple': ('Damodar at Zambaulim: the river, the temple and the big Shigmo festival.', ['Its Shigmo celebration is one of the best known in South Goa.']),
-    'Partagali Maha Sansthan': ('Partagal math, by the river in Canacona: quiet, old and full of learning.', ['It is a monastery (math) of the Gaud Saraswat community.']),
-    'Mahadev Temple': ('The Kurdi Mahadev temple: it moved house, stone by stone!', ['When the Salaulim dam flooded the village of Kurdi in the 1980s, the old temple was taken apart and rebuilt here.', 'Its stone carvings date from the 11th–12th century.']),
     'Safa Masjid': ('Safa Masjid in Ponda: Goa\'s old mosque with the big stone tank.', ['It was built in 1560 by Ibrahim Adil Shah of Bijapur.']),
     "St. Michael's Church": ('St Michael\'s: a village church with a big feast day.', ['Goa\'s village feasts bring a fair, a band and khaje sweets.']),
     "St. Jerome's Church": ('St Jerome\'s at Mapusa: Our Lady of Miracles, and a feast both faiths celebrate.', ['The feast of Our Lady of Miracles is honoured by Catholics and Hindus alike.']),
@@ -143,10 +136,144 @@ def pick(theme, test, curated, r0, keep_all=True):
     final.sort(key=lambda p: (p['name'] not in curated, p['name']))
     return final
 
+# --- temples: ~124 of Goa's Hindu temples from OSM, the well-known ones first -------------------------------------
+# Which map a place is on, by the shared projection: every piece is 948 x 640 tiles of 20 m on one grid, drawn at the
+# home map's east-west scale (kxLat); '' is the home piece (r0c0). None: no piece there.
+PIECES = json.loads((ROOT / 'web' / 'public' / 'data' / 'goa' / 'index.json').read_text(encoding='utf-8'))
+_home = next(p for p in PIECES if p['key'] == 'r0c0'); KXLAT, (HLA, HLO) = _home['centre'][0], _home['centre']
+PH = _home['H'] * 20 / 110540; PW = _home['W'] * 20 / (111320 * math.cos(math.radians(KXLAT)))
+def map_key(la, lo):
+    k = f'r{round((la - HLA) / PH)}c{round((lo - HLO) / PW)}'
+    return '' if k == 'r0c0' else k if any(p['key'] == k for p in PIECES) else None
+
+# the talukas (OSM admin_level 6, tools/goa_talukas.json) and the villages (OSM place nodes): where each temple is
+TALUKAS = json.loads((ROOT / 'tools' / 'goa_talukas.json').read_text(encoding='utf-8'))
+TALUKA_NAME = {'Satari': 'Sattari'}
+def _inside(x, y, ring):
+    c, j = False, len(ring) - 1
+    for i in range(len(ring)):
+        (xi, yi), (xj, yj) = ring[i], ring[j]
+        if (yi > y) != (yj > y) and x < (xj - xi) * (y - yi) / (yj - yi) + xi: c = not c
+        j = i
+    return c
+def taluka(la, lo): return next((TALUKA_NAME.get(n, n) for n, rings in TALUKAS.items() if any(_inside(lo, la, r) for r in rings)), None)
+VILLAGES = [(e['lat'], e['lon'], e['tags'].get('name:en') or e['tags']['name']) for e in els
+            if e.get('tags', {}).get('place') in ('village', 'town', 'city', 'suburb', 'hamlet') and e['tags'].get('name') and 'lat' in e]
+def metres(a, b, c, d): return math.hypot((a - c) * 110540, (b - d) * 107000)
+def village(la, lo):
+    v = min(VILLAGES, key=lambda q: metres(la, lo, q[0], q[1])); return v[2], metres(la, lo, v[0], v[1])
+
+# The well-known ones, by OSM element: (name shown or None, village, line, facts, the id it had in 'faith' or None).
+# Only facts we are sure of; a fact we could not check is left out.
+TEMPLE = {
+    'w614843591': (None, 'Mangeshi', 'Mangueshi: the temple with the tall white lamp tower. Shiva\'s home in Goa, men!', ['Shri Manguesh is Shiva, the family god of many Goan families.', 'The deity was brought here from Cortalim, across the Zuari, in the 1500s.', 'Its seven-storey deepstambha (lamp tower) is lit up on festival nights.', 'The singing Mangeshkar family took their name from this village.'], 'fashrimangueshtemple'),
+    'w1185058830': ('Shantadurga Temple, Kavlem', 'Kavlem', 'Shantadurga at Kavlem: the goddess of peace, in a temple of pink and gold. Ekdum grand!', ['Shantadurga is the peaceful form of Durga; she is said to have made peace between Shiva and Vishnu.', 'The goddess was brought here from Quelossim, near Cortalim, in the 1500s.', 'The present temple was built in the 1700s.'], None),
+    'w615283031': (None, 'Mardol', 'Mahalasa at Mardol: ring the big bell and look up at the lamps, men!', ['Mahalasa is worshipped as Mohini, a form of Vishnu.', 'The deity was brought here from Verna in the 1500s.'], None),
+    'n4263083222': ('Mahalaxmi Temple, Bandora', 'Bandora', 'Mahalaxmi at Bandora: a calm old temple in Ponda\'s temple country.', ['Mahalaxmi is the goddess of wealth and good fortune.', 'Ponda taluka has more old temples than anywhere else in Goa.'], None),
+    'w598544797': (None, 'Bandora', 'Nagueshi: Shiva\'s temple with a big water tank in front. Sit by the water a bit, baba.', ['Shri Nagesh is Shiva as lord of the serpents.', 'Its wooden friezes show stories from the Ramayana and Mahabharata.', 'Ponda was not under Portuguese rule in the 1500s, so this temple never had to move.'], 'fashrinageshitemple'),
+    'w1185058814': (None, 'Ramnathi', 'Ramnathi: one of the old temples of Ponda\'s temple country.', ['Shri Ramnath is Shiva, as worshipped by Lord Rama.', 'The deity was brought here from Loutolim in Salcete in the 1500s.', 'Ponda taluka has more old temples than anywhere else in Goa.'], 'fashreeramnathitemple'),
+    'w1209242187': ('Mahadev Temple, Tambdi Surla', 'Tambdi Surla', 'Tambdi Surla: Goa\'s oldest temple, hiding in the jungle at the foot of the Ghats. Wah!', ['It was built in the 12th–13th century, in the time of the Kadamba kings.', 'It is carved from basalt, a hard black stone, unlike Goa\'s laterite.', 'Hidden deep in the forest, it survived when most of Goa\'s old temples were destroyed.', 'It is a protected monument of the Archaeological Survey of India.'], None),
+    'w791267630': ('Mahadev Temple, Kurdi', 'Kurdi', 'The Kurdi Mahadev temple: it moved house, stone by stone!', ['When the Salaulim dam flooded the village of Kurdi in the 1980s, the old temple was taken apart and rebuilt here.', 'Its stone carvings date from the 11th–12th century.'], 'famahadevtemple'),
+    'r10854176': (None, 'Zambaulim', 'Damodar at Zambaulim: the river, the temple and the big Shigmo festival.', ['The deity was brought here from Margao in the 1560s.', 'It stands by the Kushavati river.', 'Its Shigmo celebration is one of the best known in South Goa.'], 'fashridamodartemple'),
+    'w169709738': (None, 'Partagal', 'Partagal math, by the river in Canacona: quiet, old and full of learning.', ['It is a monastery (math) of the Gaud Saraswat community.', 'In 2025 the math marked 550 years, and a 77-foot bronze statue of Lord Rama was unveiled here.'], 'fapartagalimahasansthan'),
+    'w169716280': (None, 'Veling', 'Lakshmi Narasimha at Veling: the man-lion god in his quiet temple.', ['Narasimha is the man-lion avatar of Vishnu.', 'The deity was brought here from Sancoale in the 1500s.'], None),
+    'w438251810': ('Kamakshi Temple, Shiroda', 'Shiroda', 'Kamakshi at Shiroda: a big temple at the edge of Ponda taluka.', ['Kamakshi is a form of the Goddess.', 'The deity was brought here from Raia in Salcete in the 1500s.'], None),
+    'w620932969': ('Navadurga Temple, Borim', 'Borim', 'Navadurga at Borim, near the Zuari. Sit a while in the quiet, baba.', ['Navadurga is the Goddess in her nine forms.'], None),
+    'w1259742396': ('Chandreshwar Bhootnath Temple', 'Paroda', 'Chandreshwar on the hilltop: climb up, men, the whole of Salcete is below you!', ['It sits on top of Chandranath hill, about 350 m up, above Paroda.', 'Chandreshwar was the god of the Bhoja kings, whose capital Chandrapur is today\'s Chandor.', 'The Shiva linga is said to ooze water when the full moon shines on it.'], None),
+    'w805981223': ('Mahalasa Temple, Verna', 'Verna', 'Verna: where Mahalasa lived before she went to Mardol. Now she has a temple here again.', ['Mahalasa\'s old temple at Verna was destroyed in the 1560s and the deity was taken to Mardol.', 'A new temple to Mahalasa now stands at Verna.'], None),
+    'n4395615793': ('Damodar Temple, Margao', 'Margao', 'Damodar in Margao: the god\'s old home, in the middle of town.', ['Damodar was worshipped in Margao before he was taken to Zambaulim in the 1560s.'], None),
+    'w1185079378': ('Shantadurga Temple Site, Quelossim', 'Quelossim', 'Quelossim: Shantadurga\'s first home. Only the place is left, but people still come.', ['The goddess was taken from here to Kavlem in the 1500s.'], None),
+    'w1021331705': (None, 'Talsai', 'Someshwar: the temple that waits for summer. Come in May, baba.', ['It can only be reached in summer.', 'Its yearly festival is in May.'], None),
+    'w1491543858': ('Mallikarjun Temple, Shristhal', 'Shristhal', 'Mallikarjun at Shristhal: Canacona\'s grand old temple in the green.', ['Mallikarjun is a form of Shiva.', 'It is believed to date from the 1500s, one of the oldest temples in Canacona.'], None),
+    'w1219803083': ('Brahma Temple', 'Brahma Karmali', 'A temple to Brahma himself, men! Hardly anywhere in India has one.', ['Temples to Brahma, the creator, are very rare in India.', 'The image is said to have come from Carambolim (Karmali) in Tiswadi, which gave the village its name.'], None),
+    'w1411213480': ('Mahalaxmi Temple, Panjim', 'Panjim', 'Mahalaxmi in Panjim: the town\'s goddess, right in the middle of the city.', ['Mahalaxmi is the goddess of wealth and good fortune.'], None),
+    'w1155891473': ('Maruti Temple, Panjim', 'Altinho', 'The Maruti temple on Altinho: the saffron tower you can see from far.', ['Maruti is Hanuman, the strong and loyal friend of Lord Rama.', 'Its yearly zatra fills the lanes of Mala below with stalls and lights.'], None),
+    'w179758915': (None, 'Mapusa', 'Bodgeshwar: Mapusa\'s guardian god. Ask him for something, but say thank you after, haan.', ['People come to Bodgeshwar with vows, and come back with thanks.', 'Its zatra in January is one of Mapusa\'s biggest days.'], None),
+    'w1157976368': ('Bhagavati Temple, Pernem', 'Pernem', 'Bhagavati at Pernem: two stone elephants keep guard at the door!', ['Two life-size stone elephants stand at its entrance.', 'Bhagavati is a name of the Goddess.'], None),
+    'w1349180212': (None, 'Old Goa', 'Gomanteshwar: Shiva as lord of Gomantak, the old name of Goa.', ['Gomantak is an old name for Goa.', 'It stands at Brahmapuri, near Old Goa.'], None),
+}
+
+# a line and a fact for the rest, by the god in the name
+GODS = [
+    (r'shanta ?durga', 'Shantadurga is the peaceful form of Durga, one of Goa\'s most loved goddesses.', '{name}: Shantadurga\'s house. Ring the bell and say a small prayer, baba.'),
+    (r'sateri|satteri|santeri', 'Sateri is a village earth goddess, worshipped in many places as an anthill.', '{name}: the earth goddess of the village. Old, old worship, men.'),
+    (r'ravalnath|rawalnath', 'Ravalnath is a guardian god, a form of Shiva, worshipped all over Goa and the Konkan.', '{name}: Ravalnath keeps watch over the village.'),
+    (r'rashtroli|rastroli', 'Rashtroli is a guardian god of the village.', '{name}: the village\'s guardian. Pass by with respect, haan.'),
+    (r'bhumika', 'Bhumika is a goddess of the earth, worshipped in many Goan villages.', '{name}: the earth goddess\'s house, under the trees.'),
+    (r'vetal|betal', 'Vetal (Betal) is a fierce guardian god of the village.', '{name}: Vetal keeps the night safe. Don\'t make noise, baba!'),
+    (r'datt', 'Dattatreya is the god who joins Brahma, Vishnu and Shiva in one.', '{name}: Datta\'s temple, quiet and calm.'),
+    (r'vitthal|vithoba|pandurang', 'Vitthal (Vithoba) is a form of Vishnu, the god of Pandharpur.', '{name}: Vitthal stands with his hands on his hips, waiting for you.'),
+    (r'maruti|maruthi|hanuman', 'Maruti is Hanuman, the strong and loyal friend of Lord Rama.', '{name}: Maruti\'s temple. Jai Bajrangbali, men!'),
+    (r'gan[ae]p|ganesh|vinayak|vanayak|gajanan', 'Ganapati is the elephant-headed god, prayed to first before anything new. His Chovoth is Goa\'s biggest Hindu festival.', '{name}: Ganpati bappa\'s house. Modak, anyone?'),
+    (r'\bsai\b|saibaba', 'Sai Baba of Shirdi was a saint loved by Hindus and Muslims alike.', '{name}: Sai Baba\'s temple. Everybody is welcome here.'),
+    (r'lakshmi ?narayan|laxmi ?narayan|lakshminarayan|laxminarayan', 'Lakshmi Narayan is Vishnu with his wife Lakshmi.', '{name}: Vishnu and Lakshmi, side by side.'),
+    (r'maha ?la[kx]', 'Mahalaxmi is the goddess of wealth and good fortune.', '{name}: Mahalaxmi\'s house. Maybe she\'ll bless your wallet, baba!'),
+    (r'krishna|gopal', 'Krishna is the playful, flute-playing avatar of Vishnu.', '{name}: Krishna\'s temple. Listen for the flute!'),
+    (r'kalika|mahakali|kalimata|\bkali', 'Kali is the fierce form of the Goddess.', '{name}: Kali\'s temple. Fierce goddess, soft heart.'),
+    (r'mahamaya', 'Mahamaya is a form of the Goddess.', '{name}: Mahamaya\'s temple.'),
+    (r'bhagwati|bhagavati|bhagvati|bhagwathi', 'Bhagavati is a name of the Goddess.', '{name}: the Goddess\'s temple. Light a lamp, baba.'),
+    (r'navadurga', 'Navadurga is the Goddess in her nine forms.', '{name}: Durga in nine forms.'),
+    (r'purush|purish', 'Purush gods are ancestral spirits, honoured as protectors of the village.', '{name}: the village\'s old protector.'),
+    (r'\bram\b|\bsri ram|\bshri ram', 'Rama is the hero of the Ramayana, an avatar of Vishnu.', '{name}: Lord Rama\'s temple.'),
+    (r'mahadev|\bshiv|shankar|rudreshwar|gopaleshwar|somnath|mallikarjun|neelkanth|nagnath|maharudra|sangameshwar', 'Shiva is worshipped all over Goa, often as a linga.', '{name}: Shiva\'s temple. Om namah Shivaya, men.'),
+    (r'saraswati', 'Saraswati is the goddess of learning and music.', '{name}: Saraswati\'s temple. Pray before your exams, baba!'),
+    (r'balaji|venkatesh', 'Venkateshwara (Balaji) is a form of Vishnu, the god of Tirupati.', '{name}: Balaji\'s temple, far from Tirupati.'),
+    (r'narasimha', 'Narasimha is the man-lion avatar of Vishnu.', '{name}: the man-lion god\'s temple.'),
+    (r'kamaxi|kamakshi', 'Kamakshi is a form of the Goddess.', '{name}: Kamakshi\'s temple.'),
+]
+TEMPLE_LINE = '{name}: a village temple. Leave your chappals at the door, baba.'
+SKIP = re.compile(r'^(baba|temple|stone temple|tree bodhi|banyan tree temple|ravada goa|shivling|shivalinga|bhootkhamb)$|brahma kumari|nirankari|iskcon|birla|chitra shala|arch$', re.I)
+
+def temples(n=124):
+    cand = []
+    for e in els:
+        t = e.get('tags', {}); nm = t.get('name:en') or t.get('name')
+        if t.get('amenity') != 'place_of_worship' or t.get('religion') != 'hindu' or not nm or not re.search('[A-Za-z]', nm) or SKIP.search(nm.strip()): continue
+        c = centre(e); key = f"{e['type'][0]}{e['id']}"
+        if not c or any(q['key'] == key for q in cand): continue
+        tk = taluka(*c)
+        if not tk: continue                                                            # outside Goa
+        nm = ' '.join(w[0].upper() + w[1:] if w.islower() else w for w in nm.split())   # "Hanuman temple valpoi" -> "Hanuman Temple Valpoi"
+        cand.append({'key': key, 'nm': nm, 'at': c, 'tk': tk})
+    god = lambda nm: next((g for g in GODS if re.search(g[0], nm, re.I)), None)
+    # the well-known first, then the rest a taluka at a time so all of Goa gets some; named gods before the unknown
+    known = [q for q in cand if q['key'] in TEMPLE]; known.sort(key=lambda q: list(TEMPLE).index(q['key']))
+    plain = lambda nm: re.fullmatch(r'((shri|shree|sri|sti|jai) )?(ganesha?|ganapath?[iy]|hanuman|maruth?i|sai ?baba|saibaba|sai|shiva?|mahadev|datta|ram|krishna|kalika|sateri|damodar)( temple| mandh?ir| devasthan| matt)?', nm.strip(), re.I)
+    rest = sorted((q for q in cand if q['key'] not in TEMPLE), key=lambda q: (bool(plain(q['nm'])), god(q['nm']) is None, q['nm'].lower()))
+    by = {}
+    for q in rest: by.setdefault(q['tk'], []).append(q)
+    order = list(known)
+    while any(by.values()):
+        for tk in sorted(by):
+            if by[tk]: order.append(by[tk].pop(0))
+    out, ids = [], set()
+    for q in order:
+        if len(out) >= n: break
+        la, lo = q['at']
+        if any(metres(la, lo, *p['at']) < 60 for p in out): continue                  # one shrine of a temple complex
+        vname, vd = village(la, lo)
+        if q['key'] in TEMPLE:
+            shown, vname, line, facts, old = TEMPLE[q['key']]; name = shown or q['nm']
+            facts = facts + [f'In {vname}, {q["tk"]} taluka.']
+        else:
+            g = god(q['nm']); name = q['nm']; old = None
+            line = (g[2] if g else TEMPLE_LINE).replace('{name}', name)
+            facts = ([g[1]] if g else []) + ([f'In {vname}, {q["tk"]} taluka.'] if vd < 1500 else [f'In {q["tk"]} taluka.'])
+        tid = old or f'te{slug(name)}'
+        if tid in ids or any(p['name'] == name for p in out):                          # two temples of one name: say where
+            name = f'{name}, {vname}' if vd < 1500 else f'{name}, {q["tk"]}'; tid = f'te{slug(name)}'
+            if tid in ids: continue
+        ids.add(tid)
+        mp = map_key(la, lo)
+        out.append({'id': tid, 'name': name, 'kind': 'temples', 'where': NAMES.get(mp, 'Goa') if mp is not None else 'Goa', 'map': mp,
+                    'at': [round(la, 6), round(lo, 6)], 'r': 50, 'line': line.replace('{name}', name), 'facts': facts})
+    return out
+
 themes = {
     'beaches': ('Beaches', '🏖️', pick('beaches', lambda t, n: t.get('natural') == 'beach', BEACH, 80)),
     'forts': ('Forts', '🏰', pick('forts', lambda t, n: t.get('historic') in ('fort', 'castle') or (t.get('historic') and 'fort' in n.lower()), FORT, 70, keep_all=False)),
-    'faith': ('Churches & temples', '⛪', pick('faith', lambda t, n: t.get('amenity') == 'place_of_worship', FAITH, 50, keep_all=False)),
+    'faith': ('Churches & mosques', '⛪', pick('faith', lambda t, n: t.get('amenity') == 'place_of_worship' and t.get('religion') != 'hindu', FAITH, 50, keep_all=False)),
+    'temples': ('Temples', '🛕', temples()),
     'markets': ('Markets', '🧺', pick('markets', lambda t, n: t.get('amenity') == 'marketplace', MARKET, 60, keep_all=False)),
 }
 dst = ROOT / 'web' / 'public' / 'data' / 'themes'

@@ -1,5 +1,5 @@
 // Discover, the Goa trail: themes of places to find all over Goa (waterfalls & lakes, beaches, forts, churches &
-// temples, markets). Each theme lists every such place from OpenStreetMap with a line and a few facts. The ones on the
+// mosques, temples, markets). Each theme lists every such place from OpenStreetMap with a line and a few facts. The ones on the
 // current map stand as glowing markers in the theme's colour (and on the big map): walk up to one to find it, and its
 // card opens. The rest are listed with a way to fly there. Found places are passport stamps, kept on this device.
 import * as THREE from 'three';
@@ -14,8 +14,8 @@ export interface ThemePlace {
 export interface Theme { theme: string; title: string; icon: string; credit: string; places: ThemePlace[] }
 
 /** The themes, in the order of the tabs, with each one's marker colour. */
-export const THEMES: [string, number][] = [['water', 0x4fc3f7], ['beaches', 0xf2c230], ['forts', 0xc8643c], ['faith', 0xfff0c8], ['markets', 0xff8a3d]];
-const KIND: Record<string, [string, string]> = { fall: ['Waterfall', '🌊'], spring: ['Spring', '⛲'], lake: ['Lake', '💧'], beaches: ['Beach', '🏖️'], forts: ['Fort', '🏰'], faith: ['Church, temple or mosque', '⛪'], markets: ['Market', '🧺'] };
+export const THEMES: [string, number][] = [['water', 0x4fc3f7], ['beaches', 0xf2c230], ['forts', 0xc8643c], ['faith', 0xfff0c8], ['temples', 0xff9933], ['markets', 0xff8a3d]];
+const KIND: Record<string, [string, string]> = { fall: ['Waterfall', '🌊'], spring: ['Spring', '⛲'], lake: ['Lake', '💧'], beaches: ['Beach', '🏖️'], forts: ['Fort', '🏰'], faith: ['Church or mosque', '⛪'], temples: ['Temple', '🛕'], markets: ['Market', '🧺'] };
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 const isPiece = (k: string | null) => !!k && /^r-?\d+c-?\d+$/.test(k);
 
