@@ -80,6 +80,14 @@ export class Discover {
     return fresh;
   }
 
+  /** Found on an earlier visit (from the saved progress). */
+  restore(id: string) {
+    const p = this.theme?.places.find(q => q.id === id); if (!p || p.found) return; p.found = true;
+    const m = this.marks.get(p.id); if (m) { m.scale.setScalar(0.55); m.userData.y -= 8; m.getObjectByName('beam')!.visible = false; }
+  }
+  /** Every place found so far. */
+  get foundIds() { return this.theme?.places.filter(p => p.found).map(p => p.id) ?? []; }
+
   get isOpen() { return this.panel.classList.contains('open'); }
   close() { this.panel.classList.remove('open'); }
   toggle() { if (this.panel.classList.toggle('open')) this.render(); else this.hideCard(); }

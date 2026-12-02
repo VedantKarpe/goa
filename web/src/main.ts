@@ -1,7 +1,7 @@
 // Rakhondar in three.js: Panjim from the map data, the child, the turning view, and the game: traffic and lifts,
 // townspeople, the day and its street lights, tasks from people, the minimap with fog of war.
 import * as THREE from 'three';
-import { loadPanjim, Ground, T } from './world/data';
+import { loadPanjim, Ground, T, pieceKey } from './world/data';
 import { showLoader, loaderStep, loaderBar, hideLoader } from './ui/loader';
 import { buildTerrain, groundShade, buildWater, buildStreams, waterTime } from './world/terrain';
 import { buildRoads, StreetIndex } from './world/roads';
@@ -32,6 +32,7 @@ import { Guide } from './ui/guide';
 import { Passport } from './ui/passport';
 import { Discover } from './ui/discover';
 import { Plane } from './entities/plane';
+import { loadSave, writeSave, clearSave, type SaveData } from './systems/save';
 import { Obstacles, carCircles } from './systems/obstacles';
 import { titosAt } from './areas/titosSpot';
 import { Ambience } from './systems/ambience';
@@ -152,6 +153,12 @@ async function start() {
   // arriving from the next piece of Goa (?at=x,z): where, which way, at what time, with what points, and in the air?
   const arrive = (() => { const q = new URLSearchParams(location.search), a = q.get('at')?.split(',').map(Number); return a && a.length === 2 && a.every(Number.isFinite) ? { x: a[0], z: a[1], h: Number(q.get('h') ?? 0), t: Number(q.get('t') ?? NaN), pts: Number(q.get('pts') ?? 0), fly: q.get('fly'), alt: Number(q.get('alt') ?? 120) } : null; })();
   if (arrive) { px = arrive.x; pz = arrive.z; }
+  // progress kept on this device (systems/save.ts); a plain visit carries on on the piece of Goa you were last on
+  const saved = loadSave(), pieceK = (d as { away?: string }).away ? 'trip:' + (d as { away?: string }).away : (pieceKey() ?? '');
+  if (saved?.at && !arrive && !/[?&](piece|map|at)=/.test(location.search) && saved.at.piece !== pieceK) {
+    const u = new URL(location.href); if (saved.at.piece) u.searchParams.set('piece', saved.at.piece); u.searchParams.set('at', `${saved.at.x},${saved.at.z}`); u.searchParams.set('h', String(saved.at.h)); u.searchParams.set('t', String(saved.min)); u.searchParams.set('pts', String(saved.points));
+    location.replace(u.toString()); await new Promise(() => {});   // the page goes; nothing more to do here
+  }
   else if (!home && d.places.length) { px = d.places[0][1] * T; pz = d.places[0][2] * T; }   // a piece of Goa: start in its biggest town
   if (!move.free(px, pz)) for (let r = 2; r < 200 && !move.free(px, pz); r += 2) { px = (92 + OX) * T + r; }
 
@@ -248,7 +255,7 @@ async function start() {
   disc.onGuide = p => { places2.target = { name: p.name, x: p.x, z: p.z, note: '', seen: false }; hud.whisper(`Okay, ${p.name}. Follow the green light, baba.`, 6); };
   disc.onGo = p => places2.onTravel({ name: p.name, x: p.x, z: p.z, note: '', seen: false });
   disc.onFound = p => { st.points += 10; passport.give('w:' + p.id); };
-  disc.load('water').then(th => { if (!th) return; passport.addTheme(th.title, disc.onMap.map(p => ({ id: 'w:' + p.id, name: p.name, icon: th.icon }))); map.activities = [...map.activities, ...disc.onMap.map(p => ({ x: p.x, z: p.z, icon: th.icon, name: p.name }))]; });
+  disc.load('water').then(th => { if (!th) return; passport.addTheme(th.title, disc.onMap.map(p => ({ id: 'w:' + p.id, name: p.name, icon: th.icon }))); map.activities = [...map.activities, ...disc.onMap.map(p => ({ x: p.x, z: p.z, icon: th.icon, name: p.name }))]; if (saved) { for (const id of saved.finds) disc.restore(id); for (const id of saved.stamps) passport.restore(id); } });
   document.getElementById('bDisc')!.addEventListener('click', e => { (e.currentTarget as HTMLElement).blur(); passport.close(); disc.toggle(); });
   const mapX = document.getElementById('mapX')!; mapX.addEventListener('click', () => { if (whats) closeWhats(); else map.close(); });
   setInterval(() => { mapX.style.display = map.isBig && !whats ? 'block' : 'none'; }, 200);
@@ -442,7 +449,9 @@ async function start() {
   })();
   // each new day starts somewhere else in Panjim, with a different task (and the day number is kept)
   const STARTS = [...((d as { start?: string[] }).start ?? []), 'Church Square', 'Miramar', 'Fontainhas', 'Campal', 'Panjim Bazaar', 'Altinho', 'Patto'];
-  let dayNo = 0;   // days this visit (nothing is saved)
+  let dayNo = 0;   // days played (kept in the save on this device)
+  let travellingNow = () => false;
+  if (saved) { dayNo = saved.day; if (!arrive) day.min = saved.min; }
   const startDay = (first: boolean, before = '') => {
     const pool = d.places.filter(q => STARTS.includes(q[0]) || q[0] === 'Miramar'), pick = pool[Math.floor(Math.random() * pool.length)];
     let name = pick?.[0] ?? 'Church Square'; const p = first ? pick : null;
@@ -466,8 +475,33 @@ async function start() {
     px = x; pz = z; day.min = Math.min(day.min + 10, 1439);   // the ride takes ten minutes
     hud.whisper(`The pilot drops you at ${p.name}. "Thirty rupees, baba. Okay okay, for you twenty." ${p.note}`, 6, true);
   };
-  day.min = 15 * 60;   // start in the afternoon: a little daylight to explore before dusk
+  if (!saved) day.min = 15 * 60;   // start in the afternoon: a little daylight to explore before dusk
   startDay(true);
+  // the rest of the save: stamps, the places visited and the map seen here, the points, and where you were
+  if (saved) {
+    for (const id of saved.stamps) passport.restore(id);
+    for (const n of saved.seen[pieceK] ?? []) { const p = places2.list.find(q => q.name === n); if (p) p.seen = true; }
+    if (saved.fog[pieceK]) map.importFog(saved.fog[pieceK]);
+    if (!arrive) st.points = saved.points;
+    if (!arrive && saved.at && saved.at.piece === pieceK) {   // back where you were (the nearest open ground)
+      const { x: sx, z: sz } = saved.at; let spot: [number, number] | null = null;
+      for (let r = 0; r < 80 && !spot; r += 3) for (let a = 0; a < 6.28 && !spot; a += r ? 3 / r : 7) { const x = sx + Math.cos(a) * r, z = sz + Math.sin(a) * r; if (move.free(x, z) && !g.isWet(x, z)) spot = [x, z]; }
+      if (spot) { [px, pz] = spot; child.heading = saved.at.h; }
+    }
+    if (!arrive) hud.whisper(`Welcome back, baba! Day ${dayNo + 1}, near ${nearestPlace(px, pz)}. ${quests.objective}`, 9, true);
+  }
+  // saved every few seconds and when the page is left: on this device only
+  let resetting = false;
+  const snapshot = (): SaveData => {
+    const s: SaveData = { v: 1, stamps: passport.earned, finds: [...new Set([...(saved?.finds ?? []), ...disc.foundIds])], seen: { ...(saved?.seen ?? {}) }, fog: { ...(saved?.fog ?? {}) }, points: st.points, day: dayNo, min: Math.round(day.min) };
+    s.seen[pieceK] = places2.list.filter(p => p.seen).map(p => p.name); s.fog[pieceK] = map.exportFog();
+    if (!pieceK.startsWith('trip:')) s.at = { piece: pieceK, x: Math.round(px), z: Math.round(pz), h: +child.heading.toFixed(2) };
+    return s;
+  };
+  const persist = () => { if (!resetting && !travellingNow()) writeSave(snapshot()); };
+  setInterval(persist, 10000); addEventListener('pagehide', persist); document.addEventListener('visibilitychange', () => { if (document.hidden) persist(); });
+  passport.onReset = () => { resetting = true; clearSave(); const u = new URL(location.href); u.search = ''; location.href = u.toString(); };
+  (window as unknown as { rkSave: unknown }).rkSave = { snapshot, persist };
   if (arrive) {   // come over from the next piece of Goa: where we were, the time, the points, still flying
     px = arrive.x; pz = arrive.z; child.heading = arrive.h; st.points = arrive.pts || 0;
     if (Number.isFinite(arrive.t)) day.min = arrive.t;
@@ -481,7 +515,7 @@ async function start() {
   const here = (d as { away?: string }).away ? null : { r: d.piece?.r ?? 0, c: d.piece?.c ?? 0 };
   fetch(`${import.meta.env.BASE_URL}data/goa/index.json`).then(r => r.ok ? r.json() : []).then(p => { pieces = p; }).catch(() => {});
   const nextPiece = (dr: number, dc: number) => here ? pieces.find(p => p.r === here.r + dr && p.c === here.c + dc) ?? null : null;
-  let travelling = false;
+  let travelling = false; travellingNow = () => travelling;
   const travel = (dr: number, dc: number) => {
     const nb = nextPiece(dr, dc); if (!nb || travelling) return false;
     travelling = true;

@@ -3,6 +3,7 @@
 import { T, pts, type PanjimData } from '../world/data';
 import type { Spot } from '../systems/quests';
 import type { GoaEvent } from './events';
+import { packFog, unpackFog } from '../systems/save';
 
 const COL: Record<string, string> = { G: '#5c7a40', F: '#3d6b38', M: '#2a4a30', W: '#2b6a8a', R: '#8a8478', L: '#9a9284', P: '#8aa050', S: '#d8c690', B: '#d8c690' };
 
@@ -129,6 +130,10 @@ export class Minimap {
   }
   /** Open the big map on a pin (from outside, e.g. a button). */
   openOn(e: GoaEvent) { if (!this.big) { this.big = true; this.cv.classList.add('big'); } this.picked = e; this.zoomTo(e.x / T, e.z / T, 22); }
+
+  /** The map seen so far, for saving (run-length coded), and back from a save. */
+  exportFog() { return packFog(this.fog); }
+  importFog(s: string) { unpackFog(s, this.fog); this.dirty = true; }
 
   /** Clear the fog for `r` tiles around the child. */
   reveal(cx: number, cz: number, r: number) {

@@ -38,16 +38,24 @@ export class Passport {
     if (this.panel.classList.contains('open')) this.render();
   }
 
+  /** Earned on an earlier visit (from the saved progress): no toast, no sound. */
+  restore(id: string) { const s = this.stamps.find(q => q.id === id); if (s) s.got = true; }
+  /** The stamps earned so far (saved on the device). */
+  get earned() { return this.stamps.filter(s => s.got).map(s => s.id); }
+  /** "Start fresh" was pressed (and confirmed). */
+  onReset: () => void = () => {};
+
   toggle() { if (this.panel.classList.toggle('open')) this.render(); }
   close() { this.panel.classList.remove('open'); }
 
   private render() {
     const cell = (s: Stamp) => `<div class="st${s.got ? ' got' : ''}" title="${s.name}"><i>${s.got ? s.icon : '?'}</i><span>${s.name}</span></div>`;
     const deeds = this.stamps.filter(s => s.kind === 'deed'), places = this.stamps.filter(s => s.kind === 'place');
-    this.panel.innerHTML = `<div class="ph"><h2>🛂 My Goa passport</h2><span>${this.count} of ${this.stamps.length} stamps · this visit</span><button class="x" aria-label="Close">✕</button></div>
+    this.panel.innerHTML = `<div class="ph"><h2>🛂 My Goa passport</h2><span>${this.count} of ${this.stamps.length} stamps · this visit</span><button class="x" aria-label="Close">✕</button></div><div class="keep">Your progress stays on this device only. <button class="fresh">Start fresh</button></div>
       <div class="pl"><div class="sec">Good turns · ${deeds.filter(s => s.got).length}/${deeds.length}</div><div class="grid">${deeds.map(cell).join('')}</div>
       <div class="sec">Places visited · ${places.filter(s => s.got).length}/${places.length}</div><div class="grid">${places.map(cell).join('')}</div>`
       + [...new Set(this.stamps.filter(s => s.kind === 'theme').map(s => s.sec!))].map(sec => { const th = this.stamps.filter(s => s.sec === sec); return `<div class="sec">${sec} · ${th.filter(s => s.got).length}/${th.length}</div><div class="grid">${th.map(cell).join('')}</div>`; }).join('') + `</div>`;
     this.panel.querySelector('.x')!.addEventListener('click', () => this.close());
+    this.panel.querySelector('.fresh')!.addEventListener('click', () => { if (confirm('Start fresh? Your stamps, finds and the map you have seen on this device will be cleared.')) this.onReset(); });
   }
 }
