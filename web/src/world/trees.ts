@@ -137,6 +137,32 @@ function canoeGeo(band: number): THREE.BufferGeometry {
 
 export function buildTrees(d: PanjimData, g: Ground, bi: BuildingIndex, si: StreetIndex, houses: Building[] = []): THREE.Group { const it = treeSteps(d, g, bi, si, houses); let r = it.next(); while (!r.done) r = it.next(); return r.value; }
 
+/** Trees far away: one rounded canopy (20 faces) each, in the tree's own colour, all the kinds in a map square in one
+ *  draw call. They stand out to the edge of the haze, so the hills are wooded from the plane instead of bare until the
+ *  full trees come in a few hundred metres off. */
+const FAR_GEO = new THREE.IcosahedronGeometry(1, 0);
+const farMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+/** Where the child is and how far out the full trees reach (set by main.ts): nearer than that, the far canopies fold
+ *  away on the graphics card, so a big square of them can be drawn in one go without doubling the full trees. */
+export const farTrees = { eye: { value: new THREE.Vector2() }, near: { value: 0 } };
+farMat.onBeforeCompile = sh => {
+  sh.uniforms.uEye = farTrees.eye; sh.uniforms.uNear = farTrees.near;
+  sh.vertexShader = 'uniform vec2 uEye; uniform float uNear;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+    vec4 farAt = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+    if (distance(farAt.xz, uEye) < uNear) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);`);
+};
+farMat.customProgramCacheKey = () => 'far-trees';
+/** A kind of tree's canopy: its middle's height, its radius and half-height (at scale 1), and its colour. */
+const canopies = new WeakMap<THREE.BufferGeometry, { y: number; r: number; h: number; col: THREE.Color }>();
+function canopyOf(geo: THREE.BufferGeometry) {
+  let c = canopies.get(geo); if (c) return c;
+  geo.computeBoundingBox(); const b = geo.boundingBox!, top = b.max.y, ht = top - b.min.y, from = top - ht * 0.6;
+  const pos = geo.attributes.position, col = geo.attributes.color, sum = new THREE.Color(0, 0, 0); let n = 0;
+  for (let i = 0; i < pos.count; i++) if (pos.getY(i) > from && col) { sum.r += col.getX(i); sum.g += col.getY(i); sum.b += col.getZ(i); n++; }
+  c = { y: top - ht * 0.3, r: Math.max(b.max.x - b.min.x, b.max.z - b.min.z) / 2, h: ht * 0.32, col: n ? sum.multiplyScalar(1 / n) : new THREE.Color(0x4f8a3c) };
+  canopies.set(geo, c); return c;
+}
+
 /** The same, in small steps (it pauses at each `yield`): a neighbouring piece's trees, a few milliseconds a frame. */
 export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: StreetIndex, houses: Building[] = []): Generator<void, THREE.Group> {
   const group = new THREE.Group(); group.name = 'trees';
@@ -156,16 +182,21 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
   // trees are grouped into map squares 240 m across, one instanced mesh each, so the squares off-screen or far away are
   // skipped entirely (a single mesh for the whole town meant every tree was drawn every frame)
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: !NEW_LOOK });   // the new look: soft rounded shading
+  const farCells = new Map<number, [number, number, number, number, number, THREE.Color][]>();   // far canopies, by map square
   const place = function* (geo: THREE.BufferGeometry, list: ([number, number] | [number, number, number])[], scale: [number, number], shade = true) {   // a map square at a time
     const C = 240, cells = new Map<number, [number, number][]>();
     for (const q of list) { const k = Math.floor(q[0] / C) * 4096 + Math.floor(q[1] / C); let a = cells.get(k); if (!a) cells.set(k, a = []); a.push(q as [number, number]); }
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
+    const cp = shade ? canopyOf(geo) : null;
     for (const [k, items] of cells) {
       const mesh = new THREE.InstancedMesh(geo, mat, items.length);
+      const thin = items.length > 150 ? 3 : items.length > 60 ? 2 : 1;   // far off, a dense wood needs fewer, bigger canopies (big enough to read as one canopy)
+
       items.forEach((it, i) => {
         const [X, Z] = it, sc = scale[0] + rnd() * (scale[1] - scale[0]);
         q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), (it as number[])[2] ?? rnd() * Math.PI * 2);
         m.compose(p.set(X, g.heightAt(X, Z), Z), q, s.set(sc, sc, sc)); mesh.setMatrixAt(i, m);
+        if (cp && i % thin === 0) { const fk = Math.floor(X / 960) * 4096 + Math.floor(Z / 960); let far = farCells.get(fk); if (!far) farCells.set(fk, far = []); const k2 = sc * (thin === 3 ? 1.6 : thin === 2 ? 1.4 : 1.15); far.push([X, g.heightAt(X, Z) + cp.y * sc, Z, cp.r * k2, cp.h * k2, cp.col]); }
         if (NEW_LOOK && shade) mesh.setColorAt(i, new THREE.Color().setScalar(0.82 + rnd() * 0.32));   // no two trees quite the same shade
       });
       mesh.computeBoundingSphere();
@@ -249,5 +280,15 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
     boats.push([X, Z, a]); boatsBy[boats.length % 3].push([X, Z, a]);
   }
   for (const [k, b] of boatsBy.entries()) yield* place(canoeGeo(bands[k]), b, [0.9, 1.1], false);
+  // the far canopies: one mesh a map square, shown from where the full trees end out to the haze (main.ts)
+  const farG = new THREE.Group(); farG.name = 'far trees'; group.add(farG); group.userData.far = farG;
+  { const C = 960, m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), tint = new THREE.Color();
+    for (const [k, list] of farCells) {
+      if (!list.length) continue;
+      const mesh = new THREE.InstancedMesh(FAR_GEO, farMat, list.length);
+      list.forEach(([X, Y, Z, r, h, col], i) => { m.compose(p.set(X, Y, Z), q, s.set(r, h, r)); mesh.setMatrixAt(i, m); mesh.setColorAt(i, tint.copy(col).multiplyScalar(1.08 + ((i * 37) % 23) / 90)); });
+      mesh.computeBoundingSphere(); mesh.userData.cell = [(Math.floor(k / 4096) + 0.5) * C, ((k % 4096) + 0.5) * C]; mesh.visible = false;
+      farG.add(mesh); yield;
+    } }
   return group;
 }

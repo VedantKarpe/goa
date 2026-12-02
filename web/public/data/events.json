@@ -60,5 +60,77 @@
   "from": "2026-01-01",
   "to": "2027-12-31",
   "blurb": "Sample ad: this pin can show your offer to everyone exploring virtual Goa."
+ },
+ {
+  "id": "sample-aguada-sunset",
+  "type": "event",
+  "title": "Sunset at Fort Aguada (sample)",
+  "where": "Fort Aguada, Candolim",
+  "lat": 15.492416,
+  "lon": 73.773932,
+  "from": "2026-12-01",
+  "to": "2027-02-28",
+  "sample": true,
+  "blurb": "Watch the sun go down from the old Portuguese walls, with the lighthouse behind you and the sea all round. A sample event, to show how events look."
+ },
+ {
+  "id": "sample-anjuna-flea",
+  "type": "event",
+  "title": "Anjuna Wednesday flea market (sample)",
+  "where": "Anjuna",
+  "lat": 15.576391,
+  "lon": 73.743574,
+  "from": "2026-12-01",
+  "to": "2027-02-28",
+  "sample": true,
+  "blurb": "Every Wednesday by the beach: clothes, beads, spices, music and a lot of bargaining. A sample event, to show how events look."
+ },
+ {
+  "id": "sample-mapusa-friday",
+  "type": "event",
+  "title": "Mapusa Friday market (sample)",
+  "where": "Mapusa market",
+  "lat": 15.588633,
+  "lon": 73.811673,
+  "from": "2026-12-01",
+  "to": "2027-02-28",
+  "sample": true,
+  "blurb": "The biggest market in North Goa, every Friday: chouriço, poee, cashews, fish and flowers. A sample event, to show how events look."
+ },
+ {
+  "id": "sample-manguesh-jatra",
+  "type": "event",
+  "title": "Jatra at Shri Manguesh Temple (sample)",
+  "where": "Mangueshi, Ponda",
+  "lat": 15.444918,
+  "lon": 73.966452,
+  "from": "2026-12-01",
+  "to": "2027-02-28",
+  "sample": true,
+  "blurb": "The temple lit up, the deepstambha glowing, and the procession round the courtyard. A sample event, to show how events look."
+ },
+ {
+  "id": "sample-palolem-boats",
+  "type": "event",
+  "title": "Palolem by the boats (sample)",
+  "where": "Palolem beach, Canacona",
+  "lat": 15.008666,
+  "lon": 74.020305,
+  "from": "2026-12-01",
+  "to": "2027-02-28",
+  "sample": true,
+  "blurb": "Evening on the curved bay, the fishing boats pulled up on the sand. A sample event, to show how events look."
+ },
+ {
+  "id": "sample-dudhsagar",
+  "type": "event",
+  "title": "Dudhsagar falls trail (sample)",
+  "where": "Dudhsagar falls, Sanguem",
+  "lat": 15.315618,
+  "lon": 74.314249,
+  "from": "2026-12-01",
+  "to": "2027-02-28",
+  "sample": true,
+  "blurb": "The milk-white falls through the forest, the train crossing the bridge across them. A sample event, to show how events look."
  }
 ]

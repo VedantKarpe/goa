@@ -91,7 +91,7 @@ export class Neighbours {
   }
 
   /** A few times a second: load the nearest block within `reach` of the child, drop far ones, build and hide squares. */
-  update(px: number, pz: number, far: number, treeFar: number, reach: number) {
+  update(px: number, pz: number, far: number, treeFar: number, reach: number, farTree = far) {
     const PW = this.W * T, PH = this.H * T, want: [string, PieceInfo, number, number, number][] = [];
     if (this.light) reach = Math.min(reach, far + 150);   // phones: only the blocks actually in sight
     for (const p of this.pieces) {
@@ -118,6 +118,7 @@ export class Neighbours {
       near.push({ n, x, z, d: dd, r: far + 300 });
       cullChunks(n.blds.group, x, z, far); for (const sq of n.roads.children) cullChunks(sq, x, z, far + 250); cullChunks(n.terrain, x, z, far + 100);
       for (const m of n.trees.children) { const c = m.userData.cell as [number, number] | undefined; if (c) m.visible = Math.hypot(c[0] - x, c[1] - z) < treeFar; }
+      for (const m of (n.trees.userData.far as THREE.Group).children) { const c = m.userData.cell as [number, number]; m.visible = Math.hypot(c[0] - x, c[1] - z) < farTree + 680; }   // far canopies (the near ones fold away on the graphics card)
     }
     this.near = near.sort((a, b) => a.d - b.d);
   }

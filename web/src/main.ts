@@ -9,7 +9,7 @@ import { buildBridges } from './world/bridges';
 import { buildHorizon, lightHorizon, buildOverview } from './world/horizon';
 import { buildBuildings, BuildingIndex, windowsLit, cullChunks } from './world/buildings';
 import type { LazyChunks } from './world/lazy';
-import { buildTrees } from './world/trees';
+import { buildTrees, farTrees } from './world/trees';
 import { Child } from './entities/child';
 import { Input } from './systems/input';
 import { CameraRig } from './systems/cameraRig';
@@ -21,7 +21,7 @@ import { People } from './entities/people';
 import { Clock } from './systems/clock';
 import { Quests } from './systems/quests';
 import { Minimap } from './ui/minimap';
-import { loadEvents, EventCard } from './ui/events';
+import { loadEvents, EventCard, type GoaEvent } from './ui/events';
 import { buildPlaques } from './world/plaques';
 import { setupShare } from './ui/share';
 import { Drive } from './entities/drive';
@@ -238,7 +238,11 @@ async function start() {
     e => { map.close(); places2.onTravel({ name: e.where, x: e.x, z: e.z, note: '', seen: false }); },
     () => map.unzoom());
   map.onPick = e => (e ? evCard.show(e) : evCard.hide());
-  loadEvents(d).then(ev => { map.events = ev; places2.events = [...ev].sort((a, b) => { const r = (e: typeof a) => e.type === 'event' ? (e.on ? 0 : 1) : e.type === 'story' ? 2 : e.type === 'business' ? 3 : 4; return r(a) - r(b); }); scene.add(buildPlaques(ev.filter(e => e.type === 'story'), (x, z) => g.heightAt(x, z), (x, z) => move.free(x, z))); });
+  // What's on is the events only (at the tourist places; samples for now); the button shows only when something is on
+  // here. Shops, ads and stories keep their pins in the town itself.
+  let allEv: GoaEvent[] = [];
+  const bWhat = document.getElementById('bWhat')!; bWhat.style.display = 'none';
+  loadEvents(d).then(ev => { allEv = ev; const shown = ev.filter(e => e.type === 'event'); map.events = shown; places2.events = [...shown].sort((a, b) => Number(b.on) - Number(a.on)); bWhat.style.display = shown.length ? '' : 'none'; scene.add(buildPlaques(ev.filter(e => e.type === 'story'), (x, z) => g.heightAt(x, z), (x, z) => move.free(x, z))); });
   setupShare(document.getElementById('bShare')!);
   // What's on: one list of what is happening (events, stories, ads) and the places, nearest first
   places2.here = () => [px, pz];
@@ -360,7 +364,7 @@ async function start() {
     if (k === 'f') { if (!plane.flying) lift(); }
     if (k === 'y') fly();
     if (k === 'l') st.lamp = !st.lamp;
-    if (k === 'p') document.getElementById('bWhat')!.click();
+    if (k === 'p' && document.getElementById('bWhat')!.style.display !== 'none') document.getElementById('bWhat')!.click();
     if (k === '0' || k === 'home') rig.reset();
     if (k === 'm') document.getElementById('map')!.click();
     if (k === 'h' && drive.riding) sfx.honk();
@@ -842,7 +846,11 @@ async function start() {
       const treeFar = high ? 0 : NEW_LOOK ? Math.min(far + 170, LIGHT ? 420 : 700) : far + 170;   // the new look's fuller trees: drawn out to where the haze takes them
       traffic.group.visible = !high;
       for (const m of treeGroup.children) { const c = m.userData.cell as [number, number] | undefined; if (c) m.visible = Math.hypot(c[0] - px, c[1] - pz) < treeFar; }
-      nbrs?.update(px, pz, far, treeFar, far + 400);
+      // far off, the simple canopies: from just inside where the full trees end, out to the haze (none above 500 m: the overview)
+      const farTree = plane.flying && plane.above > 500 ? 0 : far;
+      farTrees.eye.value.set(px, pz); farTrees.near.value = treeFar - 40;   // the graphics card folds away the canopies nearer than this
+      for (const m of (treeGroup.userData.far as THREE.Group).children) { const c = m.userData.cell as [number, number]; m.visible = Math.hypot(c[0] - px, c[1] - pz) < farTree + 680; }
+      nbrs?.update(px, pz, far, treeFar, far + 400, plane.flying && plane.above > 500 ? 0 : far);
       for (const gr of smallStuff) for (const o of gr.children) o.visible = Math.hypot(o.position.x - px, o.position.z - pz) < near || o.position.lengthSq() === 0;
     }
     // the squares of houses and ground coming into view: one at a time, nearest first, while the frame has time (phones:
@@ -870,7 +878,7 @@ async function start() {
         for (const p of people.list) if (p.phase !== 'home' && !quests.waiting.some(q => Math.hypot(q.at!.x - p.x, q.at!.z - p.z) < 3)) add('p' + p.c.name, p.x, p.z, '💬', p.c.name.split(' ')[0].replace(/^(Mrs?\.|Mr\.|Fr\.|Dr\.)$/, p.c.name.split(' ')[1] ?? ''), () => go(p.x, p.z, () => talk(p)), 3.2);
         for (const t of assistants.list) add('t' + t.shop.name, t.x, t.z, '₹', 'Deals', () => go(t.x, t.z, () => talk(t)), 3.2);
         for (const a of pets.list) if (a !== pets.mine) add('a' + a.hx + ',' + a.hz, a.x, a.z, '🍪', a.kind === 'dog' ? 'Feed' : 'Cat', () => go(a.x, a.z, () => talk(a)), 1.3);
-        for (const e of map.events ?? []) if (e.type === 'business') add('b' + e.id, e.x, e.z, '🏪', e.title.replace(' (sample)', ''), () => evCard.show(e), 5.5);
+        for (const e of allEv) if (e.type === 'business') add('b' + e.id, e.x, e.z, '🏪', e.title.replace(' (sample)', ''), () => evCard.show(e), 5.5);
         for (const p of people.list) if (p.phase === 'work' && foodOf(p.c.job).length) add('f' + p.c.name, p.x + 0.8, p.z, '🍛', 'Eat', () => go(p.x, p.z, () => eat(p.c.job, p.c.name.split(' ')[0])), 3.9);
         const ramp = ferries.riding ? null : ferries.rampNear(px, pz);
         if (ramp) add('ferry', ramp.x, ramp.z, '⛴', 'Ferry', () => go(ramp.x, ramp.z, () => { if (!ferries.wait(ramp.f, ramp.end)) hud.whisper(`Waiting for the ${ramp.f.name}. It comes and goes all day, patrao: stand by the ramp.`, 5, true); }), 2.5);
@@ -879,7 +887,7 @@ async function start() {
       }
       if (plane.flying && plane.phase === 'cruise' && plane.above < 220) {   // flying low: what's on below shows, tap one for its card
         const ICON: Record<string, string> = { event: '★', story: '✎', business: '🏪', ad: '₹' };
-        for (const e of map.events ?? []) { const d2 = Math.hypot(e.x - px, e.z - pz); if (d2 < 1600) list.push({ key: 'f' + e.id, x: e.x, z: e.z, y: g.groundAt(e.x, e.z) + 14, icon: ICON[e.type] ?? '★', label: e.title.replace(' (sample)', '').slice(0, 26), act: () => evCard.show(e), d: d2 }); }
+        for (const e of allEv) { const d2 = Math.hypot(e.x - px, e.z - pz); if (d2 < 1600) list.push({ key: 'f' + e.id, x: e.x, z: e.z, y: g.groundAt(e.x, e.z) + 14, icon: ICON[e.type] ?? '★', label: e.title.replace(' (sample)', '').slice(0, 26), act: () => evCard.show(e), d: d2 }); }
       }
       list.sort((a, b) => a.d - b.d); bubbles.set(list.slice(0, plane.flying ? 8 : 6));
       // stamps for places reached, the night, a car pushed out of the sand, the jet ski
