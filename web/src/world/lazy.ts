@@ -1,23 +1,50 @@
 // Building the world in pieces, as it is needed: each map square's houses, ground or parked cars are made only when the
 // child comes near it, nearest first, a few milliseconds' worth each frame. The game starts as soon as the squares
 // around the child are ready, instead of building all of Goa up front.
+/** How to make a square: all at once, or in small steps (a generator that pauses at each `yield`, so one big square of
+ *  houses is spread over several frames instead of holding one up). */
+export type Make = () => void | Generator<void, void>;
+const isGen = (r: unknown): r is Generator<void, void> => !!r && typeof (r as Generator).next === 'function';
+
 export class LazyChunks {
-  private jobs = new Map<number, { cx: number; cz: number; make: () => void }>();
+  private jobs = new Map<number, { cx: number; cz: number; make: Make }>();
+  /** A square half built (a stepped one), finished before any other is started. */
+  private cur: Generator<void, void> | null = null;
 
   /** A square waiting to be built: its middle (world metres) and how to make it. */
-  add(key: number, cx: number, cz: number, make: () => void) { if (!this.jobs.has(key)) this.jobs.set(key, { cx, cz, make }); }
+  add(key: number, cx: number, cz: number, make: Make) { if (!this.jobs.has(key)) this.jobs.set(key, { cx, cz, make }); }
 
-  get pending() { return this.jobs.size; }
+  get pending() { return this.jobs.size + (this.cur ? 1 : 0); }
+
+  /** Carry on with the half-built square for up to `budget` ms (at least one step). Returns whether there was one. */
+  private carry(budget: number): boolean {
+    if (!this.cur) return false;
+    const t0 = performance.now();
+    for (;;) { if (this.cur.next().done) { this.cur = null; break; } if (performance.now() - t0 >= budget) break; }
+    return true;
+  }
+  private start(k: number) { const j = this.jobs.get(k)!; this.jobs.delete(k); const r = j.make(); if (isGen(r)) this.cur = r; }
+
+  /** A little work on the nearest waiting square within r metres of (x, z): the half-built one first, else the next
+   *  one is started (a quick look, no sorting: for every frame). Works for about `budget` ms. Returns whether it did any. */
+  ensureOne(x: number, z: number, r: number, budget = 2): boolean {
+    if (this.carry(budget)) return true;
+    let best = -1, bd = r;
+    for (const [k, j] of this.jobs) { const dd = Math.hypot(j.cx - x, j.cz - z); if (dd < bd) { bd = dd; best = k; } }
+    if (best < 0) return false;
+    this.start(best); this.carry(budget); return true;
+  }
 
   /** Build the waiting squares within r metres of (x, z), nearest first, for at most `budget` ms. Returns how many are
    *  still waiting within r. */
   ensure(x: number, z: number, r: number, budget = Infinity): number {
-    const near = [...this.jobs.entries()].map(([k, j]) => [k, Math.hypot(j.cx - x, j.cz - z)] as [number, number]).filter(([, dd]) => dd < r).sort((a, b) => a[1] - b[1]);
     const t0 = performance.now();
+    while (this.cur) { this.carry(Infinity); }
+    const near = [...this.jobs.entries()].map(([k, j]) => [k, Math.hypot(j.cx - x, j.cz - z)] as [number, number]).filter(([, dd]) => dd < r).sort((a, b) => a[1] - b[1]);
     let left = near.length;
     for (const [k] of near) {
       if (performance.now() - t0 > budget) break;
-      const j = this.jobs.get(k)!; this.jobs.delete(k); j.make(); left--;
+      this.start(k); while (this.cur) this.carry(Infinity); left--;
     }
     return left;
   }

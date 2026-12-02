@@ -156,7 +156,7 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
   // trees are grouped into map squares 240 m across, one instanced mesh each, so the squares off-screen or far away are
   // skipped entirely (a single mesh for the whole town meant every tree was drawn every frame)
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: !NEW_LOOK });   // the new look: soft rounded shading
-  const place = (geo: THREE.BufferGeometry, list: ([number, number] | [number, number, number])[], scale: [number, number], shade = true) => {
+  const place = function* (geo: THREE.BufferGeometry, list: ([number, number] | [number, number, number])[], scale: [number, number], shade = true) {   // a map square at a time
     const C = 240, cells = new Map<number, [number, number][]>();
     for (const q of list) { const k = Math.floor(q[0] / C) * 4096 + Math.floor(q[1] / C); let a = cells.get(k); if (!a) cells.set(k, a = []); a.push(q as [number, number]); }
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
@@ -171,19 +171,19 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
       mesh.computeBoundingSphere();
       mesh.userData.cell = [(Math.floor(k / 4096) + 0.5) * C, ((k % 4096) + 0.5) * C];   // for hiding far squares
       mesh.castShadow = true; mesh.receiveShadow = true;
-      group.add(mesh);
+      group.add(mesh); yield;
     }
   };
   if (NEW_LOOK) {
     // woods: dense mixed canopy (the Raj Bhavan hill at Dona Paula, Altinho's slopes), with coconut palms through it
-    place(leafyGeo(0x5e963c), (yield* spots('F', 2.6)), [0.8, 1.35]); place(leafyGeo(0x76aa45), (yield* spots('F', 1.2)), [0.7, 1.2]); place(palm2Geo(), (yield* spots('F', 0.5)), [0.95, 1.3]); yield;
-  } else place(treeGeo(3.5, 3.4, 0x467a3a), (yield* spots('F', 2)), [0.8, 1.4]); yield;
-  place(treeGeo(1.2, 2.4, 0x2a4a30), (yield* spots('M', 1)), [0.7, 1.1]); yield;
+    yield* place(leafyGeo(0x5e963c), (yield* spots('F', 2.6)), [0.8, 1.35]); yield* place(leafyGeo(0x76aa45), (yield* spots('F', 1.2)), [0.7, 1.2]); yield* place(palm2Geo(), (yield* spots('F', 0.5)), [0.95, 1.3]); yield;
+  } else yield* place(treeGeo(3.5, 3.4, 0x467a3a), (yield* spots('F', 2)), [0.8, 1.4]); yield;
+  yield* place(treeGeo(1.2, 2.4, 0x2a4a30), (yield* spots('M', 1)), [0.7, 1.1]); yield;
   // coconut palms over the open ground and along the sand, flowering bushes in the gardens
-  place(NEW_LOOK ? palm2Geo() : palmGeo(), [...(yield* spots('G', 0.35)), ...(yield* spots('S', 0.06)), ...(yield* spots('B', 0.06))], [0.9, 1.25]); yield;   // a few palms on the sand: Miramar is open beach, casuarinas behind it
-  place(bushGeo(), (yield* spots('G', 0.9)), [0.8, 1.2]); yield;
+  yield* place(NEW_LOOK ? palm2Geo() : palmGeo(), [...(yield* spots('G', 0.35)), ...(yield* spots('S', 0.06)), ...(yield* spots('B', 0.06))], [0.9, 1.25]); yield;   // a few palms on the sand: Miramar is open beach, casuarinas behind it
+  yield* place(bushGeo(), (yield* spots('G', 0.9)), [0.8, 1.2]); yield;
   // shade trees in the gardens and open plots, and tufts of tall grass everywhere green
-  place(NEW_LOOK ? leafyGeo(0x6ea442) : treeGeo(3.2, 3.0, 0x4f8a3c), (yield* spots('G', 0.35)), [0.6, 1.0]); yield;
+  yield* place(NEW_LOOK ? leafyGeo(0x6ea442) : treeGeo(3.2, 3.0, 0x4f8a3c), (yield* spots('G', 0.35)), [0.6, 1.0]); yield;
   const tuft = mergeGeometries([0, 1, 2].map(k => tinted(new THREE.ConeGeometry(0.35, 1.4, 4).rotateZ((k - 1) * 0.35).translate((k - 1) * 0.3, 0.6, 0), k === 1 ? 0x5f9a3e : 0x4a8434).toNonIndexed()))!;
   // grass: no outline and no shadow (there are tens of thousands), in its own group
   const grass = new THREE.Group(); grass.name = 'grass'; group.add(grass);
@@ -208,8 +208,8 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
       }
     }
   } yield;
-  place(rainTreeGeo(0x3c6a2e, 0x4c7a34), ave, [0.75, 1.05]); yield;
-  place(rainTreeGeo(0x3c6a2e, 0xe0482a), ave2, [0.7, 0.95]); yield;
+  yield* place(rainTreeGeo(0x3c6a2e, 0x4c7a34), ave, [0.75, 1.05]); yield;
+  yield* place(rainTreeGeo(0x3c6a2e, 0xe0482a), ave2, [0.7, 0.95]); yield;
   // the yards: around every ordinary house a coconut palm or two, flowering bushes, now and then a tulsi vrindavan in
   // front, and a scooter parked by the wall (each spot clear of every house and street)
   const yp: [number, number][] = [], yb: [number, number][] = [], yt: [number, number][] = [], ys: [number, number, number][][] = [[], [], [], []];
@@ -232,10 +232,10 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
     if (rnd() < 0.25 && (q2 = spot(() => 2 + rnd() * 2, 1.3))) yt.push([q2[0], q2[1]]);
     if (rnd() < 0.3 && (q2 = spot(() => 1.1, 0.8))) ys[Math.floor(rnd() * 4)].push([q2[0], q2[1], q2[2] + Math.PI / 2]);
   }
-  place(NEW_LOOK ? palm2Geo() : palmGeo(), yp, [0.8, 1.15]); yield;
-  place(bushGeo(), yb, [0.55, 0.9]); yield;
-  place(tulsiGeo(), yt, [0.95, 1.05], false); yield;
-  [0xc8302a, 0x2a5fb0, 0xf2f0e8, 0x3a3a3c].forEach((c, k) => place(scooterGeo(c), ys[k], [1, 1], false)); yield;
+  yield* place(NEW_LOOK ? palm2Geo() : palmGeo(), yp, [0.8, 1.15]); yield;
+  yield* place(bushGeo(), yb, [0.55, 0.9]); yield;
+  yield* place(tulsiGeo(), yt, [0.95, 1.05], false); yield;
+  for (const [k, c] of [0xc8302a, 0x2a5fb0, 0xf2f0e8, 0x3a3a3c].entries()) yield* place(scooterGeo(c), ys[k], [1, 1], false);
   // fishing canoes pulled up on the beaches, bows to the sea, every few dozen metres along the water's edge
   const boats: [number, number, number][] = [], bands = [0xd8402a, 0x2a7fc0, 0xe8b838];
   const boatsBy: [number, number, number][][] = [[], [], []];
@@ -248,6 +248,6 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
     const a = -Math.atan2(sz, sx) + (rnd() - 0.5) * 0.5;
     boats.push([X, Z, a]); boatsBy[boats.length % 3].push([X, Z, a]);
   }
-  boatsBy.forEach((b, k) => place(canoeGeo(bands[k]), b, [0.9, 1.1], false));
+  for (const [k, b] of boatsBy.entries()) yield* place(canoeGeo(bands[k]), b, [0.9, 1.1], false);
   return group;
 }

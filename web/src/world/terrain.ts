@@ -52,7 +52,7 @@ export function buildTerrain(d: PanjimData, g: Ground, solidAt: (X: number, Z: n
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
   if (NEW_LOOK) groundDetail(mat);
   const lazy = new LazyChunks();
-  for (let j0 = 0; j0 < H; j0 += C) for (let i0 = 0; i0 < W; i0 += C) lazy.add(j0 * 4096 + i0, (i0 + C / 2) * T, (j0 + C / 2) * T, () => {
+  for (let j0 = 0; j0 < H; j0 += C) for (let i0 = 0; i0 < W; i0 += C) lazy.add(j0 * 4096 + i0, (i0 + C / 2) * T, (j0 + C / 2) * T, function* () {   // a few hundred points at a time
   const cw = Math.min(C, W - i0), chh = Math.min(C, H - j0);
   { let land = false; for (let j = Math.max(0, j0 - 1); j < Math.min(H, j0 + chh + 1) && !land; j++) for (let i = Math.max(0, i0 - 1); i < Math.min(W, i0 + cw + 1); i++) if (!g.wet[j * W + i]) { land = true; break; } if (!land) return; }   // all sea: no ground to draw
   const geo = new THREE.PlaneGeometry(cw * T, chh * T, cw * SUB, chh * SUB);
@@ -61,6 +61,7 @@ export function buildTerrain(d: PanjimData, g: Ground, solidAt: (X: number, Z: n
   const pos = geo.attributes.position as THREE.BufferAttribute, col = new Float32Array(pos.count * 3), aoc = new Float32Array(pos.count);
   const SAND: [number, number, number] = [0.80, 0.70, 0.48];
   for (let v = 0; v < pos.count; v++) {
+    if (v % 300 === 299) yield;
     const X = pos.getX(v), Z = pos.getZ(v), tx = X / T, ty = Z / T;
     const land = solidAt(X, Z) ? 1 : landAt(tx, ty), k = smooth(0.42, 0.58, land);   // the bank is built up under riverside streets
     const hl = g.groundAt(X, Z);

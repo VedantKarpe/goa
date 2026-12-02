@@ -26,7 +26,9 @@ const BX = 158, BY = 160;
 /** The longest the game stood still while building a block (ms, for testing). */
 export const nbStats = { worst: 0, steps: {} as Record<string, number> };
 const note = (step: string, t: number) => { const dt = performance.now() - t; nbStats.steps[step] = Math.max(nbStats.steps[step] ?? 0, Math.round(dt)); nbStats.worst = Math.max(nbStats.worst, dt); };
-const later = () => new Promise<void>(r => setTimeout(r, 0));
+/** Wait for the next frame (a timer alone came straight back, and the building took most of every frame on phones);
+ *  the timeout keeps it going in a tab that is not drawing. */
+const later = () => new Promise<void>(r => { let done = false; const go = () => { if (!done) { done = true; r(); } }; requestAnimationFrame(go); setTimeout(go, 120); });
 /** Run a stepped builder a few milliseconds at a time, letting the game draw its frames in between. */
 async function run<R>(it: Generator<void, R>, budget: number, step: string): Promise<R> {
   for (;;) {
@@ -74,9 +76,31 @@ export class Neighbours {
   /** Water there? (null: nothing built there yet) */
   wetAt(x: number, z: number): boolean | null { const a = this.blockAt(x, z); return a ? a.b.g.isWet(a.x, a.z) : null; }
 
+  /** The blocks in sight, nearest first, with the child's spot in each and how far to build (set by update). */
+  private near: { n: Block; x: number; z: number; d: number; r: number }[] = [];
+
+  /** Every frame: build the nearest waiting square of houses or ground, one at a time while there is time left (each
+   *  can take tens of milliseconds on a phone: a burst of them every few frames was the lag). */
+  step(budget: number, slice = 3): boolean {
+    const t0 = performance.now(); let did = false;
+    for (const q of this.near) {
+      const tl = q.n.terrain.userData.lazy as LazyChunks;
+      for (const [lz, r] of [[q.n.blds.lazy, q.r], [tl, q.r + 300]] as [LazyChunks, number][]) {
+        for (;;) {
+          const prev = groundShade.at; groundShade.at = q.n.shade;   // the ground's soft wall shadows come from this block's houses
+          const one = lz.ensureOne(q.x, q.z, r, slice); groundShade.at = prev;
+          if (!one) break;
+          did = true; if (performance.now() - t0 >= budget) return did;
+        }
+      }
+    }
+    return did;
+  }
+
   /** A few times a second: load the nearest block within `reach` of the child, drop far ones, build and hide squares. */
   update(px: number, pz: number, far: number, treeFar: number, reach: number) {
     const PW = this.W * T, PH = this.H * T, want: [string, PieceInfo, number, number, number][] = [];
+    if (this.light) reach = Math.min(reach, far + 150);   // phones: only the blocks actually in sight
     for (const p of this.pieces) {
       if (p.r === this.here.r && p.c === this.here.c) continue;
       const pox = (p.c - this.here.c) * PW, poz = (this.here.r - p.r) * PH;
@@ -88,18 +112,21 @@ export class Neighbours {
         const ox = pox + i * BX * T, oz = poz + j * BY * T, w = Math.min(BX, p.W - i * BX) * T, h = Math.min(BY, p.H - j * BY) * T;
         const dd = Math.hypot(Math.max(ox - px, 0, px - ox - w), Math.max(oz - pz, 0, pz - oz - h)), key = `${p.key}:${i}:${j}`, b = this.live.get(key);
         if (!b && dd < reach) want.push([key, p, i, j, dd]);
-        else if (b && dd > reach + 900) this.drop(b);
+        else if (b && dd > reach + (this.light ? 500 : 900)) this.drop(b);
       }
     }
     if (!this.loading && want.length) { want.sort((a, b) => a[4] - b[4]); const [key, p, i, j] = want[0]; void this.load(key, p, i, j); }
+    const near: typeof this.near = [];
     for (const n of this.live.values()) {
       const x = px - n.ox, z = pz - n.oz;
-      const prev = groundShade.at; groundShade.at = n.shade;   // the ground's soft wall shadows come from this block's houses
-      n.blds.lazy.ensure(x, z, far + 300, this.light ? 2 : 4); (n.terrain.userData.lazy as LazyChunks).ensure(x, z, far + 600, this.light ? 2 : 3);
-      groundShade.at = prev;
+      const dd = Math.hypot(Math.max(-x, 0, x - n.w), Math.max(-z, 0, z - n.h));
+      n.group.visible = dd < far + 300;   // out of sight: skipped whole when drawing
+      if (!n.group.visible) continue;
+      near.push({ n, x, z, d: dd, r: far + 300 });
       cullChunks(n.blds.group, x, z, far); for (const sq of n.roads.children) cullChunks(sq, x, z, far + 250); cullChunks(n.terrain, x, z, far + 100);
       for (const m of n.trees.children) { const c = m.userData.cell as [number, number] | undefined; if (c) m.visible = Math.hypot(c[0] - x, c[1] - z) < treeFar; }
     }
+    this.near = near.sort((a, b) => a.d - b.d);
   }
 
   private async load(key: string, p: PieceInfo, i: number, j: number) {
@@ -110,7 +137,7 @@ export class Neighbours {
       const PW = this.W * T, PH = this.H * T, ox = (p.c - this.here.c) * PW + i * BX * T, oz = (this.here.r - p.r) * PH + j * BY * T;
       let t = performance.now();
       const d = m.d, g = Ground.from(d, m.wet, m.corner); note('ground', t);
-      const budget = this.light ? 4 : 6, roads = await run(roadSteps(d, g), budget, 'roads');
+      const budget = this.light ? 3 : 6, roads = await run(roadSteps(d, g), budget, 'roads');
       const si = new StreetIndex(roads.segs);
       const plain = { ...d, b: d.b.filter(([f]) => { const ch = d.rows[Math.floor(f[1])]?.[Math.floor(f[0])]; return ch !== 'S' && ch !== 'B'; }) };
       t = performance.now(); const blds = buildBuildings(plain, g, roads.segs); note('buildings', t); await later();

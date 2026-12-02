@@ -221,7 +221,7 @@ async function start() {
     }
     if (best) scene.add(buildLoveSign(best[0], g.heightAt(best[0], best[1]), best[1], 0));
   }
-  await loaderStep(96, 'Almost there, baba…');
+  await loaderStep(96, 'Almost there, patrao…');
   const map = new Minimap(d);
   scene.add(buildPromenade(d, g, bi, (x, z) => { const s = si.at(x, z); return !!s && s.half > 2; }, drawnLand));   // no railing across a street
   const bikes = new Bikes(net, g, (x, z) => move.free(x, z) && !si.at(x, z)); scene.add(bikes.group);
@@ -474,6 +474,7 @@ async function start() {
   showAudio();
   let helped = 0, stepT = 0, waveT = 0, bubT = 0, lastPts = 0;
   let mapT = 0, shopT = 0, cowSaid = false, cullT = 0;
+  let lazyFar = 900;   // how far out the squares are built (set with the culling)
   const smallStuff = [bikes.group, cows.group, pumps.group, traffic.group, drive.group, pets.group];   // (people show and hide themselves)
   const shopTag = document.createElement('div'); shopTag.id = 'shopTag'; document.body.appendChild(shopTag);
   shopTag.style.cssText = 'position:fixed;left:50%;top:14px;transform:translateX(-50%);background:#7a1e1ee6;color:#fff4d8;font:600 14px Georgia,serif;padding:4px 12px;border-radius:6px;border:2px solid #f2c230;display:none;pointer-events:none;z-index:5';
@@ -814,7 +815,7 @@ async function start() {
       areaMgr.refresh(px, pz);
       const far = cullFar, near = 320;
       cullInstances(LIGHT ? 380 : 520); map.loadedR = far;
-      blds.lazy.ensure(px, pz, far + 300, LIGHT ? 5 : 8); (terrain.userData.lazy as LazyChunks).ensure(px, pz, far + 600, LIGHT ? 3 : 5);   // build the squares coming into view, a few at a time
+      lazyFar = far;   // the squares coming into view are built a few at a time, every frame (below)
       cullChunks(blds.group, px, pz, far); for (const sq of roads.group.children) cullChunks(sq, px, pz, far + 250);   // the streets, square by square
       if (starGroup) cullChunks(starGroup, px, pz, Math.min(far, 900));   // Christmas stars near the child
       cullChunks(streetLife.group, px, pz, Math.min(far, NEW_LOOK ? 600 : far)); cullChunks(terrain, px, pz, far + 100);   // building squares beyond the haze
@@ -825,6 +826,13 @@ async function start() {
       nbrs?.update(px, pz, far, treeFar, far + 400);
       for (const gr of smallStuff) for (const o of gr.children) o.visible = Math.hypot(o.position.x - px, o.position.z - pz) < near || o.position.lengthSq() === 0;
     }
+    // the squares of houses and ground coming into view: one at a time, nearest first, while the frame has time (phones:
+    // one a frame; a burst of them every few frames, tens of milliseconds each on a phone, was the lag)
+    { const t0 = performance.now(), budget = LIGHT ? 0 : 4, slice = LIGHT ? 3 : 4;   // (a square is built a slice of a few ms at a time)
+      for (;;) {
+        const one = blds.lazy.ensureOne(px, pz, lazyFar + 300, slice) || (terrain.userData.lazy as LazyChunks).ensureOne(px, pz, lazyFar + 600, slice) || !!nbrs?.step(budget - (performance.now() - t0), slice);
+        if (!one || performance.now() - t0 >= budget) break;
+      } }
     look.render();
     // the things you can tap, a few times a second
     bubT -= dt;

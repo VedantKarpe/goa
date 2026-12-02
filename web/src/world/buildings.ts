@@ -459,8 +459,8 @@ export function buildBuildings(d: PanjimData, g: Ground, segs: { ax: number; az:
   const lazy = new LazyChunks();
   for (const [k, all] of buckets) {
     const cx = (Math.floor(k / 4096) + 0.5) * CHUNK, cz = ((k % 4096 + 4096) % 4096 + 0.5) * CHUNK;
-    lazy.add(k, cx, cz, () => {
-      for (const job of jobs.get(all) ?? []) job();
+    lazy.add(k, cx, cz, function* () {   // a house at a time (a busy square took tens of milliseconds in one go on a phone)
+      for (const job of jobs.get(all) ?? []) { job(); yield; }
       const bucket = all.filter(gg => gg && gg.attributes?.position && gg.attributes.position.count > 0);   // an odd footprint can give no geometry: leave it out
       if (!bucket.length) return;
       const merged = mergeGeometries(bucket, false);
