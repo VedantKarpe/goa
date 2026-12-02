@@ -9,6 +9,7 @@ python tools/osm_import.py build goa3 15.504804 73.833079 --tile 20 --size 948x6
 python tools/export_real.py
 python tools/export_web.py
 python tools/export_named.py | tail -1
+python tools/civic_tags.py goa3   # the public buildings: what OpenStreetMap says each is, its levels, height, roof
 python - <<'EOF'
 import json
 els = json.load(open('data/goa3.osm.json', encoding='utf-8'))['elements']

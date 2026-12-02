@@ -6,6 +6,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { Ground, T, pts, inPoly, type PanjimData } from './data';
 import { BAY, facadeTexture, facadeMaterial } from './facade';
 import { NEW_LOOK } from './look';
+import { civicLook, civicForm, fortWalls, type CivicRec, type Cls } from './civic';
 const LIME = new THREE.Color(0xf2e8d2);
 
 /** How lit the windows are (0 by day, 1 at night); the clock sets it. */
@@ -39,7 +40,7 @@ function colorGeo(geo: THREE.BufferGeometry, wall: THREE.Color, roof: THREE.Colo
 }
 
 /** A hipped roof over outline `p` (world XZ) at height y: its slopes rise to the outline drawn in toward the middle. */
-function hipRoof(p: [number, number][], y: number, rise: number, color: THREE.Color): THREE.BufferGeometry {
+export function hipRoof(p: [number, number][], y: number, rise: number, color: THREE.Color): THREE.BufferGeometry {
   const n = p.length, cx = p.reduce((s, q) => s + q[0], 0) / n, cz = p.reduce((s, q) => s + q[1], 0) / n;
   const eave = p.map(([x, z]) => [cx + (x - cx) * 1.12, cz + (z - cz) * 1.12]);
   const ridge = p.map(([x, z]) => [cx + (x - cx) * 0.35, cz + (z - cz) * 0.35]);
@@ -70,7 +71,7 @@ function hipRoof(p: [number, number][], y: number, rise: number, color: THREE.Co
 /** The rectangle an outline nearly is (most Goan houses): its middle, long axis u, across axis v, half-lengths a >= b.
  *  Null when the outline is not close to a rectangle (fills under 80 % of its best-fitting box). */
 interface Rect { cx: number; cz: number; ux: number; uz: number; vx: number; vz: number; a: number; b: number }
-function rectOf(p: [number, number][]): Rect | null {
+export function rectOf(p: [number, number][]): Rect | null {
   if (p.length < 4 || p.length > 10) return null;
   let area = 0; for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length]; area += a[0] * b[1] - b[0] * a[1]; }
   area = Math.abs(area) / 2;
@@ -94,7 +95,7 @@ function rectOf(p: [number, number][]): Rect | null {
  *  middle, four slopes) or a gable roof (two slopes, the wall carried up into a triangle at either end, in `wall`).
  *  `front` (+1 / -1 along the long axis, 0 for none): that gable end faces the street and gets the Goan frontão, a
  *  white-edged pediment with a round vent. Everything is in one geometry with its own colours and blank texture spots. */
-function rectRoof(r: Rect, y: number, kind: 'hip' | 'gable', roof: THREE.Color, wall: THREE.Color, front: number, o = 0.65): THREE.BufferGeometry {
+export function rectRoof(r: Rect, y: number, kind: 'hip' | 'gable', roof: THREE.Color, wall: THREE.Color, front: number, o = 0.65): THREE.BufferGeometry {
   const A = r.a + o, B = r.b + o, rise = Math.min(4.2, B * 0.55);
   const P = (s: number, t: number, h: number) => [r.cx + r.ux * s + r.vx * t, y + h, r.cz + r.uz * s + r.vz * t];
   const pos: number[] = [], col: number[] = [], dark = roof.clone().multiplyScalar(0.82);
@@ -141,7 +142,7 @@ function rectRoof(r: Rect, y: number, kind: 'hip' | 'gable', roof: THREE.Color, 
 }
 
 /** Is the outline convex? (a hip roof only suits a convex one) */
-function convex(p: [number, number][]): boolean {
+export function convex(p: [number, number][]): boolean {
   let sign = 0;
   for (let i = 0; i < p.length; i++) {
     const a = p[i], b = p[(i + 1) % p.length], c = p[(i + 2) % p.length], cr = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
@@ -152,7 +153,7 @@ function convex(p: [number, number][]): boolean {
 
 /** A tiled roof for any outline (L, U and courtyard shapes too): a band of tiles sloping up from the eaves all round,
  *  `depth` metres deep, over the flat roof inside. */
-function skirtRoof(p: [number, number][], y: number, depth: number, rise: number, color: THREE.Color): THREE.BufferGeometry {
+export function skirtRoof(p: [number, number][], y: number, depth: number, rise: number, color: THREE.Color): THREE.BufferGeometry {
   let area = 0; for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length]; area += a[0] * b[1] - b[0] * a[1]; }
   const inw = area > 0 ? 1 : -1, P: number[] = [];
   for (let i = 0; i < p.length; i++) {
@@ -175,7 +176,7 @@ function skirtRoof(p: [number, number][], y: number, depth: number, rise: number
 }
 
 /** A plain shape painted one colour, with texture coordinates on a blank spot so no facade shows on it. */
-function solid(geo: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
+export function solid(geo: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
   const g = geo.index ? geo.toNonIndexed() : geo, n = g.attributes.position.count, c = new THREE.Color(hex), col = new Float32Array(n * 3), uv = new Float32Array(n * 2);
   for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; uv[i * 2] = 0.01; uv[i * 2 + 1] = 0.6; }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
@@ -204,7 +205,7 @@ function terraces(b: PanjimData['b'], named: [string, string, number, number, nu
   const out: PanjimData['b'] = [];
   for (const e of b) {
     const [f, , kind, area] = e;
-    if (kind || f.length !== 8 || area < 110 || area > 2500) { out.push(e); continue; }
+    if (kind || e.length > 5 || f.length !== 8 || area < 110 || area > 2500) { out.push(e); continue; }   // (a public building keeps its own outline)
     const q = pts(f), cx = (q[0][0] + q[2][0]) / 2, cy = (q[0][1] + q[2][1]) / 2;
     if (named.some(n => Math.hypot(n[2] - cx, n[3] - cy) < 1.5)) { out.push(e); continue; }
     // the long side (a-b) and the short side (b-c), in tiles
@@ -317,17 +318,34 @@ export function buildBuildings(d: PanjimData, g: Ground, segs: { ax: number; az:
   const roofFlat = new THREE.Color(0xb8b2a4), roofTile = new THREE.Color(0xa8432a), white = new THREE.Color(0xfaf8f2), ochre = new THREE.Color(0xecd6a0);
   // real footprints (Overture) stay as they are; ?plain: the old boxes, for comparisons
   (location.search.includes('plain') || d.ovt ? d.b : terraces(d.b, d.named ?? [], fq ? [fq[1], fq[2]] : undefined)).forEach(   // ?plain: the old boxes, for comparisons
-    ([f, lv, kind, area], idx) => {
+    (e, idx) => {
+    const [f, lv, kind, area] = e, rec = (e as unknown[])[5] as CivicRec | undefined;
     const p = pts(f).map(([x, y]) => [x * T, y * T] as [number, number]);
     if (p.length < 3) return;
+    if (rec?.[0] === 'fort') {   // a fort: its walls along the outline, not a block
+      const fx = p.reduce((a, q) => a + q[0], 0) / p.length, fz = p.reduce((a, q) => a + q[1], 0) / p.length;
+      const k = Math.floor(fx / CHUNK) * 4096 + Math.floor(fz / CHUNK); let bk = buckets.get(k); if (!bk) buckets.set(k, bk = []);
+      const into = bk, segs2: [number, number][][] = fortWalls(null, p, g, segs.length ? streetDist : () => 99, rec[2]);   // (the solid pieces, now; the geometry when its square is built)
+      jobsFor(bk).push(() => { fortWalls(into, p, g, segs.length ? streetDist : () => 99, rec[2]); });
+      for (const q of segs2) { const xs = q.map(v => v[0]), zs = q.map(v => v[1]), b0 = g.heightAt(q[0][0], q[0][1]); list.push({ p: q, bb: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)], base: b0, top: b0 + 8 }); }
+      return;
+    }
     // is this one of the named buildings? (its recorded middle falls inside this outline)
     const mx = p.reduce((a, q) => a + q[0], 0) / p.length, mz = p.reduce((a, q) => a + q[1], 0) / p.length;
     { const k = Math.floor(mx / CHUNK) * 4096 + Math.floor(mz / CHUNK); let b = buckets.get(k); if (!b) buckets.set(k, b = []); geos = b; }
     // a building the road runs through (the map's footprint and the drawn road disagree): leave it out, not over the road
-    if (segs.length && !kind && streetDist(mx, mz) < 0.5) return;
+    if (segs.length && !kind && !rec?.[5] && streetDist(mx, mz) < 0.5) return;
     const nm = named.find(n => inPoly(p, n[2] * T, n[3] * T) || Math.hypot(n[2] * T - mx, n[3] * T - mz) < 6);
     const ov = nm ? OVERRIDE[nm[1]] : undefined;
-    const style = ov?.style ?? nm?.[0] ?? '';
+    let style = ov?.style ?? nm?.[0] ?? '';
+    // what OpenStreetMap says it is (tools/civic_tags.py): its real form; Panjim's hand-styled old public and modern
+    // blocks keep theirs. The map's church / temple marks stand in where there is no record.
+    let cls = (rec?.[0] ?? '') as Cls;
+    if (!cls && (kind === 1 || style === 'church')) cls = area < 220 ? 'chapel' : 'church';
+    if (!cls && (kind === 2 || style === 'temple')) cls = 'temple';
+    if ((style === 'pub' || style === 'modern') && cls !== 'church' && cls !== 'chapel' && cls !== 'temple' && cls !== 'mosque') cls = '';
+    if (cls) style = '';
+    const look = cls ? civicLook(cls, rec, lv, area, idx, rec?.[4] || nm?.[1] || '') : null;
     const small = !kind && !style && area < 260;
     const quarter = !kind && !style && area < 900 && Math.hypot(mx - QX, mz - QZ) < QR;
     let storeys = !kind && area < 150 && !style ? 1 : lv;
@@ -335,13 +353,16 @@ export function buildBuildings(d: PanjimData, g: Ground, segs: { ax: number; az:
     if (style === 'pub') storeys = Math.max(2, nm![4] || lv);
     if (style === 'modern') storeys = ov?.storeys ?? Math.max(3, nm![4] || lv);
     if (style === 'temple') storeys = Math.max(1, Math.min(2, lv));
-    const h = storeys * STOREY * (kind === 1 || style === 'church' ? 1.6 : kind === 2 ? 1.2 : small ? 0.9 : 1);
+    if (!cls && rec?.[1]) storeys = rec[1];                        // the map's own levels
+    if (look) storeys = look.storeys;
+    const h = look ? look.h : !cls && rec?.[2] ? rec[2] : storeys * STOREY * (kind === 1 || style === 'church' ? 1.6 : kind === 2 ? 1.2 : small ? 0.9 : 1);
     const base = Math.min(...p.map(([x, z]) => g.heightAt(x, z)));
-    const wall = ov?.color !== undefined ? new THREE.Color(ov.color) : style === 'pub' ? new THREE.Color(PUB_COLS[idx % PUB_COLS.length]) : style === 'modern' ? new THREE.Color(MODERN_COLS[idx % MODERN_COLS.length])
+    const wall = look ? new THREE.Color(look.wall) : ov?.color !== undefined ? new THREE.Color(ov.color) : style === 'pub' ? new THREE.Color(PUB_COLS[idx % PUB_COLS.length]) : style === 'modern' ? new THREE.Color(MODERN_COLS[idx % MODERN_COLS.length])
       : kind === 1 || style === 'church' ? white : kind === 2 || style === 'temple' ? ochre : quarter ? new THREE.Color(QUARTER_COLS[(idx * 5 + p.length) % QUARTER_COLS.length]) : new THREE.Color(PALETTE[(idx * 7 + p.length) % PALETTE.length]);
     // tiled hip roofs on houses, the old public buildings and the churches; flat on modern blocks and temples
     if (NEW_LOOK) wall.lerp(LIME, kind || style ? 0.1 : 0.24);   // the new look: lime-washed, sun-faded Goan colours rather than toy primaries
-    const tiled = quarter || style === 'pub' || style === 'church' || (!kind && !style && area < 1400);
+    const roofShape = rec?.[3] ?? '';
+    const tiled = look ? look.roof === 'tile' : roofShape ? /gabled|hipped|pyramidal|half-hipped|mansard|gambrel|skillion/.test(roofShape) : quarter || style === 'pub' || style === 'church' || (!kind && !style && area < 1400);
     const into = geos;   // this building's square
     jobsFor(geos).push(() => {
       const geos = into;
@@ -349,6 +370,7 @@ export function buildBuildings(d: PanjimData, g: Ground, segs: { ax: number; az:
       const geo = new THREE.ExtrudeGeometry(shape, { depth: h + 1.5, bevelEnabled: false });   // 1.5 m below the plot so slopes never show a gap
       geo.rotateX(-Math.PI / 2); geo.translate(0, base - 1.5, 0);
       wallUV(geo, base);
+      if (cls === 'church' || cls === 'chapel' || cls === 'temple' || cls === 'mosque' || cls === 'market') { const uv = geo.attributes.uv as THREE.BufferAttribute; for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.01, 0.6); }   // no house windows on these
       colorGeo(geo, wall, tiled ? (NEW_LOOK ? roofTile.clone().offsetHSL(((idx * 37) % 11 - 5) * 0.004, 0, ((idx * 53) % 9 - 4) * 0.02) : roofTile) : style === 'modern' ? new THREE.Color(0x9a9c9e) : kind === 1 ? white : roofFlat);
       geos.push(geo);
       // which side faces the street, and how much room there is before the road's edge
@@ -357,7 +379,7 @@ export function buildBuildings(d: PanjimData, g: Ground, segs: { ax: number; az:
       if (tiled) {
         // an ordinary house that is (nearly) a rectangle gets a real Goan roof: a hip roof with its ridge, or a gable
         // roof, the gable end on the street dressed as a frontão; other shapes keep the hip/skirt roofs below
-        const rc = !kind && !style ? rectOf(p) : null;
+        const rc = !kind && !style && !cls ? rectOf(p) : null;
         if (rc) {
           const hsh = ((idx * 2654435761) >>> 0) % 100, gable = storeys <= 2 && area < 400 && hsh < (rc.a / rc.b > 1.25 ? 50 : 25);   // gables on houses; big blocks keep a hip
           const fa = p[front], fb = p[(front + 1) % p.length], el = Math.hypot(fb[0] - fa[0], fb[1] - fa[1]) || 1;
@@ -373,7 +395,8 @@ export function buildBuildings(d: PanjimData, g: Ground, segs: { ax: number; az:
         }
       }
       const cx = p.reduce((a, q) => a + q[0], 0) / p.length, cz = p.reduce((a, q) => a + q[1], 0) / p.length;
-      if (NEW_LOOK && !kind && style !== 'church' && style !== 'temple' && convex(p) && p.length <= 8) {
+      if (look) civicForm(geos, { cls, rec, name: rec?.[4] || nm?.[1] || '', p, base, h, area, idx, wall, roof: roofCol, look, g, street: segs.length ? streetDist : () => 99 });
+      else if (NEW_LOOK && !kind && style !== 'church' && style !== 'temple' && convex(p) && p.length <= 8) {
         const flats = style === 'modern' || storeys >= 3 && area > 250;
         if (flats || area < 700) goanDetails(geos, p, base, h, storeys, flats, front, tiled ? roofTile : roofFlat, idx, fd);
       }
