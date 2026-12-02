@@ -21,17 +21,17 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
  *  against the sky, people against the road), a warmer and gently muted palette, and shadows lifted a little, like a
  *  hand-painted city-builder. One full-screen pass, nine taps. */
 const PaintShader = {
-  uniforms: { tDiffuse: { value: null }, px: { value: new THREE.Vector2(1, 1) }, ink: { value: 0.7 }, levels: { value: 0 } },
+  uniforms: { tDiffuse: { value: null }, px: { value: new THREE.Vector2(1, 1) }, ink: { value: 0.7 }, levels: { value: 0 }, lo: { value: 0.14 }, hi: { value: 0.38 }, sat: { value: 0.78 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 px; uniform float ink; uniform float levels; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 px; uniform float ink; uniform float levels; uniform float lo; uniform float hi; uniform float sat; varying vec2 vUv;
     float L(vec2 o){ return dot(texture2D(tDiffuse, vUv + o * px).rgb, vec3(.299, .587, .114)); }
     void main(){
       vec3 c = texture2D(tDiffuse, vUv).rgb;
       float a = L(vec2(-1., -1.)), b = L(vec2(0., -1.)), d = L(vec2(1., -1.)), e = L(vec2(-1., 0.)), f = L(vec2(1., 0.)), g = L(vec2(-1., 1.)), h = L(vec2(0., 1.)), i = L(vec2(1., 1.));
       float gx = (d + 2. * f + i) - (a + 2. * e + g), gy = (g + 2. * h + i) - (a + 2. * b + d);
-      float edge = smoothstep(0.14, 0.38, length(vec2(gx, gy)));
+      float edge = smoothstep(lo, hi, length(vec2(gx, gy)));
       float l = dot(c, vec3(.299, .587, .114));
-      c = mix(vec3(l), c, 0.78);                                   // a touch less saturated
+      c = mix(vec3(l), c, sat);                                     // a touch less saturated
       c = c * vec3(0.95, 0.94, 0.86) + vec3(0.07, 0.065, 0.045);    // warm, with the darks lifted
       c = mix(c, c * vec3(0.42, 0.33, 0.27), edge * ink);          // the soft brown line
       if (levels > 0.) c = floor(c * levels + 0.5) / levels;      // pixel-art mode: a limited palette
@@ -94,6 +94,8 @@ export class Look {
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
     if (!q.includes('paint=off')) { this.paint = new ShaderPass(PaintShader); this.composer.addPass(this.paint); }
+    // phones: the few pixels of a far roof or lane all count as edges, and the lines turned the view from the plane into a muddy scribble
+    if (this.paint && LIGHT) { const u = this.paint.uniforms; u.ink.value = 0.4; u.lo.value = 0.3; u.hi.value = 0.65; u.sat.value = 0.9; }
   }
 
   /** The sun's direction (towards the sun) and how dark it is (0 day, 1 night): the sky and the glow follow. */
@@ -153,7 +155,7 @@ export class Look {
     if (!this.composer) return;
     const c = this.composer as unknown as { renderTarget1: THREE.WebGLRenderTarget; renderTarget2: THREE.WebGLRenderTarget };
     for (const t of [c.renderTarget1, c.renderTarget2]) { t.samples = on || LIGHT ? 0 : 4; t.dispose(); }
-    if (this.paint) { this.paint.uniforms.levels.value = on ? 24 : 0; this.paint.uniforms.ink.value = on ? 0.45 : 0.7; }
+    if (this.paint) { this.paint.uniforms.levels.value = on ? 24 : 0; this.paint.uniforms.ink.value = on ? 0.45 : LIGHT ? 0.4 : 0.7; }
     if (this.bloom) this.bloom.enabled = !on && !LIGHT;   // at a few hundred pixels the glow spreads into a haze
     this.setSize(...this.size);
   }
