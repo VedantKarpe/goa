@@ -8,7 +8,9 @@
   "from": "2026-11-20",
   "to": "2026-11-28",
   "blurb": "57th edition, theme \"Stories Without Borders\". Screenings at INOX, festival lights along the riverfront.",
-  "url": "https://iffigoa.org/"
+  "url": "https://iffigoa.org/",
+  "lat": 15.4966,
+  "lon": 73.8213
  },
  {
   "id": "xavier-feast-2026",
@@ -18,7 +20,9 @@
   "place": "Old Goa",
   "from": "2026-11-24",
   "to": "2026-12-03",
-  "blurb": "The novena from 24 November and the feast on 3 December: masses at the basilica, candle sellers, and the feast fair with kaju and khaje along the lanes."
+  "blurb": "The novena from 24 November and the feast on 3 December: masses at the basilica, candle sellers, and the feast fair with kaju and khaje along the lanes.",
+  "lat": 15.5009,
+  "lon": 73.9116
  },
  {
   "id": "panjim-feast-2026",
@@ -28,7 +32,9 @@
   "place": "Church Square",
   "from": "2026-12-08",
   "to": "2026-12-08",
-  "blurb": "Panjim's church feast: festive mass on the famous steps, and the feast fair with sweets and toys in the square."
+  "blurb": "Panjim's church feast: festive mass on the famous steps, and the feast fair with sweets and toys in the square.",
+  "lat": 15.4986,
+  "lon": 73.8278
  },
  {
   "id": "serendipity-2026",
@@ -39,7 +45,9 @@
   "from": "2026-12-13",
   "to": "2026-12-20",
   "blurb": "11th edition. Art, music, theatre and food spread across Panjim. Free entry.",
-  "url": "https://serendipityartsfestival.com/"
+  "url": "https://serendipityartsfestival.com/",
+  "lat": 15.4993,
+  "lon": 73.8227
  },
  {
   "id": "christmas-2026",
@@ -49,7 +57,9 @@
   "place": "Church Square",
   "from": "2026-12-24",
   "to": "2026-12-25",
-  "blurb": "Stars on every balcao, the church lit up white, and midnight mass on Christmas Eve."
+  "blurb": "Stars on every balcao, the church lit up white, and midnight mass on Christmas Eve.",
+  "lat": 15.4986,
+  "lon": 73.8278
  },
  {
   "id": "sample-ad-1",

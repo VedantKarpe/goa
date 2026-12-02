@@ -58,6 +58,7 @@ import { buildStreetLife } from './world/streetlife';
 import { Signals } from './systems/signals';
 import { buildPromenade } from './world/promenade';
 import { Neighbours, nbStats } from './world/neighbours';
+import { SharpLand } from './world/sharpLand';
 import { Cows } from './entities/cows';
 import { Rentals } from './entities/rentals';
 import { donaPaulaLand, shiftDP } from './areas/donapaulaLand';
@@ -241,8 +242,8 @@ async function start() {
   // What's on is the events only (at the tourist places; samples for now); the button shows only when something is on
   // here. Shops, ads and stories keep their pins in the town itself.
   let allEv: GoaEvent[] = [];
-  const bWhat = document.getElementById('bWhat')!; bWhat.style.display = 'none';
-  loadEvents(d).then(ev => { allEv = ev; const shown = ev.filter(e => e.type === 'event'); map.events = shown; places2.events = [...shown].sort((a, b) => Number(b.on) - Number(a.on)); bWhat.style.display = shown.length ? '' : 'none'; scene.add(buildPlaques(ev.filter(e => e.type === 'story'), (x, z) => g.heightAt(x, z), (x, z) => move.free(x, z))); });
+
+  loadEvents(d).then(ev => { allEv = ev; const shown = ev.filter(e => e.type === 'event'); map.events = shown; places2.events = [...shown].sort((a, b) => Number(b.on) - Number(a.on) || Math.hypot(a.x - px, a.z - pz) - Math.hypot(b.x - px, b.z - pz)); scene.add(buildPlaques(ev.filter(e => e.type === 'story'), (x, z) => g.heightAt(x, z), (x, z) => move.free(x, z))); });
   setupShare(document.getElementById('bShare')!);
   // What's on: one list of what is happening (events, stories, ads) and the places, nearest first
   places2.here = () => [px, pz];
@@ -256,6 +257,12 @@ async function start() {
   places2.onFocus = (x, z) => { evCard.hide(); map.focus(x, z); };
   places2.onHide = () => closeWhats();
   map.onOpen = () => { if (!whats) map.focus(px, pz, 110); }; map.onClose = () => closeWhats();
+  // your own waypoint: tap an empty spot on the big map, then follow the green light (tap the pin again to take it off)
+  map.onWaypoint = at => {
+    if (!at) { if (places2.target?.name === 'Waypoint') places2.target = null; hud.whisper('Waypoint off, patrao.', 2); return; }
+    places2.target = { name: 'Waypoint', x: at[0], z: at[1], note: '', seen: false };
+    hud.whisper(`Waypoint set near ${nearestPlace(at[0], at[1])}. Close the map and follow the green light, patrao.`, 5, true);
+  };
   // which town the child is in: the nearest of the towns on the map
   const TOWNS: Record<string, string> = { 'Panaji': 'Panjim', 'Church Square': 'Panjim', 'Fontainhas': 'Panjim', 'Panjim Bazaar': 'Panjim', 'Campal': 'Panjim', 'Altinho': 'Panjim', 'Patto': 'Panjim', 'Miramar': 'Miramar', 'Caranzalem': 'Caranzalem', 'Dona Paula': 'Dona Paula', 'Taleigao': 'Taleigao', 'Goa University': 'Taleigao', 'Old Goa': 'Old Goa', 'Sinquerim': 'Sinquerim', 'Fort Aguada': 'Sinquerim', 'Kingfisher Villa': 'Sinquerim', 'Ribandar': 'Ribandar', 'Betim': 'Betim', 'Porvorim': 'Porvorim', "Tito's Lane": 'Baga' };
   const townAnchors = [...d.places.filter(q => TOWNS[q[0]]).map(q => ({ t: TOWNS[q[0]], x: q[1] * T, z: q[2] * T })), ...beachesOn(d).map(b => ({ t: b.name, x: b.x, z: b.z }))];
@@ -317,7 +324,7 @@ async function start() {
   let walkTo: { x: number; z: number; then: () => void } | null = null;
   const bubbles = new Bubbles(), guide = new Guide();
   // the little plane: take off from anywhere, fly over Goa, land wherever there is open ground
-  const plane = new Plane(); scene.add(plane.obj);
+  const plane = new Plane(); scene.add(plane.obj, plane.pool);
   const flyBtn = document.getElementById('bFly')!;
   const shopNames = new Set(shops.list.map(sh => sh.name));   // no business names in what the game says (places and areas only)
   const nearestPlace = (x: number, z: number) => { let best = 'here', bd = 1e9; for (const q of d.places) { if (shopNames.has(q[0])) continue; const dd = Math.hypot(q[1] * T - x, q[2] * T - z); if (dd < bd) { bd = dd; best = q[0]; } } return best; };
@@ -364,7 +371,7 @@ async function start() {
     if (k === 'f') { if (!plane.flying) lift(); }
     if (k === 'y') fly();
     if (k === 'l') st.lamp = !st.lamp;
-    if (k === 'p' && document.getElementById('bWhat')!.style.display !== 'none') document.getElementById('bWhat')!.click();
+    if (k === 'p') document.getElementById('bWhat')!.click();
     if (k === '0' || k === 'home') rig.reset();
     if (k === 'm') document.getElementById('map')!.click();
     if (k === 'h' && drive.riding) sfx.honk();
@@ -443,7 +450,8 @@ async function start() {
   const look = new Look(renderer, scene, rig.camera);
   // the far land and sea round the map, drawn behind the game (loaded after the town: the game starts without it)
   let horizon: THREE.Group | null = null;
-  if (HORIZON) buildHorizon(d).then(h => { if (!h) return; horizon = h; const far = new THREE.Scene(); far.add(h); const ov = buildOverview(d, g, map.base); far.add(ov); (h.userData.mats as THREE.Material[]).push(ov.material as THREE.Material); look.addFar(far); });
+  let sharp: SharpLand | null = null;   // from high up, the pieces round this one as sharp as its own overview
+  if (HORIZON) buildHorizon(d).then(h => { if (!h) return; horizon = h; const far = new THREE.Scene(); far.add(h); const ov = buildOverview(d, g, map.base); far.add(ov); (h.userData.mats as THREE.Material[]).push(ov.material as THREE.Material); sharp = new SharpLand(d, h.userData.heightAt, h.userData.mats); far.add(sharp.group); look.addFar(far); });
   const resize = () => {
     if (pixelMode) renderer.setPixelRatio(pixelPR());
     renderer.setSize(app.clientWidth, app.clientHeight, false); look.setSize(app.clientWidth, app.clientHeight, renderer.getPixelRatio());
@@ -501,6 +509,7 @@ async function start() {
   showAudio();
   let helped = 0, stepT = 0, waveT = 0, bubT = 0, lastPts = 0;
   let mapT = 0, shopT = 0, cowSaid = false, cullT = 0;
+  let highUp = false;   // flying high (the full trees give way to the simple canopies)
   let lazyFar = 900;   // how far out the squares are built (set with the culling)
   const smallStuff = [bikes.group, cows.group, pumps.group, traffic.group, drive.group, pets.group];   // (people show and hide themselves)
   const shopTag = document.createElement('div'); shopTag.id = 'shopTag'; document.body.appendChild(shopTag);
@@ -532,6 +541,9 @@ async function start() {
     hud.whisper(first ? `${before}Good afternoon, patrao! Day ${dayNo + 1}: you are in ${name} today. ${task ?? ''}` : `${before}Good morning, patrao! Day ${dayNo + 1}, near ${name}. ${task ?? ''}`, 10, true);
   };
   places2.onTravel = async p => {
+    // somewhere else in Goa (an event on another piece): fly there, landing in that piece at the spot
+    const over = !inPiece(p.x, p.z) ? nbrs?.pieceAt(p.x, p.z) : null;
+    if (over) { hud.whisper(`Flying you to ${p.name}, patrao!`, 3, true); travelTo(over.p, over.x, over.z, false); return; }
     let x = p.x, z = p.z;
     for (let r = 0; r < 300 && !move.free(x, z); r += 3) { x = p.x + Math.cos(r) * r; z = p.z + Math.sin(r) * r; }
     if (!move.free(x, z)) { hud.whisper(`The pilot can't find a way to ${p.name}, men.`, 3); return; }
@@ -659,6 +671,7 @@ async function start() {
     let speed = 0;
     ferries.update(dt);
     const held = plane.flying ? null : ferries.hold() ?? areaMgr.hold();   // on a ride: a ferry, or in an area (a jet ski at Dona Paula)
+    plane.lights(day.dark, performance.now() / 1000);   // the plane's lights at dusk and at night (off once it lands)
     if (plane.flying) {
       const m = input.move(), w = Math.abs(m.x) > 0.12;   // flying: the stick's sideways push banks and turns, its up and down climbs and dives
       plane.climb = Math.max(-1, Math.min(1, -m.y * (Math.abs(m.y) > 0.15 ? 1 : 0) + (input.has('r') || input.btnClimb > 0 ? 1 : 0) - (input.has('f') || input.btnClimb < 0 ? 1 : 0)));
@@ -830,7 +843,7 @@ async function start() {
     for (const p of places) { const dd = Math.hypot(p.X - px, p.Z - pz); if (dd < nd) { nd = dd; near = p.n; } }
     map.reveal(px, pz, plane.flying ? 30 : 12); map.route = places2.target ? places2.path : [];
     mapT -= dt;
-    if (mapT <= 0) { mapT = map.busy ? 0 : LIGHT ? 0.25 : 0.1; map.draw(px, pz, rig.yaw, [...quests.pins, ...(places2.target ? [{ x: places2.target.x, z: places2.target.z, name: places2.target.name, done: false }] : [])], night); }
+    if (mapT <= 0) { mapT = map.busy ? 0 : LIGHT ? 0.25 : 0.1; map.wp = places2.target?.name === 'Waypoint' ? [places2.target.x, places2.target.z] : null; map.draw(px, pz, rig.yaw, [...quests.pins, ...(places2.target ? [{ x: places2.target.x, z: places2.target.z, name: places2.target.name, done: false }] : [])], night); }
     // vehicles, people and quest markers come and go: give the new ones the cartoon look too
     inkT -= dt;
     if (inkT <= 0) { inkT = 0.5; for (const gr of [traffic.group, people.group, quests.group]) toonify(gr, [gr], () => false); }
@@ -848,7 +861,8 @@ async function start() {
       cullChunks(blds.group, px, pz, far); for (const sq of roads.group.children) cullChunks(sq, px, pz, far + 250);   // the streets, square by square
       if (starGroup) cullChunks(starGroup, px, pz, Math.min(far, 900));   // Christmas stars near the child
       cullChunks(streetLife.group, px, pz, Math.min(far, NEW_LOOK ? 600 : far)); cullChunks(terrain, px, pz, far + 100);   // building squares beyond the haze
-      const high = plane.flying && plane.above > 350;   // high up: the overview shows the green, and cars are specks
+      highUp = plane.flying && plane.above > (highUp ? 320 : 380);   // (a margin: hovering round one height switched the trees back and forth)
+      const high = highUp;   // high up: the overview shows the green, and cars are specks
       const treeFar = high ? 0 : NEW_LOOK ? Math.min(far + 170, LIGHT ? 420 : 700) : far + 170;   // the new look's fuller trees: drawn out to where the haze takes them
       traffic.group.visible = !high;
       for (const m of treeGroup.children) { const c = m.userData.cell as [number, number] | undefined; if (c) m.visible = Math.hypot(c[0] - px, c[1] - pz) < treeFar; }
@@ -857,6 +871,7 @@ async function start() {
       farTrees.eye.value.set(px, pz); farTrees.near.value = treeFar - 40;   // the graphics card folds away the canopies nearer than this
       for (const m of (treeGroup.userData.far as THREE.Group).children) { const c = m.userData.cell as [number, number]; m.visible = Math.hypot(c[0] - px, c[1] - pz) < farTree + 680; }
       nbrs?.update(px, pz, far, treeFar, far + 400, plane.flying && plane.above > 500 ? 0 : far);
+      sharp?.update(px, pz, plane.flying && plane.above > 350);
       for (const gr of smallStuff) for (const o of gr.children) o.visible = Math.hypot(o.position.x - px, o.position.z - pz) < near || o.position.lengthSq() === 0;
     }
     // the squares of houses and ground coming into view: one at a time, nearest first, while the frame has time (phones:

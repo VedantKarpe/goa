@@ -34,7 +34,7 @@ function locate(d: PanjimData, e: Partial<GoaEvent>): { x: number; z: number } |
   if (e.lat !== undefined && e.lon !== undefined) {
     const [lat, lon] = d.centre, kx = 111320 * Math.cos((d.kxLat ?? lat) * Math.PI / 180) / T, ky = 110540 / T;
     const x = ((e.lon - lon) * kx + d.W / 2) * T, z = ((lat - e.lat) * ky + d.H / 2) * T;
-    if (x > 0 && z > 0 && x < d.W * T && z < d.H * T) return { x, z };
+    if (Math.hypot(x - d.W * T / 2, z - d.H * T / 2) < 90000) return { x, z };   // anywhere in Goa: past this piece it is listed with a way to fly there
   }
   return null;
 }

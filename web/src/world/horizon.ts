@@ -22,7 +22,7 @@ export async function buildHorizon(d: PanjimData): Promise<THREE.Group | null> {
   const X = (lo: number) => (lo - clon) * kx + d.W * T / 2, Z = (la: number) => (clat - la) * ky + d.H * T / 2;
   const { nx, ny } = f, dlo = (f.e - f.w) / (nx - 1), dla = (f.n - f.s) / (ny - 1);
   const H = (i: number, j: number) => f.h[Math.max(0, Math.min(ny - 1, j)) * nx + Math.max(0, Math.min(nx - 1, i))];
-  const pos = new Float32Array(nx * ny * 3), col = new Float32Array(nx * ny * 3), sun = new THREE.Vector3(-0.4, 0.75, 0.5).normalize(), c = new THREE.Color();
+  const pos = new Float32Array(nx * ny * 3), col = new Float32Array(nx * ny * 3), sun = new THREE.Vector3(-0.4, 0.75, 0.5).normalize(), c = new THREE.Color(), lit = new Float32Array(nx * ny).fill(1);
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     const k = j * nx + i, h = f.h[k], x = X(f.w + i * dlo), z = Z(f.s + j * dla);
     const onMap = x > 0 && z > 0 && x < d.W * T && z < d.H * T;
@@ -31,7 +31,7 @@ export async function buildHorizon(d: PanjimData): Promise<THREE.Group | null> {
     if (h <= 0) c.copy(SEA); else if (h < 8) c.copy(SHORE).lerp(LOW, h / 8); else if (h < 120) c.copy(LOW).lerp(MID, (h - 8) / 112); else c.copy(MID).lerp(HIGH, Math.min(1, (h - 120) / 500));
     if (h > 0) {
       const sx = (H(i + 1, j) - H(i - 1, j)) / (2 * dlo * kx), sz = -(H(i, j + 1) - H(i, j - 1)) / (2 * dla * ky);
-      const nrm = new THREE.Vector3(-sx, 1, -sz).normalize(); c.multiplyScalar(0.55 + 0.6 * Math.max(0, nrm.dot(sun)));
+      const nrm = new THREE.Vector3(-sx, 1, -sz).normalize(); lit[k] = 0.55 + 0.6 * Math.max(0, nrm.dot(sun)); c.multiplyScalar(lit[k]);
     }
     col[k * 3] = c.r; col[k * 3 + 1] = c.g; col[k * 3 + 2] = c.b;
   }
@@ -39,7 +39,25 @@ export async function buildHorizon(d: PanjimData): Promise<THREE.Group | null> {
   for (let j = 0; j + 1 < ny; j++) for (let i = 0; i + 1 < nx; i++) { const a = j * nx + i, b = a + 1, cc = a + nx, dd = cc + 1; idx.push(a, cc, b, b, cc, dd); }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.setIndex(idx);
+  geo.setAttribute('aLit', new THREE.BufferAttribute(lit, 1));
   const mat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  // all of Goa's map picture (tools/build_goa_map.py) laid over the far land, shaded by its slopes: from high up, and past
+  // the edge of the piece being played, the villages, roads and rivers below show instead of a smear of green
+  const goa = await goaPicture(d);
+  if (goa) {
+    const uv = new Float32Array(nx * ny * 2);
+    for (let k = 0; k < nx * ny; k++) { uv[k * 2] = (pos[k * 3] / T + goa.dx - goa.x0) / goa.tw; uv[k * 2 + 1] = 1 - (pos[k * 3 + 2] / T + goa.dy - goa.y0) / goa.th; }
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    mat.map = goa.tex;
+    mat.onBeforeCompile = sh => {
+      sh.vertexShader = 'attribute float aLit; varying float vLit;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vLit = aLit;');
+      sh.fragmentShader = 'varying float vLit;\n' + sh.fragmentShader.replace('#include <map_fragment>', '').replace('#include <color_fragment>', `
+        vec4 goaC = texture2D(map, vMapUv);
+        float inGoa = step(0.0, vMapUv.x) * step(vMapUv.x, 1.0) * step(0.0, vMapUv.y) * step(vMapUv.y, 1.0) * step(0.18, goaC.r + goaC.g + goaC.b);
+        diffuseColor.rgb *= mix(vColor, goaC.rgb * vLit, inGoa);`);
+    };
+    mat.customProgramCacheKey = () => 'horizon-goa';
+  }
   const group = new THREE.Group(); group.name = 'horizon';
   const land = new THREE.Mesh(geo, mat); land.frustumCulled = false; group.add(land);
   // the open sea beyond: one wide sheet, a little under the coast
@@ -68,6 +86,13 @@ export async function buildHorizon(d: PanjimData): Promise<THREE.Group | null> {
     sp.position.set(cxm + Math.cos(a) * R, 1800 + ((i * 5) % 4) * 500, czm + Math.sin(a) * R); sp.renderOrder = -1; group.add(sp);
   }
   group.userData.clouds = cmats;
+  // the far land's height at a point (this piece's metres): for the sharp pictures of the pieces round this one
+  group.userData.heightAt = (x: number, z: number) => {
+    const fi = ((x - d.W * T / 2) / kx + clon - f.w) / dlo, fj = ((clat - (z - d.H * T / 2) / ky) - f.s) / dla;
+    const i = Math.floor(fi), j = Math.floor(fj), u = fi - i, v = fj - j;
+    const h = (H(i, j) * (1 - u) + H(i + 1, j) * u) * (1 - v) + (H(i, j + 1) * (1 - u) + H(i + 1, j + 1) * u) * v;
+    return h > 0 ? h : -6;
+  };
   return group;
 }
 
@@ -88,6 +113,19 @@ export function buildOverview(d: PanjimData, g: { groundAt(x: number, z: number)
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); geo.setIndex(idx);
   const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 })); m.name = 'overview'; m.frustumCulled = false; m.renderOrder = 1;
   return m;
+}
+
+/** The picture of all of Goa and where it lies: x0, y0 its corner in the home map's tiles, tw, th its size in tiles, and
+ *  dx, dy this piece's corner in the home map's tiles. Null on a day trip (not on the Goa grid) or if it cannot load. */
+async function goaPicture(d: PanjimData) {
+  if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('map')) return null;
+  try {
+    const base = `${import.meta.env.BASE_URL}data/goa/`, m = await (await fetch(base + 'map.json')).json() as { x0: number; y0: number; px: number; w: number; h: number };
+    const img = new Image(); await new Promise((ok, no) => { img.onload = ok; img.onerror = no; img.src = base + 'map.jpg'; });
+    const tex = new THREE.Texture(img); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.needsUpdate = true;
+    const pc = d.piece ?? { r: 0, c: 0 };
+    return { tex, x0: m.x0, y0: m.y0, tw: m.w * m.px, th: m.h * m.px, dx: pc.c * d.W, dy: -pc.r * d.H };
+  } catch { return null; }
 }
 
 /** Day and night: the far land darkens with the light. */

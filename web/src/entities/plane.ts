@@ -24,9 +24,24 @@ function plane(): THREE.Group {
   for (const s of [-1, 1]) add(new THREE.CylinderGeometry(0.28, 0.28, 0.18, 10).rotateX(Math.PI / 2).translate(1.6, -1.05, s * 1.1), dark);   // wheels
   add(new THREE.CylinderGeometry(0.22, 0.22, 0.15, 10).rotateX(Math.PI / 2).translate(3.0, -1.05, 0), dark);
   const prop = add(new THREE.BoxGeometry(0.08, 2.4, 0.22).translate(0, 0, 0), dark); prop.position.set(3.95, 0, 0); prop.name = 'prop';
+  // its lights, lit at dusk and at night: red on the left wing tip, green on the right, a white strobe on the tail and a
+  // landing light in the nose with its beam (glows, not lamps: nothing else in the scene has to be redrawn for them)
+  const lights = new THREE.Group(); lights.name = 'lights'; lights.visible = false; g.add(lights);
+  const glow = (hex: number, x: number, y: number, z: number, size: number, name = '') => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW, color: hex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true })); sp.position.set(x, y, z); sp.scale.setScalar(size); sp.name = name; lights.add(sp); return sp; };
+  glow(0xff2a2a, 1.4, 1.0, -5.6, 2.4); glow(0x2aff5a, 1.4, 1.0, 5.6, 2.4); glow(0xffffff, -5.0, 1.8, 0, 3, 'strobe'); glow(0xfff4d8, 3.9, -0.2, 0, 2.2);
+  const beam = new THREE.Mesh(new THREE.ConeGeometry(7, 40, 20, 1, true).translate(0, -20, 0).rotateZ(Math.PI / 2 - 0.32).translate(4, -0.4, 0),
+    new THREE.MeshBasicMaterial({ color: 0xfff1c8, transparent: true, opacity: 0.08, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  beam.name = 'beam'; lights.add(beam);
   g.scale.setScalar(1.6);   // a little larger than life, to read from the chase view
   return g;
 }
+
+/** A soft round glow (white in the middle, nothing at the edge), for the lights and the pool of light on the ground. */
+const GLOW = (() => {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64; const c = cv.getContext('2d')!;
+  const gr = c.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.25, 'rgba(255,255,255,.6)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = gr; c.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(cv);
+})();
 
 export class Plane {
   obj = plane();
@@ -38,7 +53,25 @@ export class Plane {
   /** Set down: the spot found under the plane, passed on to the game. */
   onLanded: (x: number, z: number) => void = () => {};
 
-  constructor() { this.obj.visible = false; }
+  /** The landing light's pool on the ground ahead (add it to the scene: it lies on the ground, not with the plane). */
+  pool = new THREE.Mesh(new THREE.CircleGeometry(26, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: GLOW, color: 0xffe9b8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+
+  constructor() { this.obj.visible = false; this.pool.visible = false; this.pool.renderOrder = 5; }
+
+  /** Each frame: the lights on as it gets dark (0 day .. 1 night), the strobe blinking, the pool of light on the ground
+   *  ahead (fading as the plane climbs). */
+  lights(dark: number, t: number) {
+    const on = this.flying && dark > 0.15, l = this.obj.getObjectByName('lights')!;
+    l.visible = on; this.pool.visible = on && this.above < 260;
+    if (!on) return;
+    const k = Math.min(1, (dark - 0.15) / 0.4);
+    (l.getObjectByName('strobe') as THREE.Sprite).visible = (t % 1.2) < 0.09 || ((t - 0.2) % 1.2 + 1.2) % 1.2 < 0.07;   // a double flash
+    ((l.getObjectByName('beam') as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.06 * k;
+    const ahead = Math.min(60, 12 + this.above * 0.35);
+    this.pool.position.set(this.x + Math.cos(this.h) * ahead, this.ground + 0.6, this.z + Math.sin(this.h) * ahead);
+    const s = 1 + this.above / 90; this.pool.scale.set(s, 1, s);
+    (this.pool.material as THREE.MeshBasicMaterial).opacity = 0.55 * k * Math.max(0, 1 - this.above / 260);
+  }
 
   takeOff(x: number, z: number, y: number, h: number) {
     this.flying = true; this.phase = 'up'; this.above = 120; this.x = x; this.z = z; this.y = y; this.h = h; this.speed = 0; this.bank = 0; this.ground = y;

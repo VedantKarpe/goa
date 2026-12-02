@@ -44,11 +44,31 @@ export class Minimap {
   trip: { on: () => boolean; stops: () => [number, number][]; legs: () => { road: boolean; line: [number, number][] }[]; add: (x: number, z: number, tol: number) => void; move: (i: number, x: number, z: number, done: boolean) => void; remove: (i: number) => void } | null = null;
   /** Where the big map was last drawn: screen = o + tiles * k. */
   private xf = { ox: 0, oy: 0, k: 1 };
+  /** Your own waypoint (world metres), set by a tap on an empty spot of the big map; null: none. */
+  wp: [number, number] | null = null;
+  /** A tap on the big map's empty ground: set the waypoint there (or, on the waypoint itself, take it off: null). */
+  onWaypoint: ((at: [number, number] | null) => void) | null = null;
   /** The trip stop under a screen point (CSS pixels in the canvas), or -1. */
   private stopAt(mx: number, my: number) {
     const st = this.trip?.stops() ?? []; let best = -1, bd = 22;
     st.forEach(([x, z], i) => { const dd = Math.hypot(this.xf.ox + x / T * this.xf.k - mx, this.xf.oy + z / T * this.xf.k - my); if (dd < bd) { bd = dd; best = i; } });
     return best;
+  }
+
+  /** The pieces round this one with their sharp pictures (data/goa/map/rRcC.jpg, 10 m a pixel), fetched when the child
+   *  comes within a couple of kilometres of them (at most six kept). lx, ly: the piece's corner in this piece's tiles. */
+  private near: { key: string; lx: number; ly: number; w: number; h: number; img: HTMLImageElement | null; asked: boolean }[] = [];
+  private sharpen(cx: number, cz: number) {
+    const tx = cx / T, ty = cz / T, R = 2500 / T;
+    for (const n of this.near) {
+      const dd = Math.hypot(Math.max(n.lx - tx, 0, tx - n.lx - n.w), Math.max(n.ly - ty, 0, ty - n.ly - n.h));
+      if (dd < R && !n.asked) {
+        n.asked = true; const img = new Image();
+        img.onload = () => { n.img = img; this.dirty = true; const kept = this.near.filter(q => q.img); if (kept.length > 6) { const far = kept.sort((a, b) => Math.hypot(b.lx + b.w / 2 - tx, b.ly + b.h / 2 - ty) - Math.hypot(a.lx + a.w / 2 - tx, a.ly + a.h / 2 - ty))[0]; far.img = null; far.asked = false; } };
+        img.onerror = () => { n.asked = false; };
+        img.src = `${import.meta.env.BASE_URL}data/goa/map/${n.key}.jpg`;
+      }
+    }
   }
 
   private async loadGoa() {
@@ -60,6 +80,7 @@ export class Minimap {
       await new Promise((ok, no) => { img.onload = ok; img.onerror = no; img.src = base + 'map.jpg'; });   // (not img.decode(): it never finished while the tab was in the background)
       this.goa = { img, lx: m.x0 - pc.c * W, ly: m.y0 + pc.r * H, tw: m.w * m.px, th: m.h * m.px };
       this.pieceNames = idx.filter(p => p.r !== pc.r || p.c !== pc.c).map(p => [p.name, (p.c - pc.c) * W + W / 2, -(p.r - pc.r) * H + H / 2]);
+      this.near = idx.filter(p => p.r !== pc.r || p.c !== pc.c).map(p => ({ key: p.key, lx: (p.c - pc.c) * W, ly: -(p.r - pc.r) * H, w: W, h: H, img: null as HTMLImageElement | null, asked: false }));
       this.dirty = true;
     } catch { /* no all-Goa picture: just this piece */ }
   }
@@ -88,15 +109,16 @@ export class Minimap {
     let lastTouch = 0, dragged = false, tok = -1, tokMoved = false, tapDone = 0;
     const toM = (e: { clientX: number; clientY: number }): [number, number] => { const r = this.cv.getBoundingClientRect(); return [(e.clientX - r.left - this.xf.ox) / this.xf.k * T, (e.clientY - r.top - this.xf.oy) / this.xf.k * T]; };
     const ptrs = new Map<number, { x: number; y: number }>(); let pinch = 0;
+    const capture = (e: PointerEvent) => { try { this.cv.setPointerCapture(e.pointerId); } catch { /* a finger the browser no longer tracks */ } };
     const here = () => { if (!this.view || !this.zoom) { const f = { x: this.d.W / 2, y: this.d.H / 2, span: this.full() }; this.view = { ...f }; this.zoom = { ...f }; } return this.zoom; };
     const setTo = (x: number, y: number, span: number) => { const s = Math.max(8, Math.min(this.maxSpan(), span)); this.zoom = { x, y, span: s }; this.view = { x, y, span: s }; };
     this.cv.addEventListener('pointerdown', e => {
       if (!this.big) return;
       if (this.trip?.on() && !ptrs.size) {   // planning: a finger on a stop picks it up
         const r = this.cv.getBoundingClientRect(), i = this.stopAt(e.clientX - r.left, e.clientY - r.top);
-        if (i >= 0) { tok = i; tokMoved = false; this.cv.setPointerCapture(e.pointerId); this.dragging = true; return; }
+        if (i >= 0) { tok = i; tokMoved = false; capture(e); this.dragging = true; return; }
       }
-      this.cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); dragged = false; this.dragging = true; if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); } });
+      capture(e); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); dragged = false; this.dragging = true; if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); } });
     this.cv.addEventListener('pointermove', e => {
       if (tok >= 0) { const [x, z] = toM(e); tokMoved = true; this.trip?.move(tok, x, z, false); return; }
       if (!this.big || !ptrs.has(e.pointerId)) return;
@@ -118,7 +140,7 @@ export class Minimap {
         tok = -1; this.dragging = false; tapDone = lastTouch = performance.now(); return;
       }
       lift(e);
-      if (dragged) { dragged = false; lastTouch = performance.now(); return; }   // that was a drag, not a tap
+      if (dragged || ptrs.size) { if (!ptrs.size) dragged = false; lastTouch = performance.now(); return; }   // a drag or a pinch, not a tap (its last finger lifting zoomed the map back out)
       if (e.pointerType === 'mouse') return; lastTouch = performance.now(); e.preventDefault(); this.cv.dispatchEvent(new MouseEvent('click', { clientX: e.clientX, clientY: e.clientY })); lastTouch = performance.now();
     });
     this.cv.addEventListener('click', e => {
@@ -136,6 +158,10 @@ export class Minimap {
           if (hit.ev.length > 1 && sp > 25) { this.zoomTo(f.x / T, f.z / T, Math.max(22, sp / 3)); return; }
           const pick = hit.ev.length > 1 ? hit.ev[(hit.ev.indexOf(this.picked!) + 1) % hit.ev.length] : f;
           this.picked = pick; this.zoomTo(pick.x / T, pick.z / T, 22); this.onPick(pick); return;
+        }
+        if (this.onWaypoint && !this.stayOpen) {   // empty ground: your waypoint there (a tap on it takes it off)
+          const w = this.wp, onIt = w && Math.hypot(this.xf.ox + w[0] / T * this.xf.k - mx, this.xf.oy + w[1] / T * this.xf.k - my) < 24;
+          this.onWaypoint(onIt ? null : toM(e)); return;
         }
         if (this.zoom) { this.unzoom(); this.onPick(null); return; }   // off the pins while zoomed: back out
         if (this.stayOpen) return;                                      // in What's on, only its ✕ closes the map
@@ -218,6 +244,8 @@ export class Minimap {
     c.imageSmoothingEnabled = true;
     const g = this.goa;
     if (g) c.drawImage(g.img, ox + g.lx * k, oy + g.ly * k, g.tw * k, g.th * k);   // the rest of Goa round this piece
+    this.sharpen(cx, cz);
+    for (const n of this.near) if (n.img) c.drawImage(n.img, ox + n.lx * k, oy + n.ly * k, n.w * k, n.h * k);   // the pieces close by, sharp
     c.drawImage(this.base, ox, oy, this.d.W * k, this.d.H * k);
     if (this.big && k > 2.5) {   // zoomed in: water, houses and roads as shapes, crisp instead of the blocky picture
       c.save(); c.setTransform(dpr * k, 0, 0, dpr * k, dpr * ox, dpr * oy);

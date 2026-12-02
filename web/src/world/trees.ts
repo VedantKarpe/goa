@@ -190,13 +190,14 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
     const cp = shade ? canopyOf(geo) : null;
     for (const [k, items] of cells) {
       const mesh = new THREE.InstancedMesh(geo, mat, items.length);
+      // (no far canopy over a street or a house: from high up they covered them)
       const thin = items.length > 150 ? 3 : items.length > 60 ? 2 : 1;   // far off, a dense wood needs fewer, bigger canopies (big enough to read as one canopy)
 
       items.forEach((it, i) => {
         const [X, Z] = it, sc = scale[0] + rnd() * (scale[1] - scale[0]);
         q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), (it as number[])[2] ?? rnd() * Math.PI * 2);
         m.compose(p.set(X, g.heightAt(X, Z), Z), q, s.set(sc, sc, sc)); mesh.setMatrixAt(i, m);
-        if (cp && i % thin === 0) { const fk = Math.floor(X / 960) * 4096 + Math.floor(Z / 960); let far = farCells.get(fk); if (!far) farCells.set(fk, far = []); const k2 = sc * (thin === 3 ? 1.6 : thin === 2 ? 1.4 : 1.15); far.push([X, g.heightAt(X, Z) + cp.y * sc, Z, cp.r * k2, cp.h * k2, cp.col]); }
+        if (cp && i % thin === 0 && !bi.solid(X, Z, 7) && !si.at(X, Z) && !si.at(X + 6, Z) && !si.at(X - 6, Z) && !si.at(X, Z + 6) && !si.at(X, Z - 6)) { const fk = Math.floor(X / 960) * 4096 + Math.floor(Z / 960); let far = farCells.get(fk); if (!far) farCells.set(fk, far = []); const k2 = sc * (thin === 3 ? 1.35 : thin === 2 ? 1.2 : 1.05); far.push([X, g.heightAt(X, Z) + cp.y * sc, Z, cp.r * k2, cp.h * k2, cp.col]); }
         if (NEW_LOOK && shade) mesh.setColorAt(i, new THREE.Color().setScalar(0.82 + rnd() * 0.32));   // no two trees quite the same shade
       });
       mesh.computeBoundingSphere();
