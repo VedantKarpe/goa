@@ -1,5 +1,5 @@
 // Your progress, kept on this phone or computer only (localStorage, never sent anywhere): passport stamps, the
-// Discover finds, the places visited and the parts of each map seen, points, the day, and where you were, so the next
+// Discover finds, your planned trip, the places visited and the parts of each map seen, points, the day, and where you were, so the next
 // visit carries on. A few kilobytes. "Start fresh" (in the passport) wipes it.
 export interface SaveData {
   v: 1;
@@ -11,6 +11,7 @@ export interface SaveData {
   day: number;                            // days played
   min: number;                            // the time of day (minutes)
   at?: { piece: string; x: number; z: number; h: number };
+  trip?: { x: number; z: number; n: string }[];   // my Goa trip (ui/itinerary.ts): the stops, metres on the all-Goa grid
 }
 
 const KEY = 'vg_save_v1';

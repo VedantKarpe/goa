@@ -33,6 +33,8 @@ export class Discover {
   onGuide: (p: ThemePlace) => void = () => {};
   onGo: (p: ThemePlace) => void = () => {};
   onFound: (p: ThemePlace) => void = () => {};
+  /** Add a place to the trip planner (null: no planner here, e.g. on a day trip). */
+  onTrip: ((p: ThemePlace) => void) | null = null;
 
   constructor(private d: PanjimData, private g: Ground) {
     this.panel.id = 'discover'; document.body.appendChild(this.panel);
@@ -143,15 +145,18 @@ export class Discover {
     const acts = p.here
       ? (p.found ? '' : `<button data-a="guide">Guide me</button><button data-a="go" class="go">Go ›</button>`)
       : p.map !== null && p.map !== this.mapKey ? `<button data-a="fly" class="go">✈ Fly there</button>` : '';
+    const trip = this.onTrip ? '<button data-a="trip">＋ My trip</button>' : '';
     this.card.innerHTML = `<div class="dh"><i>${kicon}</i><div><b>${esc(p.name)}</b><em>${kname} · ${esc(p.where)}</em></div><button class="x" aria-label="Close">✕</button></div>
       ${p.found ? '<div class="new">✓ Found!</div>' : ''}<p class="line">${esc(p.line)}</p>
       ${open && p.facts.length ? `<ul>${p.facts.map(f => `<li>${esc(f)}</li>`).join('')}</ul>` : !open ? '<p class="lock">Find it to read its facts.</p>' : ''}
       ${!p.here && p.map === null ? '<p class="lock">Just outside Goa, past the border.</p>' : ''}
-      ${acts ? `<div class="da">${acts}</div>` : ''}`;
+      ${acts || trip ? `<div class="da">${trip}${acts}</div>` : ''}`;
     this.card.classList.add('open');
     this.card.querySelector('.x')!.addEventListener('click', () => this.hideCard());
     this.card.querySelectorAll<HTMLButtonElement>('button[data-a]').forEach(b => b.addEventListener('click', () => {
-      const a = b.dataset.a; this.hideCard(); this.close();
+      const a = b.dataset.a;
+      if (a === 'trip') { this.onTrip?.(p); b.disabled = true; b.textContent = '✓ On my trip'; return; }   // the card stays: add a few, one after another
+      this.hideCard(); this.close();
       if (a === 'guide') this.onGuide(p);
       else if (a === 'go') this.onGo(p);
       else if (a === 'fly') { const u = new URL(location.href); for (const k of ['map', 'piece', 'at', 'h', 't', 'pts', 'fly', 'alt']) u.searchParams.delete(k); if (isPiece(p.map)) u.searchParams.set('piece', p.map!); else if (p.map) u.searchParams.set('map', p.map); location.href = u.toString(); }

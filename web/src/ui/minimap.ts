@@ -37,6 +37,19 @@ export class Minimap {
   private goa: { img: HTMLImageElement; lx: number; ly: number; tw: number; th: number } | null = null;
   /** The other pieces' names, at their middles (this piece's tiles), for the zoomed-out big map. */
   private pieceNames: [string, number, number][] = [];
+  /** The all-Goa picture and where it sits (for the trip postcard). */
+  get goaPic() { return this.goa; }
+  /** The trip planner (ui/itinerary.ts): while it is on, a tap on the big map drops a stop, a stop drags, a tap on one
+   *  takes it off. Stops and legs in this piece's metres. */
+  trip: { on: () => boolean; stops: () => [number, number][]; legs: () => { road: boolean; line: [number, number][] }[]; add: (x: number, z: number, tol: number) => void; move: (i: number, x: number, z: number, done: boolean) => void; remove: (i: number) => void } | null = null;
+  /** Where the big map was last drawn: screen = o + tiles * k. */
+  private xf = { ox: 0, oy: 0, k: 1 };
+  /** The trip stop under a screen point (CSS pixels in the canvas), or -1. */
+  private stopAt(mx: number, my: number) {
+    const st = this.trip?.stops() ?? []; let best = -1, bd = 22;
+    st.forEach(([x, z], i) => { const dd = Math.hypot(this.xf.ox + x / T * this.xf.k - mx, this.xf.oy + z / T * this.xf.k - my); if (dd < bd) { bd = dd; best = i; } });
+    return best;
+  }
 
   private async loadGoa() {
     if (new URLSearchParams(location.search).get('map')) return;   // a day trip is not on the Goa grid
@@ -72,12 +85,20 @@ export class Minimap {
     this.fogCan = document.createElement('canvas'); this.fogCan.width = d.W; this.fogCan.height = d.H;
     this.fogImg = this.fogCan.getContext('2d')!.createImageData(d.W, d.H);
     this.cv = document.getElementById('map') as HTMLCanvasElement;
-    let lastTouch = 0, dragged = false;
+    let lastTouch = 0, dragged = false, tok = -1, tokMoved = false, tapDone = 0;
+    const toM = (e: { clientX: number; clientY: number }): [number, number] => { const r = this.cv.getBoundingClientRect(); return [(e.clientX - r.left - this.xf.ox) / this.xf.k * T, (e.clientY - r.top - this.xf.oy) / this.xf.k * T]; };
     const ptrs = new Map<number, { x: number; y: number }>(); let pinch = 0;
     const here = () => { if (!this.view || !this.zoom) { const f = { x: this.d.W / 2, y: this.d.H / 2, span: this.full() }; this.view = { ...f }; this.zoom = { ...f }; } return this.zoom; };
     const setTo = (x: number, y: number, span: number) => { const s = Math.max(8, Math.min(this.maxSpan(), span)); this.zoom = { x, y, span: s }; this.view = { x, y, span: s }; };
-    this.cv.addEventListener('pointerdown', e => { if (!this.big) return; this.cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); dragged = false; this.dragging = true; if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); } });
+    this.cv.addEventListener('pointerdown', e => {
+      if (!this.big) return;
+      if (this.trip?.on() && !ptrs.size) {   // planning: a finger on a stop picks it up
+        const r = this.cv.getBoundingClientRect(), i = this.stopAt(e.clientX - r.left, e.clientY - r.top);
+        if (i >= 0) { tok = i; tokMoved = false; this.cv.setPointerCapture(e.pointerId); this.dragging = true; return; }
+      }
+      this.cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); dragged = false; this.dragging = true; if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); } });
     this.cv.addEventListener('pointermove', e => {
+      if (tok >= 0) { const [x, z] = toM(e); tokMoved = true; this.trip?.move(tok, x, z, false); return; }
       if (!this.big || !ptrs.has(e.pointerId)) return;
       const prev = ptrs.get(e.pointerId)!, z = here(), k = (this.cv.clientWidth || 1) / z.span;
       ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -89,15 +110,23 @@ export class Minimap {
       if (Math.abs(dx) + Math.abs(dy) > 0.5) { setTo(z.x - dx / k, z.y - dy / k, z.span); if (Math.hypot(e.clientX - prev.x, e.clientY - prev.y) > 0) dragged = dragged || Math.abs(dx) + Math.abs(dy) > 3; }
     });
     const lift = (e: PointerEvent) => { ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch = 0; if (!ptrs.size) this.dragging = false; };
-    this.cv.addEventListener('pointercancel', lift);
+    this.cv.addEventListener('pointercancel', e => { if (tok >= 0) { const [x, z] = toM(e); this.trip?.move(tok, x, z, true); tok = -1; this.dragging = false; } lift(e); });
     this.cv.addEventListener('wheel', e => { if (!this.big) return; e.preventDefault(); const z = here(); setTo(z.x, z.y, z.span * (e.deltaY > 0 ? 1.2 : 1 / 1.2)); }, { passive: false });
     this.cv.addEventListener('pointerup', e => {
+      if (tok >= 0) {   // a stop let go: moved there, or (a tap on it) taken off
+        if (tokMoved) { const [x, z] = toM(e); this.trip?.move(tok, x, z, true); } else this.trip?.remove(tok);
+        tok = -1; this.dragging = false; tapDone = lastTouch = performance.now(); return;
+      }
       lift(e);
       if (dragged) { dragged = false; lastTouch = performance.now(); return; }   // that was a drag, not a tap
       if (e.pointerType === 'mouse') return; lastTouch = performance.now(); e.preventDefault(); this.cv.dispatchEvent(new MouseEvent('click', { clientX: e.clientX, clientY: e.clientY })); lastTouch = performance.now();
     });
     this.cv.addEventListener('click', e => {
       if (e.isTrusted && performance.now() - lastTouch < 600) return;   // the browser's own click after a touch (or a drag) we already handled
+      if (this.big && this.trip?.on()) {   // planning: a tap drops the next stop (onto a trail place if it is close)
+        if (performance.now() - tapDone < 600) return;
+        const [x, z] = toM(e); this.trip.add(x, z, 16 / this.xf.k * T); return;
+      }
       if (this.big) {
         const r = this.cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
         let hit: typeof this.hits[0] | null = null, bd = 22;
@@ -184,6 +213,7 @@ export class Minimap {
     }
     const k = W / span;
     const ox = this.big ? W / 2 - fx * k : W / 2 - (cx / T) * k, oy = this.big ? H / 2 - fy * k : H / 2 - (cz / T) * k;
+    this.xf = { ox, oy, k };
     c.fillStyle = '#0a1020'; c.fillRect(0, 0, W, H);
     c.imageSmoothingEnabled = true;
     const g = this.goa;
@@ -279,5 +309,17 @@ export class Minimap {
     const x = ox + (cx / T) * k, y = oy + (cz / T) * k, a = Math.atan2(-Math.sin(yaw), -Math.cos(yaw));
     c.fillStyle = 'rgba(242,180,65,.3)'; c.beginPath(); c.moveTo(x, y); c.arc(x, y, 22, a - 0.5, a + 0.5); c.fill();
     c.fillStyle = '#f2c230'; c.beginPath(); c.arc(x, y, 4, 0, Math.PI * 2); c.fill(); c.strokeStyle = '#0a1020'; c.stroke();
+    const tripStops = this.big ? this.trip?.stops() ?? [] : [];
+    if (tripStops.length) {   // the trip: its legs (along the streets solid, straight across dashed) and the numbered stops
+      c.save(); c.lineCap = c.lineJoin = 'round';
+      const legs = this.dragging ? tripStops.slice(1).map((p, i) => ({ road: false, line: [tripStops[i], p] })) : this.trip!.legs();
+      for (const l of legs) {
+        c.setLineDash(l.road ? [] : [9, 7]);
+        for (const [col, w] of [['rgba(10,16,32,.75)', 6], [l.road ? '#ffb02e' : '#fff4d8', 3]] as [string, number][]) { c.strokeStyle = col; c.lineWidth = w; c.beginPath(); l.line.forEach(([x, z], i) => { const X = ox + (x / T) * k, Y = oy + (z / T) * k; if (i) c.lineTo(X, Y); else c.moveTo(X, Y); }); c.stroke(); }
+      }
+      c.setLineDash([]); c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = '800 13px Mukta, sans-serif';
+      tripStops.forEach(([x, z], i) => { const X = ox + (x / T) * k, Y = oy + (z / T) * k; c.fillStyle = '#f2c230'; c.beginPath(); c.arc(X, Y, 12, 0, Math.PI * 2); c.fill(); c.strokeStyle = '#0a1020'; c.lineWidth = 2.5; c.stroke(); c.fillStyle = '#0a1020'; c.fillText(String(i + 1), X, Y + 1); });
+      c.restore(); c.textBaseline = 'alphabetic';
+    }
   }
 }

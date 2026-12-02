@@ -33,6 +33,7 @@ import { Passport } from './ui/passport';
 import { Discover } from './ui/discover';
 import { Plane } from './entities/plane';
 import { PhotoMode } from './ui/photo';
+import { Itinerary } from './ui/itinerary';
 import { showStart, seenStart } from './ui/start';
 import { loadSave, writeSave, clearSave, type SaveData } from './systems/save';
 import { townProfile, townCast } from './systems/town';
@@ -382,6 +383,15 @@ async function start() {
     for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, () => { input.btnBoost = false; }); }
   btn('bHome', () => rig.reset()); btn('bTiltD', () => rig.tiltBy(-0.12)); btn('bTiltU', () => rig.tiltBy(0.12));
   btn('bTalk', () => { if (!plane.flying) talk(); }); btn('bLift', () => { if (!plane.flying) lift(); }); btn('bFly', fly);
+  // My Goa trip: tokens on the big map, the km of each leg and the total (ui/itinerary.ts)
+  const trip = new Itinerary(d, net, map);
+  trip.trail = () => disc.themes.flatMap(t => t.places); trip.say = m => hud.whisper(m, 6, true);
+  trip.onOpen = () => { closeWhats(); disc.close(); disc.hideCard(); passport.close(); };
+  if (trip.ok) {
+    disc.onTrip = p => trip.addPlace(p);
+    const tb = document.createElement('button'); tb.id = 'bTrip'; tb.className = 'opt'; tb.textContent = '🗺️ Trip'; document.getElementById('bShare')!.before(tb);
+    btn('bTrip', () => trip.open(px, pz));
+  }
   // ⋯ on phones: the rest of the buttons; picking one folds them away again
   btn('bMore', () => document.body.classList.toggle('more'));
   for (const b of document.querySelectorAll('.act .opt')) b.addEventListener('click', () => document.body.classList.remove('more'));
@@ -521,6 +531,7 @@ async function start() {
   // the rest of the save: stamps, the places visited and the map seen here, the points, and where you were
   if (saved) {
     for (const id of saved.stamps) passport.restore(id);
+    trip.load(saved.trip);
     for (const n of saved.seen[pieceK] ?? []) { const p = places2.list.find(q => q.name === n); if (p) p.seen = true; }
     if (saved.fog[pieceK]) map.importFog(saved.fog[pieceK]);
     if (!arrive) st.points = saved.points;
@@ -531,10 +542,11 @@ async function start() {
     }
     if (!arrive) hud.whisper(`Welcome back, patrao! Day ${dayNo + 1}, near ${nearestPlace(px, pz)}. ${quests.objective}`, 9, true);
   }
+  if (trip.ok && trip.fromLink()) setTimeout(() => { hud.whisper(`A trip for you, patrao: ${trip.stops.map(s => s.n).join(' → ')}. Open 🗺️ Trip to see it.`, 9, true); }, 1500);   // a shared trip link
   // saved every few seconds and when the page is left: on this device only
   let resetting = false;
   const snapshot = (): SaveData => {
-    const s: SaveData = { v: 1, stamps: passport.earned, finds: [...new Set([...(saved?.finds ?? []), ...disc.foundIds])], seen: { ...(saved?.seen ?? {}) }, fog: { ...(saved?.fog ?? {}) }, points: st.points, day: dayNo, min: Math.round(day.min) };
+    const s: SaveData = { v: 1, stamps: passport.earned, finds: [...new Set([...(saved?.finds ?? []), ...disc.foundIds])], seen: { ...(saved?.seen ?? {}) }, fog: { ...(saved?.fog ?? {}) }, points: st.points, day: dayNo, min: Math.round(day.min), trip: trip.ok ? trip.save() : saved?.trip };
     s.seen[pieceK] = places2.list.filter(p => p.seen).map(p => p.name); s.fog[pieceK] = map.exportFog();
     if (!pieceK.startsWith('trip:')) {
       const o = !inPiece(px, pz) ? nbrs?.pieceAt(px, pz) : null;   // flown over another piece of Goa: saved on that one
