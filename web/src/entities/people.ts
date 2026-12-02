@@ -33,16 +33,16 @@ export class People {
   private seed = 4242;
   private rnd = () => (this.seed = (this.seed * 16807) % 2147483647) / 2147483647;
 
-  constructor(private net: Network, private g: Ground, d: PanjimData) {
+  constructor(private net: Network, private g: Ground, d: PanjimData, cast: Cast[] = CAST) {
     this.group.name = 'people';
     const spot = (name: string) => {
       const p = d.places.find(q => q[0] === name); if (p) return { x: p[1] * T, z: p[2] * T };
       const l = d.lm.find(q => q.name === name); if (l) return { x: l.at[0][0] * T, z: l.at[0][1] * T };
       return null;
     };
-    this.centre = spot('Church Square') ?? { x: d.W * T / 2, z: d.H * T / 2 };
+    this.centre = spot('Church Square') ?? (d.places[0] ? { x: d.places[0][1] * T, z: d.places[0][2] * T } : { x: d.W * T / 2, z: d.H * T / 2 });
     this.spot = spot;
-    this.add(CAST);
+    this.add(cast);   // Panjim's own people, or a town's own (systems/town.ts)
   }
 
   private centre = { x: 0, z: 0 };

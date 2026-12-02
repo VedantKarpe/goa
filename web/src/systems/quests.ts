@@ -48,14 +48,16 @@ export class Quests {
   private rnd: () => number;
 
   constructor(private d: PanjimData, private net: Network, private g: Ground, houses: Building[], private sx: number, private sz: number,
-    private free: (x: number, z: number) => boolean) {
+    private free: (x: number, z: number) => boolean, town?: { town: string; givers: { sweeper: string; baker: string; postman: string; hen: string; henName: string } }) {
+    // who asks: Panjim's own people, or the town's (systems/town.ts)
+    const G = town?.givers ?? { sweeper: 'Shantabai', baker: 'Mai', postman: 'Anton', hen: 'Tia Rosa', henName: 'Pinky' }, here = town?.town ?? 'Panjim';
     this.group.name = 'quests';
     let seed = 77; this.rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     const placeName = (x: number, z: number) => { let best = d.places[0], bd = 1e18; for (const p of d.places) { const dd = Math.hypot(p[1] * T - x, p[2] * T - z); if (dd < bd) { bd = dd; best = p; } } return best; };
     const home: Spot = (() => { const p = d.places.find(q => /church square/i.test(q[0])) ?? d.places[0]; return { x: p[1] * T, z: p[2] * T, name: p[0], done: false }; })();
 
     // garbage: bags along one named street near the start
-    const named = d.r.filter(r => r[4] >= 0 && !(r[2] & 1)).map(r => { const q = pts(r[0]); const m = q[Math.floor(q.length / 2)]; return { r, d: Math.hypot(m[0] * T - sx, m[1] * T - sz) }; }).filter(a => a.d < 500).sort((a, b) => a.d - b.d);
+    const named = d.r.filter(r => r[4] >= 0 && !(r[2] & 1) && /[a-z]{3}/i.test(d.names[r[4]] ?? '') && !/bus lane|bypass|highway|national|\bnh\b|service road|^\d/i.test(d.names[r[4]] ?? '')).map(r => { const q = pts(r[0]); const m = q[Math.floor(q.length / 2)]; return { r, d: Math.hypot(m[0] * T - sx, m[1] * T - sz) }; }).filter(a => a.d < 500).sort((a, b) => a.d - b.d);
     const street = named[0]?.r, streetName = street ? d.names[street[4]] : 'the lane';
     const bags: Spot[] = [];
     if (street) {
@@ -77,20 +79,20 @@ export class Quests {
       }
       return out;
     };
-    const henHome: Spot = { x: sx, z: sz, name: "Tia Rosa's yard", done: false };
+    const henHome: Spot = { x: sx, z: sz, name: `${G.hen}'s yard`, done: false };
     this.list = [
-      { kind: 'collect', title: `Clean up ${streetName}`, giver: 'Shantabai', litter: true, spots: bags, pts: 15,
-        intro: `Shantabai, sweeping her yard: "Aay deva, plastic everywhere after last night! Collect the bags along ${streetName}, baba."`,
-        outro: `Shantabai: "Look how clean ${streetName} is! Dev borem korum, baba. Now the tourists will also like it!"` },
-      { kind: 'deliver', title: "Mai's poee", giver: 'Mai', spots: pick(3, 120, 450), pts: 40,
-        intro: 'Mai the baker, with a basket of hot poee: "Take these to three houses before they go cold, no? I have marked the doors."',
-        outro: 'Mai: "All delivered, and still warm! Borem zalem, baba. Here, one poee for you."' },
-      { kind: 'deliver', title: "Anton's letters", giver: 'Anton', spots: pick(3, 200, 700), pts: 50,
-        intro: 'Anton the postman: "Three letters, and no house numbers on any of them, men! Find each house from its description."',
-        outro: 'Anton: "Every letter at the right door! Shabaas, baba, you know Panjim better than I do."' },
-      { kind: 'catch', title: "Tia Rosa's hen", giver: 'Tia Rosa', spots: [], pts: 60, home: henHome,
-        intro: 'Tia Rosa: "Aay deva, my hen Pinky ran off again! Catch her and bring her home, baba, please."',
-        outro: 'Tia Rosa: "Pinky! Naughty girl. Dev borem korum, bhurgea, come for sorpotel on Sunday."' },
+      { kind: 'collect', title: `Clean up ${streetName}`, giver: G.sweeper, litter: true, spots: bags, pts: 15,
+        intro: `${G.sweeper}, sweeping her yard: "Aay deva, plastic everywhere after last night! Collect the bags along ${streetName}, baba."`,
+        outro: `${G.sweeper}: "Look how clean ${streetName} is! Dev borem korum, baba. Now the tourists will also like it!"` },
+      { kind: 'deliver', title: `${G.baker.split(' ')[0]}'s poee`, giver: G.baker, spots: pick(3, 120, 450), pts: 40,
+        intro: `${G.baker}, with a basket of hot poee: "Take these to three houses before they go cold, no? I have marked the doors."`,
+        outro: `${G.baker.split(' ')[0]}: "All delivered, and still warm! Borem zalem, baba. Here, one poee for you."` },
+      { kind: 'deliver', title: `${G.postman}'s letters`, giver: G.postman, spots: pick(3, 200, 700), pts: 50,
+        intro: `${G.postman} the postman: "Three letters, and no house numbers on any of them, men! Find each house from its description."`,
+        outro: `${G.postman}: "Every letter at the right door! Shabaas, baba, you know ${here} better than I do."` },
+      { kind: 'catch', title: `${G.hen}'s hen`, giver: G.hen, spots: [], pts: 60, home: henHome,
+        intro: `${G.hen}: "Aay deva, my hen ${G.henName} ran off again! Catch her and bring her home, baba, please."`,
+        outro: `${G.hen}: "${G.henName}! Naughty girl. Dev borem korum, bhurgea, come for sorpotel on Sunday."` },
     ];
     // where each person waits for you, with a ! over their head: Shantabai by her street, Mai near the church,
     // Anton at the post office, Tia Rosa in her yard

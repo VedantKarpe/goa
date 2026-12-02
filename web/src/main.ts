@@ -33,6 +33,7 @@ import { Passport } from './ui/passport';
 import { Discover } from './ui/discover';
 import { Plane } from './entities/plane';
 import { loadSave, writeSave, clearSave, type SaveData } from './systems/save';
+import { townProfile, townCast } from './systems/town';
 import { Obstacles, carCircles } from './systems/obstacles';
 import { titosAt } from './areas/titosSpot';
 import { Ambience } from './systems/ambience';
@@ -166,10 +167,12 @@ async function start() {
   const streetLife = buildStreetLife(net, g, (x, z) => move.free(x, z) && (si.at(x, z)?.deck ?? null) === null); scene.add(streetLife.group);   // nothing parked on a flyover or its ramps
   const traffic = new Traffic(net, g, 48); scene.add(traffic.group);
   const signals = new Signals(net, g, (x, z) => bi.solid(x, z, 1.2)); scene.add(signals.group); traffic.signals = signals;
-  const people = new People(net, g, d); scene.add(people.group);
+  // Panjim's own people; every other piece of Goa its own, made from its map (systems/town.ts)
+  const town = home ? null : townProfile(d, pieceKey() ?? (d as { away?: string }).away ?? 'goa');
+  const people = new People(net, g, d, town ? townCast(town) : undefined); scene.add(people.group);
   people.offRoad = (x, z) => move.free(x, z) && !si.at(x, z) && !g.isWet(x, z);   // people stand about off the road
   const day = new Clock(net, g, (x, z, iron) => bi.solid(x, z, 1.2) || (!iron && (si.at(x, z)?.half ?? 0) > 2.5)); scene.add(day.lamps);   // no lamp post inside a building; no tubelight out on another road (the iron lamps along Atal Setu stand between its carriageways)
-  const quests = new Quests(d, net, g, blds.list, px, pz, (x, z) => move.free(x, z)); scene.add(quests.group);
+  const quests = new Quests(d, net, g, blds.list, px, pz, (x, z) => move.free(x, z), town ?? undefined); scene.add(quests.group);
   // the areas of Goa with their own scenery and characters (Fontainhas, Miramar...) load as the child comes near them
   const sand = beachSand(d);
   if (sand.length) d.places.push(['Miramar', sand.reduce((a, q) => a + q[0], 0) / sand.length / T, sand.reduce((a, q) => a + q[1], 0) / sand.length / T]);
