@@ -345,6 +345,10 @@ async function start() {
     if (traffic.riding) { const o = traffic.hopOff(); if (o && move.free(o.x, o.z)) { px = o.x; pz = o.z; } else { px = Math.max(T * 1.5, Math.min((d.W - 1.5) * T, px)); pz = Math.max(T * 1.5, Math.min((d.H - 1.5) * T, pz)); } }
     else if (!traffic.hopOn(px, pz)) hud.whisper('No vehicle near. Stand beside the road and wait for a pilot.', 3);
   };
+  // the keys, all of them, on a card (⌨ Keys at the bottom, or K)
+  const keysEl = document.getElementById('keys')!;
+  document.getElementById('help')!.addEventListener('click', e => { (e.currentTarget as HTMLElement).blur(); keysEl.classList.toggle('open'); });
+  keysEl.addEventListener('click', e => { if (e.target === keysEl || (e.target as Element).closest('.x')) keysEl.classList.remove('open'); });
   input.onKey = k => {
     unlockAudio();
     if (k === '[' || k === 'pagedown') rig.tiltBy(-0.1);
@@ -360,6 +364,8 @@ async function start() {
     if (k === '0' || k === 'home') rig.reset();
     if (k === 'm') document.getElementById('map')!.click();
     if (k === 'h' && drive.riding) sfx.honk();
+    if (k === 'k') keysEl.classList.toggle('open');
+    if (k === 'escape') keysEl.classList.remove('open');
   };
   addEventListener('pointerdown', unlockAudio);
   traffic.onEvent = (kind, text) => {

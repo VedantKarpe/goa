@@ -21,19 +21,25 @@ function vnoise(x: number, y: number) {
 function blotch(tx: number, ty: number) { const n = vnoise(tx / 6, ty / 6) * 0.65 + vnoise(tx / 2.2, ty / 2.2) * 0.35; return Math.max(0, n - 0.62) * 1.6; }   // ground vertices per tile edge: 5 m apart, so the shore can curve
 
 /** How much land there is around each tile, blurred, so the shoreline comes out as smooth curves, not tile steps. */
-function landField(g: Ground): Float32Array {
+/** Land (1) and water (0) at tile centres, smoothed so the shore drawn through them (where it is 0.5) is a smooth
+ *  curve, not a staircase along the 20 m tiles. Every tile keeps its side (water stays under 0.5, land over it), so a
+ *  creek one tile wide stays open; only the way between neighbouring centres is eased. Cached per ground. */
+const fields = new WeakMap<Ground, Float32Array>();
+export function landField(g: Ground): Float32Array {
+  const got = fields.get(g); if (got) return got;
   const { W, H } = g; let f = new Float32Array(W * H);
   for (let i = 0; i < W * H; i++) f[i] = g.wet[i] ? 0 : 1;
-  for (let pass = 0; pass < 0; pass++) {   // no blur: interpolating the raw tiles already rounds the corners, and keeps one-tile creeks open
+  for (let pass = 0; pass < 3; pass++) {   // a soft blur (1-2-1 each way)
     const o = new Float32Array(W * H);
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       let sum = 0, n = 0;
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue; sum += f[yy * W + xx]; n++; }
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue; const w = (2 - Math.abs(dx)) * (2 - Math.abs(dy)); sum += f[yy * W + xx] * w; n += w; }
       o[y * W + x] = sum / n;
     }
     f = o;
   }
-  return f;
+  for (let i = 0; i < W * H; i++) f[i] = g.wet[i] ? Math.min(f[i], 0.4) : Math.max(f[i], 0.6);   // each tile stays on its own side
+  fields.set(g, f); return f;
 }
 
 /** Ground darkening near buildings (soft contact shadows), 1 = none: set by main once the buildings are indexed. */
@@ -190,7 +196,7 @@ function newWater(d: PanjimData, g: Ground): THREE.MeshPhongMaterial {
   const data = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) data[i] = Math.round(Math.min(1, f[i]) * 255);
   const tex = new THREE.DataTexture(data, W, H, THREE.RedFormat); tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true;
   // exactly which tiles are water (for a lake map, where the land below the lake must stay dry)
-  const wd = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) wd[i] = g.wet[i] ? 255 : 0;
+  const soft = landField(g), wd = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) wd[i] = Math.round((1 - soft[i]) * 255);   // the same smoothed shore as the ground's
   const wetTex = new THREE.DataTexture(wd, W, H, THREE.RedFormat); wetTex.magFilter = wetTex.minFilter = THREE.LinearFilter; wetTex.needsUpdate = true;
   const mat = new THREE.MeshPhongMaterial({ color: 0x1f6a86, specular: 0x4a5c66, shininess: 140 });
   mat.onBeforeCompile = sh => {

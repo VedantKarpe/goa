@@ -14,7 +14,15 @@
     .hud { position: fixed; pointer-events: none; font-size: 13px; text-shadow: 0 1px 2px rgba(0, 0, 0, .7); }
     #stats { top: 12px; left: 14px; line-height: 1.4; }
     #stats b { color: var(--lamp); font-size: 18px; }
-    #help { bottom: 12px; left: 14px; color: var(--muted); max-width: 60ch; }
+    #help { bottom: 12px; left: 14px; color: #fff4d8; font: 600 14px Mukta, system-ui, sans-serif; cursor: pointer; border: 1px solid rgba(236,228,207,.45); border-radius: 999px; padding: 6px 14px; background: rgba(10,16,32,.72); }
+    #help kbd, #keys kbd { display: inline-block; min-width: 1.6em; padding: 1px 6px; margin: 0 2px; border-radius: 6px; background: #ece4cf; color: #0a1020; font: 700 13px system-ui, sans-serif; text-align: center; box-shadow: 0 2px 0 rgba(0,0,0,.35); }
+    #keys { display: none; position: fixed; inset: 0; z-index: 30; background: rgba(6,10,22,.55); align-items: center; justify-content: center; }
+    #keys.open { display: flex; }
+    #keys .kc { position: relative; background: rgba(14,20,36,.96); color: #ece4cf; border: 1px solid rgba(236,228,207,.3); border-radius: 16px; padding: 18px 24px 22px; max-width: 640px; width: calc(100vw - 32px); font: 15px Mukta, system-ui, sans-serif; }
+    #keys h3 { margin: 0 0 12px; font: 700 22px Georgia, serif; color: #ffd27a; }
+    #keys .x { position: absolute; top: 12px; right: 14px; background: none; border: 0; color: #ece4cf; font-size: 20px; cursor: pointer; }
+    #keys .kg { display: grid; grid-template-columns: max-content 1fr; gap: 9px 18px; align-items: center; }
+    #keys .kg b { color: #9fe8d6; font-weight: 700; }
     #place { top: 12px; left: 50%; transform: translateX(-50%); font-size: 15px; background: rgba(10, 16, 32, .6); padding: 4px 12px; border-radius: 6px; }
     .btns { position: fixed; right: 14px; bottom: 14px; display: flex; gap: 8px; }
     .btns button { font: 600 15px Mukta, sans-serif; color: var(--ink); background: rgba(10, 16, 32, .75); border: 1px solid rgba(236, 228, 207, .3); border-radius: 999px; width: 44px; height: 44px; cursor: pointer; touch-action: manipulation; }
@@ -218,7 +226,22 @@
   <div class="hud" id="say"></div>
   <div class="hud" id="perf"></div>
   <canvas id="map" title="Map of Panjim (tap to open)"></canvas>
-  <div class="hud" id="help">WASD: walk · Shift: run · click, then move the mouse: look around (Esc frees it) · Q/E, Z/X: turn · wheel/±: zoom · T: talk · F: lift · L: torch · [ ]: tilt · 0: reset view · P: places · M: map · N: skip to night/day</div>
+  <button class="hud" id="help" aria-label="Keys">⌨ Keys <kbd>K</kbd></button>
+  <div id="keys" role="dialog" aria-label="Keyboard keys"><div class="kc"><h3>Keys</h3><button class="x" aria-label="Close">✕</button>
+    <div class="kg">
+      <b>Walk</b><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrows · <kbd>Shift</kbd> run</span>
+      <b>Look round</b><span>drag with the mouse · <kbd>Q</kbd><kbd>E</kbd> turn · <kbd>[</kbd><kbd>]</kbd> tilt · <kbd>0</kbd> reset view</span>
+      <b>Zoom</b><span>mouse wheel or <kbd>+</kbd><kbd>−</kbd></span>
+      <b>Talk</b><span><kbd>T</kbd></span>
+      <b>Drive, ride, get a lift</b><span><kbd>F</kbd> · <kbd>H</kbd> honk</span>
+      <b>Fly the plane</b><span><kbd>Y</kbd> take off / land · <kbd>R</kbd> climb · <kbd>F</kbd> dive · <kbd>Shift</kbd> faster · wheel: higher or lower</span>
+      <b>Map</b><span><kbd>M</kbd> · <kbd>P</kbd> what's on</span>
+      <b>Passport</b><span><kbd>J</kbd></span>
+      <b>Photo</b><span><kbd>C</kbd></span>
+      <b>Torch</b><span><kbd>L</kbd></span>
+      <b>Night / day</b><span><kbd>N</kbd></span>
+      <b>These keys</b><span><kbd>K</kbd> · <kbd>Esc</kbd> closes</span>
+    </div></div></div>
   <button id="mapX" aria-label="Close the map">✕ Close</button><button id="mapBtn" aria-label="Open the map of this town"></button><button id="town" aria-label="Open the map of this town"></button><div id="stick"><i></i></div><div id="places"></div><div id="arrow"></div>
   <div class="act"><button id="bAuto" style="display:none">Auto drive</button><button id="bWhat" class="opt">What's on</button><button id="bFly">✈ Fly</button><button id="bDisc">🧭 Trail</button><button id="bPass" class="opt">🛂 Passport</button><button id="bPhoto" class="opt">📷 Photo</button><button id="bRain" class="opt">☔ Rain</button><button id="bShare" class="opt" style="border-color:rgba(95,216,200,.6);color:#a8f0e6">Share your story</button><button id="bTalk">Talk</button><button id="bLift">Lift</button><button id="bMore" aria-label="More">⋯</button></div>
   <div class="vignette"></div>
