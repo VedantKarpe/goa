@@ -93,3 +93,7 @@
   .ld-gang { display: none; } .ld-bubble { bottom: 4%; } .ld-bubble::after { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { #loading.ld *, #loading.ld *::before { animation: none !important; } }
+
+/* the lighthouse lamp sweeps on and off */
+.ld-beam { opacity: 0; animation: ld-beam 4s ease-in-out infinite; }
+@keyframes ld-beam { 0%, 100% { opacity: 0; } 40%, 60% { opacity: .55; } }

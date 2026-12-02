@@ -5,10 +5,10 @@ import './loader.css';
 
 const TIPS = [
   'Feed a street dog three biscuits and it is your friend for the day.',
-  'Stand by any parked car and press Drive. Watch out for the rental Thars, baba!',
+  'Stand by any parked car and press Drive. Watch out for the rental Thars, patrao!',
   'Tap the little map to see what is on in Goa.',
   'Talk to the people with a ! over their heads: they need a hand.',
-  'Old Goa is far, baba. Take a car, or a pilot.',
+  'Old Goa is far, patrao. Take a car, or a pilot.',
   'Own a café or a homestay? Share its story with @goabuilder.',
   'Susegad, men. Goa is not going anywhere.',
   'Hear the pao-wala\'s pom-pom? Fresh poi, still warm.',
@@ -58,10 +58,15 @@ function townTile() {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -40 600 280" width="600" height="280">${s}</svg>`;
 }
 
-const HILL = `<svg viewBox="0 0 300 130" xmlns="http://www.w3.org/2000/svg"><path d="M0 130 Q60 70 150 62 Q240 70 300 130Z" fill="#4f9a4a"/><path d="M0 130 Q90 92 190 100 Q260 108 300 130Z" fill="#3f8a3e"/>
-<g transform="translate(150 66)"><rect x="-34" y="-40" width="68" height="40" fill="#fff"/><rect x="-46" y="-58" width="16" height="58" fill="#fff"/><rect x="30" y="-58" width="16" height="58" fill="#fff"/>
-<path d="M-48 -58 L-38 -70 L-28 -58Z M28 -58 L38 -70 L48 -58Z" fill="#e9e2d0"/><path d="M-22 -40 L0 -58 L22 -40Z" fill="#fff"/><rect x="-1.5" y="-70" width="3" height="13" fill="#b28a2a"/><rect x="-5" y="-66" width="10" height="3" fill="#b28a2a"/>
-<path d="M-8 0 V-16 A8 8 0 0 1 8 -16 V0Z" fill="#5a3a2a"/><circle cx="0" cy="-30" r="4" fill="#5d8ccf"/><rect x="-41" y="-48" width="6" height="9" rx="3" fill="#5d8ccf"/><rect x="35" y="-48" width="6" height="9" rx="3" fill="#5d8ccf"/></g></svg>`;
+// The headland: a lighthouse above a laterite fort wall (Goa is churches and temples both, so the skyline stays neutral).
+const HILL = `<svg viewBox="0 -40 300 170" xmlns="http://www.w3.org/2000/svg"><path d="M0 130 Q60 70 150 62 Q240 70 300 130Z" fill="#4f9a4a"/><path d="M0 130 Q90 92 190 100 Q260 108 300 130Z" fill="#3f8a3e"/>
+<path d="M8 130 L22 112 H278 L292 130Z" fill="#a8482a"/><path d="M22 112 V100 H278 V112Z" fill="#c2603a"/>
+<path d="M22 100 v-8 h12 v8 h12 v-8 h12 v8 h12 v-8 h12 v8 h12 v-8 h12 v8 h12 v-8 h12 v8 h12 v-8 h12 v8 h12 v-8 h12 v8 h12 v-8 h12 v8 h12 v-8 h12 v8 h12 v-8 h12 v8 h12 v-8 h16 v8Z" fill="#c2603a"/>
+<path d="M22 106 H278" stroke="#9c4426" stroke-width="2" stroke-dasharray="14 6"/>
+<g class="ld-beam" fill="#fff6b0"><polygon points="150,-8 20,-30 20,8"/><polygon points="150,-8 280,-30 280,8"/></g>
+<g transform="translate(150 66)"><path d="M-14 0 L-9 -60 H9 L14 0Z" fill="#fff"/><path d="M-12.3 -20 L-11.4 -32 H11.4 L12.3 -20Z M-10.6 -44 L-9.9 -54 H9.9 L10.6 -44Z" fill="#d23b3b"/>
+<rect x="-13" y="-63" width="26" height="4" fill="#2b3a55"/><rect x="-8" y="-77" width="16" height="14" fill="#ffd93b" stroke="#2b3a55" stroke-width="2"/><path d="M-10 -77 Q0 -90 10 -77Z" fill="#d23b3b"/><rect x="-1" y="-93" width="2" height="7" fill="#2b3a55"/>
+<path d="M-5 0 V-9 A5 5 0 0 1 5 -9 V0Z" fill="#2b3a55"/><rect x="-3" y="-42" width="6" height="7" rx="3" fill="#2b3a55"/></g></svg>`;
 
 const BOAT = `<svg viewBox="0 0 130 60" xmlns="http://www.w3.org/2000/svg"><line x1="62" y1="6" x2="62" y2="38" stroke="#5a3a2a" stroke-width="3"/><path d="M64 8 L96 30 L64 32Z" fill="#fff6d6"/>
 <path d="M6 36 Q65 30 124 36 Q112 54 70 54 Q24 54 6 36Z" fill="#d23b3b"/><path d="M12 40 Q65 36 118 40" stroke="#1b5fa8" stroke-width="4" fill="none"/><line x1="30" y1="44" x2="30" y2="58" stroke="#5a3a2a" stroke-width="2"/><rect x="18" y="56" width="70" height="3" rx="1.5" fill="#5a3a2a"/></svg>`;
