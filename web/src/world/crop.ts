@@ -14,7 +14,7 @@ export function crop(d: PanjimData, x0: number, y0: number, x1: number, y1: numb
   for (let j = 0; j < eh; j++) for (let i = 0; i < ew; i++) elev.push(d.elev[(gy0 + j) * d.ew + gx0 + i]);
   return { ...d, W, H, rows: d.rows.slice(y0, y1).map(r => r.slice(x0, x1)), ew, eh, elev,
     b: feats(d.b), r: feats(d.r), p: feats(d.p), water: d.water.filter(near).map(mv), mang: d.mang.filter(near).map(mv), marsh: d.marsh.filter(near).map(mv),
-    streams: d.streams ? feats(d.streams) : undefined, crest: d.crest && near(d.crest.poly) ? { ...d.crest, p: mv(d.crest.p), poly: mv(d.crest.poly) } : undefined,
+    streams: d.streams ? feats(d.streams) : undefined, cliff: d.cliff?.filter(near).map(mv), crest: d.crest && near(d.crest.poly) ? { ...d.crest, p: mv(d.crest.p), poly: mv(d.crest.poly) } : undefined,
     places: at(d.places, 1) ?? [], named: at(d.named, 2), shops: at(d.shops, 2), casinos: at(d.casinos, 1), lm: [] };
 }
 

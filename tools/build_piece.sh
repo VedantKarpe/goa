@@ -39,6 +39,7 @@ PY
   python tools/export_shops.py data/$NAME.shops.json > /dev/null
   python tools/finish_piece.py $NAME
   python tools/civic_tags.py $NAME   # the public buildings: what OpenStreetMap says each is, its levels, height, roof (reads the download)
+  python tools/osm_terrain.py $NAME   # the ground's shape from OpenStreetMap: cliffs, embankments, cuttings, long tunnels, bridge=no
   rm -f data/$NAME.osm.json data/$NAME.elev.json data/$NAME.overture.json data/$NAME.map.json data/$NAME.real.json data/$NAME.shops.json data/$NAME.sights.json
   echo "$NAME: $(du -h web/public/data/goa/$NAME.json | cut -f1), $(( $(date +%s) - T0 ))s"
 done

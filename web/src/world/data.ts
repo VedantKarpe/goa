@@ -28,6 +28,8 @@ export interface PanjimData {
   casinos?: [string, number, number, number, number][]; // name, x, y (tiles), heading (rad), length (m)
   shops?: [string, string, number, number, number][];   // name, kind, x, y (tiles), famous (1), from OpenStreetMap
   piece?: { r: number; c: number };
+  cliff?: Flat[];                                      // cliffs from OpenStreetMap (tools/osm_terrain.py): lines, tiles
+  peaks?: [number, number, number][];                  // surveyed hilltops: x, y (tiles), height m
   kxLat?: number;                                       // the latitude whose east-west scale the map is drawn at (all pieces of Goa share the home map's)                     // a piece of Goa (tools/build_piece.sh): r pieces north and c east of the home one
 }
 
@@ -127,23 +129,35 @@ export class Ground {
     for (let i = 0; i < W * H; i++) if (this.wet[i]) { dist[i] = 0; q.push(i); }
     for (let h = 0; h < q.length; h++) {
       const i = q[h], x = i % W, y = (i / W) | 0, nd = dist[i] + 1;
-      if (nd > 4) continue;
+      if (nd > 40) continue;   // (out to 800 m: the low shore's slope below)
       for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const nx = x + ax, ny = y + ay; if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
         const n = ny * W + nx; if (dist[n] > nd) { dist[n] = nd; q.push(n); }
       }
     }
+    // near a cliff the ground keeps its own steep drop (the gentle shore below stops there)
+    const cliffy = new Uint8Array(W * H);
+    for (const f of d.cliff ?? []) { const p = pts(f); for (let k = 1; k < p.length; k++) { const [ax, ay] = p[k - 1], [bx, by] = p[k], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) * 2)); for (let s2 = 0; s2 <= n; s2++) { const x = ax + (bx - ax) * s2 / n, y = ay + (by - ay) * s2 / n; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const tx = Math.floor(x) + dx, ty = Math.floor(y) + dy; if (tx >= 0 && ty >= 0 && tx < W && ty < H) cliffy[ty * W + tx] = 1; } } } }
     this.corner = new Float32Array((W + 1) * (H + 1));
     for (let j = 0; j <= H; j++) for (let i = 0; i <= W; i++) {
-      let land = 0, dm = 99, n = 0;
+      let land = 0, dm = 99, n = 0, sand = false, nearCliff = false;
       for (const [ax, ay] of [[-1, -1], [0, -1], [-1, 0], [0, 0]]) {
         const tx = i + ax, ty = j + ay;
         if (tx < 0 || ty < 0 || tx >= W || ty >= H) continue;
         n++; if (!this.wet[ty * W + tx]) land++;
         dm = Math.min(dm, dist[ty * W + tx]);
+        const ch = d.rows[ty][tx]; if (ch === 'S' || ch === 'B') sand = true;
+        if (cliffy[ty * W + tx]) nearCliff = true;
       }
       const raw = this.rawHeight(i, j) - (d.wl ?? 0), flat = RAW_GROUND || d.ovt || d.wl !== undefined ? raw : raw < 12 ? raw * 0.33 : 4 + (raw - 12);   // true heights on the accurate maps; the old ones flatten the lowlands
-      const h = flat * EXAG * Math.min(1, dm / 3) + 0.6;
+      let h = flat * EXAG * Math.min(1, dm / 3) + 0.6;
+      // the low shore rises gently from the water: a beach about 1 in 30, other low land 1 in 7 (the heights there are a
+      // surface model's: bumps of a few metres from trees and huts made beaches stand above the sea in a step). High
+      // ground (a headland, a fort on its cliff) keeps its own heights.
+      if (d.wl === undefined && !RAW_GROUND && dm < 99 && !nearCliff) {
+        const m = Math.max(0, dm - 0.5) * T, cap = 0.6 + m * (sand ? 0.033 : 0.14), k = Math.max(0, Math.min(1, (25 - raw) / 10));
+        if (h > cap) h = h + (cap - h) * k;
+      }
       // a corner touching more water than land sits under the water; between, it slopes down to it
       const f = land / n;   // of the tiles round the corner that are on this map (a corner on the edge has only two: it sank into a trench where blocks of Goa meet)
       this.corner[j * (W + 1) + i] = f >= 0.75 ? h : f <= 0.25 ? -2.2 : -2.2 + (h + 2.2) * (f - 0.25) / 0.5;
@@ -174,7 +188,8 @@ export class Ground {
       const p = pts(f), S: [number, number][] = [];
       for (let k = 1; k < p.length; k++) { const [ax, ay] = p[k - 1], [bx, by] = p[k], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 0.25)); for (let t = k === 1 ? 0 : 1; t <= n; t++) S.push([ax + (bx - ax) * t / n, ay + (by - ay) * t / n]); }
       if (!S.length) continue;
-      const raw = S.map(([x, y]) => this.heightAt(x * T, y * T)), hs = raw.map((_, k) => { let s = 0, n = 0; for (let q = Math.max(0, k - 8); q <= Math.min(raw.length - 1, k + 8); q++) { s += raw[q]; n++; } return s / n; });   // smoothed along the street (about 80 m)
+      const span = flags & 48 ? 40 : 8;   // on an embankment or in a cutting (OpenStreetMap): a steadier line over the dips and rises (about 400 m)
+      const raw = S.map(([x, y]) => this.heightAt(x * T, y * T)), hs = raw.map((_, k) => { let s = 0, n = 0; for (let q = Math.max(0, k - span); q <= Math.min(raw.length - 1, k + span); q++) { s += raw[q]; n++; } return s / n; });   // smoothed along the street (about 80 m)
       const r = width / 2 / T + 0.75;
       S.forEach(([x, y], k) => {
         for (let j = Math.max(0, Math.floor(y - r)); j <= Math.min(this.H, Math.ceil(y + r)); j++) for (let i = Math.max(0, Math.floor(x - r)); i <= Math.min(W, Math.ceil(x + r)); i++) {

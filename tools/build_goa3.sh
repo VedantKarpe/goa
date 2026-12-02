@@ -10,6 +10,7 @@ python tools/export_real.py
 python tools/export_web.py
 python tools/export_named.py | tail -1
 python tools/civic_tags.py goa3   # the public buildings: what OpenStreetMap says each is, its levels, height, roof
+python tools/osm_terrain.py goa3   # the ground's shape from OpenStreetMap: cliffs, embankments, cuttings, long tunnels, bridge=no
 python - <<'EOF'
 import json
 els = json.load(open('data/goa3.osm.json', encoding='utf-8'))['elements']
