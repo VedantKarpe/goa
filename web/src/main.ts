@@ -257,8 +257,11 @@ async function start() {
   const disc = new Discover(d, g); scene.add(disc.group); disc.here = () => [px, pz];
   disc.onGuide = p => { places2.target = { name: p.name, x: p.x, z: p.z, note: '', seen: false }; hud.whisper(`Okay, ${p.name}. Follow the green light, baba.`, 6); };
   disc.onGo = p => places2.onTravel({ name: p.name, x: p.x, z: p.z, note: '', seen: false });
-  disc.onFound = p => { st.points += 10; passport.give('w:' + p.id); };
-  disc.load('water').then(th => { if (!th) return; passport.addTheme(th.title, disc.onMap.map(p => ({ id: 'w:' + p.id, name: p.name, icon: th.icon }))); map.activities = [...map.activities, ...disc.onMap.map(p => ({ x: p.x, z: p.z, icon: th.icon, name: p.name }))]; if (saved) { for (const id of saved.finds) disc.restore(id); for (const id of saved.stamps) passport.restore(id); } });
+  disc.onFound = p => { st.points += 10; passport.give(disc.stampId(p)); };
+  disc.loadAll().then(ths => {   // the Goa trail: each theme's places here are stamps, and pins on the big map
+    for (const th of ths) { const here = th.places.filter(p => p.here); passport.addTheme(th.title, here.map(p => ({ id: disc.stampId(p), name: p.name, icon: th.icon }))); map.activities = [...map.activities, ...here.map(p => ({ x: p.x, z: p.z, icon: th.icon, name: p.name }))]; }
+    if (saved) { for (const id of saved.finds) disc.restore(id); for (const id of saved.stamps) passport.restore(id); }
+  });
   document.getElementById('bDisc')!.addEventListener('click', e => { (e.currentTarget as HTMLElement).blur(); passport.close(); disc.toggle(); });
   const mapX = document.getElementById('mapX')!; mapX.addEventListener('click', () => { if (whats) closeWhats(); else map.close(); });
   setInterval(() => { mapX.style.display = map.isBig && !whats ? 'block' : 'none'; }, 200);
