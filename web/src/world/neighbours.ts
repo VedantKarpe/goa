@@ -79,22 +79,15 @@ export class Neighbours {
   /** The blocks in sight, nearest first, with the child's spot in each and how far to build (set by update). */
   private near: { n: Block; x: number; z: number; d: number; r: number }[] = [];
 
-  /** Every frame: build the nearest waiting square of houses or ground, one at a time while there is time left (each
-   *  can take tens of milliseconds on a phone: a burst of them every few frames was the lag). */
-  step(budget: number, slice = 3): boolean {
-    const t0 = performance.now(); let did = false;
+  /** The squares waiting to be built in the blocks in sight: each block's ground and houses, the child's spot in the
+   *  block, how far out to build, and the block's wall shadows for its ground (for main.ts's builder, every frame). */
+  waiting(): { lz: LazyChunks; x: number; z: number; r: number; bias: number; shade: (X: number, Z: number) => number }[] {
+    const out = [];
     for (const q of this.near) {
-      const tl = q.n.terrain.userData.lazy as LazyChunks;
-      for (const [lz, r] of [[q.n.blds.lazy, q.r], [tl, q.r + 300]] as [LazyChunks, number][]) {
-        for (;;) {
-          const prev = groundShade.at; groundShade.at = q.n.shade;   // the ground's soft wall shadows come from this block's houses
-          const one = lz.ensureOne(q.x, q.z, r, slice); groundShade.at = prev;
-          if (!one) break;
-          did = true; if (performance.now() - t0 >= budget) return did;
-        }
-      }
+      out.push({ lz: q.n.terrain.userData.lazy as LazyChunks, x: q.x, z: q.z, r: q.r + 300, bias: 150, shade: q.n.shade });
+      out.push({ lz: q.n.blds.lazy, x: q.x, z: q.z, r: q.r, bias: 0, shade: q.n.shade });
     }
-    return did;
+    return out;
   }
 
   /** A few times a second: load the nearest block within `reach` of the child, drop far ones, build and hide squares. */

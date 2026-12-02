@@ -82,16 +82,16 @@ export class Quests {
     const henHome: Spot = { x: sx, z: sz, name: `${G.hen}'s yard`, done: false };
     this.list = [
       { kind: 'collect', title: `Clean up ${streetName}`, giver: G.sweeper, litter: true, spots: bags, pts: 15,
-        intro: `${G.sweeper}, sweeping her yard: "Aay deva, plastic everywhere after last night! Collect the bags along ${streetName}, baba."`,
-        outro: `${G.sweeper}: "Look how clean ${streetName} is! Dev borem korum, baba. Now the tourists will also like it!"` },
+        intro: `${G.sweeper}, sweeping her yard: "Aay deva, plastic everywhere after last night! Collect the bags along ${streetName}, patrao."`,
+        outro: `${G.sweeper}: "Look how clean ${streetName} is! Dev borem korum, patrao. Now the tourists will also like it!"` },
       { kind: 'deliver', title: `${G.baker.split(' ')[0]}'s poee`, giver: G.baker, spots: pick(3, 120, 450), pts: 40,
         intro: `${G.baker}, with a basket of hot poee: "Take these to three houses before they go cold, no? I have marked the doors."`,
-        outro: `${G.baker.split(' ')[0]}: "All delivered, and still warm! Borem zalem, baba. Here, one poee for you."` },
+        outro: `${G.baker.split(' ')[0]}: "All delivered, and still warm! Borem zalem, patrao. Here, one poee for you."` },
       { kind: 'deliver', title: `${G.postman}'s letters`, giver: G.postman, spots: pick(3, 200, 700), pts: 50,
         intro: `${G.postman} the postman: "Three letters, and no house numbers on any of them, men! Find each house from its description."`,
-        outro: `${G.postman}: "Every letter at the right door! Shabaas, baba, you know ${here} better than I do."` },
+        outro: `${G.postman}: "Every letter at the right door! Shabaas, patrao, you know ${here} better than I do."` },
       { kind: 'catch', title: `${G.hen}'s hen`, giver: G.hen, spots: [], pts: 60, home: henHome,
-        intro: `${G.hen}: "Aay deva, my hen ${G.henName} ran off again! Catch her and bring her home, baba, please."`,
+        intro: `${G.hen}: "Aay deva, my hen ${G.henName} ran off again! Catch her and bring her home, patrao, please."`,
         outro: `${G.hen}: "${G.henName}! Naughty girl. Dev borem korum, bhurgea, come for sorpotel on Sunday."` },
     ];
     // where each person waits for you, with a ! over their head: Shantabai by her street, Mai near the church,
@@ -216,7 +216,7 @@ export class Quests {
       for (const s of q.spots) if (!s.done && !this.followers.some(f => f.spot === s) && Math.hypot(s.x - cx, s.z - cz) < 6) {
         const m = this.marks.find(o => o.userData.spot === s); if (m) m.visible = false;
         const obj = person(0x9a8f7a); this.group.add(obj); this.followers.push({ obj, x: s.x, z: s.z, spot: s });
-        return { pts: 10, msg: '"Oh, thank God, a light! Take me home, baba, I will stay right behind you."' };
+        return { pts: 10, msg: '"Oh, thank God, a light! Take me home, patrao, I will stay right behind you."' };
       }
       this.followers.forEach((f, k) => {
         const tx = cx - Math.cos(this.t * 0.3 + k) * (3 + k * 2.5), tz = cz - Math.sin(this.t * 0.3 + k) * (3 + k * 2.5), dd = Math.hypot(tx - f.x, tz - f.z);
@@ -227,7 +227,7 @@ export class Quests {
         const n = this.followers.length;
         this.followers.forEach(f => { f.spot.done = true; this.group.remove(f.obj); }); this.followers = [];
         if (q.spots.every(s => s.done)) return this.finish(q);
-        return { pts: 25 * n, msg: `${n === 1 ? 'One more' : `${n} more`} safe under the church lights. "Dev borem korum, baba!"` };
+        return { pts: 25 * n, msg: `${n === 1 ? 'One more' : `${n} more`} safe under the church lights. "Dev borem korum, patrao!"` };
       }
       return null;
     }
@@ -236,7 +236,7 @@ export class Quests {
       s.done = true;
       const m = this.marks.find(o => o.userData.spot === s); if (m) m.visible = false;
       if (q.spots.every(x => x.done)) return this.finish(q);
-      return { pts: q.pts, msg: q.kind === 'collect' ? 'Into the bin it goes. Shabaas!' : q.giver === 'Mai' ? 'A warm parcel of poee at the door. "Thank you, baba!"' : 'Letter delivered. "Finally! Who sent it, men?"' };
+      return { pts: q.pts, msg: q.kind === 'collect' ? 'Into the bin it goes. Shabaas!' : q.giver === 'Mai' ? 'A warm parcel of poee at the door. "Thank you, patrao!"' : 'Letter delivered. "Finally! Who sent it, men?"' };
     }
     return null;
   }

@@ -86,7 +86,7 @@ export function build(ctx: AreaContext, which = 'Calangute'): AreaInstance {
     { name: N[3], job: 'boat trip guide', outfit: 'shirt', top: 0x2f7fc0, bottom: 0xf6f2e8, hair: 'black', skin: 1, prop: 'phone', hint: 'chatty', workAt: at(m, 30, 14),
       lines: ['Dolphin trip, sir! Morning boat, ninety percent you see dolphins, else money back. Almost.', 'Grande Island trip, snorkelling, lunch on the boat. Full day masti!', 'My father was a fisherman. Now the fish don\'t pay, the tourists pay.'] },
     { name: N[4], job: 'beach massage', outfit: 'frock', top: 0x7a3a8a, bottom: 0x7a3a8a, hair: 'grey', skin: 1, prop: 'bag', old: true, hint: 'kind', workAt: at(s0, 16, -6),
-      lines: ['Massage, madam? Back, legs, head, everything. Your shoulders are like stone, I can see from here.', 'Twenty years on this beach. I have seen the shacks come and go every season.', 'Don\'t sleep in the sun after lunch, baba. Nap in the shade like a sensible Goan.'] },
+      lines: ['Massage, madam? Back, legs, head, everything. Your shoulders are like stone, I can see from here.', 'Twenty years on this beach. I have seen the shacks come and go every season.', 'Don\'t sleep in the sun after lunch, patrao. Nap in the shade like a sensible Goan.'] },
   ];
   // shacks with a listing: their name on the board, and the waiter pitches its speciality
   fetch(`${import.meta.env.BASE_URL}data/businesses.json`, { cache: 'no-cache' }).then(r => r.ok ? r.json() : []).then((bz: { title: string; beach?: string; shack?: number; speciality?: string; pitch?: string }[]) => {

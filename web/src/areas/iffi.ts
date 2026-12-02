@@ -168,7 +168,7 @@ export function build(ctx: AreaContext): AreaInstance {
     { name: 'Siddhesh', job: 'IFFI volunteer', outfit: 'tee', top: 0xe8b23a, bottom: 0x2b2b33, hair: 'black', skin: 2, prop: 'phone', hint: 'precise', workAt: near0(18, -12),
       lines: ['Screening tickets at the INOX counter, delegates through the side gate. Badges out, please!', 'Aay deva, since six in the morning I am on my feet. Free festival T-shirt, that is all I got.', 'Selfie with the peacock? Everybody wants. Stand on the left side, the light is better.'] },
     { name: 'Mr. Agnelo Rebello', job: 'film buff, never misses IFFI', outfit: 'shirt', top: 0xf6edd2, bottom: 0x5a4a3a, hair: 'grey', skin: 1, prop: 'paper', old: true, hint: 'vague', workAt: near0(fr.x - at.x - 5, fr.z - at.z + 3),
-      lines: ['Since 2004, when IFFI first came to Goa, I have not missed one year.', 'In the old days we watched in the Kala Academy. Now everything is INOX, INOX.', 'This year\'s opening film? Too long, baba. But the music, beautiful.'] },
+      lines: ['Since 2004, when IFFI first came to Goa, I have not missed one year.', 'In the old days we watched in the Kala Academy. Now everything is INOX, INOX.', 'This year\'s opening film? Too long, patrao. But the music, beautiful.'] },
   ];
 
   return {

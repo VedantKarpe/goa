@@ -16,7 +16,7 @@ const NOTES: Record<string, string> = {
   'Fontainhas': 'The old Latin quarter. Red, yellow, blue houses, and Portuguese still spoken here.',
   'São Tomé': 'Next to Fontainhas, the old post office side. Narrow lanes, careful on the cycle.',
   'Mala': 'Up from the creek, by the Maruti temple steps.',
-  'Altinho': 'The hill. Big old houses, the Bishop\'s palace, and a nice breeze, baba.',
+  'Altinho': 'The hill. Big old houses, the Bishop\'s palace, and a nice breeze, patrao.',
   'Campal': 'Along the river, the gardens and the Kala Academy. Evening walks here.',
   'Santa Inez': 'Quiet side, the creek and the new buildings.',
   'Patto': 'Where the Kadamba buses come in. Rush rush always.',

@@ -15,12 +15,12 @@ const OUTFITS: Pick<Cast, 'outfit' | 'top' | 'bottom' | 'hair' | 'skin'>[] = [
 
 function pitch(s: Shop): string[] {
   const n = s.name, k = s.kind.toLowerCase();
-  if (/restaurant|fast_food|food/.test(k)) return [`Patrão, patrão! Come, come, fish thali ready at ${n}! Fresh rawa fry, today only!`, `Hungry, baba? ${n}, best xacuti in Panjim, ask anybody!`, `Patrão! Prawn curry rice, sol kadi free! Come inside ${n}, AC also there.`];
+  if (/restaurant|fast_food|food/.test(k)) return [`Patrão, patrão! Come, come, fish thali ready at ${n}! Fresh rawa fry, today only!`, `Hungry, patrao? ${n}, best xacuti in Panjim, ask anybody!`, `Patrão! Prawn curry rice, sol kadi free! Come inside ${n}, AC also there.`];
   if (/hair|beauty|salon|barber/.test(k + ' ' + n.toLowerCase())) return [`Haircut, patrão? Two minutes only! New Bombay style at ${n}!`, `Shave, massage, hair colour, everything at ${n}, patrão!`, `Patrão, look at your hair, men! Come, come, ${n}!`];
   if (/sweet|mithai|pastry/.test(k + ' ' + n.toLowerCase())) return [`Patrão, fresh jalebi, hot hot! ${n}!`, `Kaju barfi, pedha, laddoo, take for the family! ${n}!`, `Sweets for the feast, patrão? ${n}, best in town!`];
   if (/cafe|bakery|confectionery/.test(k)) return [`Patrão, hot poee, hot hot! ${n}, just out of the oven!`, `Bebinca, dodol, patties! Come, come, ${n}, taste and see!`, `Chai and a bun, only twenty rupees, patrão! ${n}!`];
   if (/bar|pub|liquor|wine/.test(k)) return [`Patrão! Cold beer, cold cold! ${n}, happy hours now!`, `Feni, patrão, the real one from the village! ${n}!`, `Come, sit, patrão, cricket on the big TV at ${n}!`];
-  if (/cloth|fashion|boutique|shoes|jewel/.test(k)) return [`Patrão, patrão, come inside! Today fifty percent off at ${n}!`, `Beach shirts, kaftans, everything! ${n}, best price for you, baba.`, `Only looking, patrão? Looking is free! ${n}!`];
+  if (/cloth|fashion|boutique|shoes|jewel/.test(k)) return [`Patrão, patrão, come inside! Today fifty percent off at ${n}!`, `Beach shirts, kaftans, everything! ${n}, best price for you, patrao.`, `Only looking, patrão? Looking is free! ${n}!`];
   if (/mobile|electronic|phone/.test(k)) return [`Patrão! Phone cover, charger, earphones, all at ${n}!`, `Screen guard fitting, two minutes only! ${n}!`, `Patrão, recharge also we do! ${n}!`];
   return [`Patrão, patrão! Come here, we have deals! ${n}!`, `Come inside ${n}, patrão, today special discount!`, `Best price in Goa, patrão, ${n}! Just come and see!`];
 }

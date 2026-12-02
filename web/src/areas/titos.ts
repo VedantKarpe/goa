@@ -85,11 +85,11 @@ export function build(ctx: AreaContext): AreaInstance {
   const at = (f: number, side: number) => { const s = steps[Math.min(steps.length - 1, Math.floor(f * (steps.length - 1)))]; return { x: s.x - s.dz * side * (HALF - 1), z: s.z + s.dx * side * (HALF - 1) }; };
   const cast: Cast[] = [
     { name: 'Big Bosco', job: 'bouncer at Club Kokum', outfit: 'tee', top: 0x111114, bottom: 0x111114, hair: 'bald', skin: 2, prop: 'none', hint: 'grumpy', shift: 'night', workAt: at(0.15, -1),
-      lines: ['Entry only for eighteen plus, baba. Come back in ten years. With your father.', 'I have seen everything on this lane. Everything. Don\'t ask.', 'Shoes, not chappals, after eleven. Rules are rules.'] },
+      lines: ['Entry only for eighteen plus, patrao. Come back in ten years. With your father.', 'I have seen everything on this lane. Everything. Don\'t ask.', 'Shoes, not chappals, after eleven. Rules are rules.'] },
     { name: 'Rahul', job: 'club promoter (sales assistant)', outfit: 'shirt', top: 0xff3fa4, bottom: 0x2b2b33, hair: 'black', skin: 1, prop: 'phone', hint: 'chatty', shift: 'evening', workAt: at(0.3, 1),
       lines: ['Patrao, patrao! Club Xacuti tonight, techno till late, first drink free! (for the grown-ups, sorry baby)', 'Ladies night at Bebinca Beats, Wednesday! Tell your aunty.', 'Every club on this lane, I know the owner. You want discount? I am your man.'] },
     { name: 'Shantabai', job: 'bhutta seller', outfit: 'sari', top: 0x2a8a4a, bottom: 0x2a8a4a, hair: 'bun', skin: 2, prop: 'basket', hint: 'kind', shift: 'evening', workAt: at(0.5, -1),
-      lines: ['Bhutta, hot hot! Lime and chilli, thirty rupees only.', 'The clubs make noise all night, I sell corn all night. Everybody happy.', 'Eat, baba, eat. Party people forget to eat, then they fall down.'] },
+      lines: ['Bhutta, hot hot! Lime and chilli, thirty rupees only.', 'The clubs make noise all night, I sell corn all night. Everybody happy.', 'Eat, patrao, eat. Party people forget to eat, then they fall down.'] },
     { name: 'Inky Dsouza', job: 'tattoo artist', outfit: 'tee', top: 0x3a3a5a, bottom: 0x1a1a22, hair: 'black', skin: 1, prop: 'none', hint: 'chatty', workAt: at(0.65, 1),
       lines: ['Tattoo? Henna one for you, real one when you are big. Your mother will kill me otherwise.', 'Half the tourists want a dolphin. The other half want their ex\'s name. Then they come back to cover it.', 'Best art in Baga is on people, not on walls.'] },
     { name: 'Raju', job: 'taxi driver at the lane corner', outfit: 'shirt', top: 0xf2f2e8, bottom: 0x3a3a44, hair: 'black', skin: 2, prop: 'phone', hint: 'precise', workAt: at(0.03, 1),

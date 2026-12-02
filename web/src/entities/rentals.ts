@@ -45,7 +45,7 @@ export class Rentals {
       // locking on: near the child, now and then, one swerves straight at them for a few seconds
       if (r.lunge <= 0 && r.cool <= 0 && d < 60 && !hidden && this.rnd() < dt * 0.9) {
         r.lunge = 2.5 + this.rnd() * 1.5; r.cool = 8 + this.rnd() * 6;
-        this.onWarn(['Aay deva! A rental Thar is swerving straight at you! Move, baba!', 'Watch out! Black plate, yellow letters: a drunk tourist, coming your way!', 'Honk honk! "Wooo, Goa!" A rental car lurches towards you. Run!'][Math.floor(this.rnd() * 3)]);
+        this.onWarn(['Aay deva! A rental Thar is swerving straight at you! Move, patrao!', 'Watch out! Black plate, yellow letters: a drunk tourist, coming your way!', 'Honk honk! "Wooo, Goa!" A rental car lurches towards you. Run!'][Math.floor(this.rnd() * 3)]);
       }
       if (r.lunge > 0) {
         r.lunge -= dt;
@@ -80,7 +80,7 @@ export class Rentals {
       r.obj.rotation.y = -Math.atan2(r.hz, r.hx) + Math.sin(r.t * 2.3) * 0.06;   // the drunk wobble
       const sign = r.obj.getObjectByName('sign'); if (sign) { sign.position.y = 3.6 + Math.sin(r.t * 4) * 0.3; sign.rotation.y = r.t * 2; sign.scale.setScalar(r.lunge > 0 ? 1.5 : 1); }
       // an early warning the first time one comes within 100 m
-      if (!hidden && d < 100 && !this.seenNear.has(r.obj)) { this.seenNear.add(r.obj); if (r.lunge <= 0) this.onWarn('Careful, baba! A drunk tourist\'s rental car is close by. Watch for the red sign!'); }
+      if (!hidden && d < 100 && !this.seenNear.has(r.obj)) { this.seenNear.add(r.obj); if (r.lunge <= 0) this.onWarn('Careful, patrao! A drunk tourist\'s rental car is close by. Watch for the red sign!'); }
       if (!hidden && d < 4.2 && r.v > 4) hit = true;
     }
     return hit;

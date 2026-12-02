@@ -203,7 +203,7 @@ export function build(ctx: AreaContext): AreaInstance {
     { c: { name: 'Rocky', job: 'jet ski operator', outfit: 'tee', top: 0xf2c230, bottom: 0x2f7fc1, hair: 'cap', skin: 2, prop: 'none', hint: 'chatty',
       lines: [] }, at: { x: DP.beach.x, z: DP.beach.z }, from: 540, to: 1080, obj: null, said: 0, face: 0 },
     { c: { name: 'Fatima', job: 'souvenir seller', outfit: 'sari', top: 0x2c9a52, bottom: 0x2c9a52, hair: 'bun', skin: 1, prop: 'none', hint: 'kind',
-      lines: ['Shell necklace, baba? For your mother. Fifty only, last price!', 'Caps, goggles, coconut monkeys! All the tourists take the monkey.', 'Since morning not one sale, men. Then one bus comes and everybody wants everything at once.'] },
+      lines: ['Shell necklace, patrao? For your mother. Fifty only, last price!', 'Caps, goggles, coconut monkeys! All the tourists take the monkey.', 'Since morning not one sale, men. Then one bus comes and everybody wants everything at once.'] },
       at: { x: (stallAt[0]?.[0] ?? DP.parking.x) + 2, z: (stallAt[0]?.[1] ?? DP.parking.z + 30) + 5 }, from: 600, to: 1260, obj: null, said: 0, face: 0 },
     { c: { name: 'Babu', job: 'photographer', outfit: 'shirt', top: 0xe07ab0, bottom: 0x2a2a3a, hair: 'black', skin: 2, prop: 'camera', hint: 'chatty',
       lines: ['One photo, fifty rupees! Printed in five minutes, with the statue behind.', 'Stand there, there... little left... smile! Aay, you blinked.', 'Honeymoon couples, every day forty, fifty. All want the same photo, same pose.'] },
@@ -237,7 +237,7 @@ export function build(ctx: AreaContext): AreaInstance {
       for (const p of locals) { if (!onShift(p)) continue; const d = Math.hypot(p.at.x - px, p.at.z - pz); if (d < bd) { bd = d; best = p; } }
       if (!best) return null;
       if (best.c.name === 'Rocky') {
-        if (ride >= 0) return 'Rocky: "Hold tight, baba! Don\'t let go of the handle!"';
+        if (ride >= 0) return 'Rocky: "Hold tight, patrao! Don\'t let go of the handle!"';
         const pts = ctx.points();
         if (pts < RIDE_COST) return `Rocky: "Jet ski, jet ski! One round, Rs 500 only. Round the jetty and back!" ...You need ${RIDE_COST} points (Rs 500). You have ${pts}. Help some tourists and come back, no?`;
         ride = 0; rideSki = skis[best.said++ % skis.length]; pending = { msg: '', pts: -RIDE_COST };
@@ -248,11 +248,11 @@ export function build(ctx: AreaContext): AreaInstance {
     },
     tick: (px, pz) => {
       if (pending) { const p = pending; pending = null; return p; }
-      if (landing) { landing = false; return { msg: 'Rocky: "Wah, you didn\'t even fall off! Come again tomorrow, baba." Your legs are still shaking.', pts: 0 }; }
+      if (landing) { landing = false; return { msg: 'Rocky: "Wah, you didn\'t even fall off! Come again tomorrow, patrao." Your legs are still shaking.', pts: 0 }; }
       // the constable does not like children on the road at the circle
       whistleT -= 1 / 60;
       const naik = locals[4];
-      if (onShift(naik) && whistleT <= 0 && Math.hypot(px - C.x, pz - C.z) < 20 && Math.hypot(px - C.x, pz - C.z) > 6) { whistleT = 15; return { msg: 'Phreeeet! Havaldar Naik: "Oye! Off the road, baba! You want to get flattened by a tourist bus?"', pts: 0 }; }
+      if (onShift(naik) && whistleT <= 0 && Math.hypot(px - C.x, pz - C.z) < 20 && Math.hypot(px - C.x, pz - C.z) > 6) { whistleT = 15; return { msg: 'Phreeeet! Havaldar Naik: "Oye! Off the road, patrao! You want to get flattened by a tourist bus?"', pts: 0 }; }
       return null;
     },
     hold: () => {

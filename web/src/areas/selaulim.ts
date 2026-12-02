@@ -79,11 +79,11 @@ export function build(ctx: AreaContext): AreaInstance {
   const mid = { x: (a0[0] + b0[0]) / 2, z: (a0[1] + b0[1]) / 2 };
   const cast: Cast[] = [
     { name: 'Govind', job: 'dam watchman', outfit: 'shirt', top: 0x8a9a6a, bottom: 0x4a4a3a, hair: 'cap', skin: 2, prop: 'none', hint: 'precise', workAt: at(mid.x, mid.z),
-      lines: ['This dam gives water to half of South Goa, baba. Margao, Vasco, all drink from here.', 'In the monsoon the spillway roars like the sea. People come from Panjim just to see it.', 'No swimming, no climbing on the steps. I have to blow my whistle ten times a day.'] },
+      lines: ['This dam gives water to half of South Goa, patrao. Margao, Vasco, all drink from here.', 'In the monsoon the spillway roars like the sea. People come from Panjim just to see it.', 'No swimming, no climbing on the steps. I have to blow my whistle ten times a day.'] },
     { name: 'Mr. Naik', job: 'father on a family picnic', outfit: 'tee', top: 0x2f7fc0, bottom: 0xd8c8a0, hair: 'black', skin: 1, prop: 'phone', hint: 'chatty', workAt: at(px + 2, pz + 2),
       lines: ['Sunday picnic, every year same place! My wife makes the best chicken xacuti, ask anyone.', 'Kids, don\'t go near the water! ...They never listen. Like me at their age.', 'From Margao we came. One hour drive, but see this view, worth it, no?'] },
     { name: 'Babuso', job: 'fisherman on the lake', outfit: 'tee', top: 0xa05a3a, bottom: 0x3a4a5a, hair: 'grey', skin: 2, prop: 'none', old: true, hint: 'kind', workAt: at(south[0] - 25, south[1] + 25),
-      lines: ['Rohu and catla in this lake, big big ones. Patience is the bait, baba.', 'Before the dam, this was all fields and my grandfather\'s village. Now it\'s under the water.', 'Early morning the mist sits on the water like a blanket. Come one day at six.'] },
+      lines: ['Rohu and catla in this lake, big big ones. Patience is the bait, patrao.', 'Before the dam, this was all fields and my grandfather\'s village. Now it\'s under the water.', 'Early morning the mist sits on the water like a blanket. Come one day at six.'] },
     { name: 'Sunanda', job: 'bhaji and chai stall', outfit: 'sari', top: 0xe07a30, bottom: 0xe07a30, hair: 'bun', skin: 2, prop: 'none', hint: 'chatty', workAt: at(px + 12, pz - 2),
       lines: ['Mirchi bhaji, hot hot! Chai ten rupees. After the walk on the dam, you need it.', 'Monsoon is my best season. Everybody comes for the spillway and everybody gets wet and hungry!', 'Take one bhaji for your mother also. Pay later, I trust Sanguem children.'] },
     { name: 'Dr. Priya', job: 'birdwatcher', outfit: 'shirt', top: 0x5a7a4a, bottom: 0x6a5a4a, hair: 'black', skin: 1, prop: 'bag', hint: 'precise', workAt: at(south[0] + 10, south[1] + 40),

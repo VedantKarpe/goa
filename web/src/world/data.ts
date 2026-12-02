@@ -135,17 +135,17 @@ export class Ground {
     }
     this.corner = new Float32Array((W + 1) * (H + 1));
     for (let j = 0; j <= H; j++) for (let i = 0; i <= W; i++) {
-      let land = 0, dm = 99;
+      let land = 0, dm = 99, n = 0;
       for (const [ax, ay] of [[-1, -1], [0, -1], [-1, 0], [0, 0]]) {
         const tx = i + ax, ty = j + ay;
         if (tx < 0 || ty < 0 || tx >= W || ty >= H) continue;
-        if (!this.wet[ty * W + tx]) land++;
+        n++; if (!this.wet[ty * W + tx]) land++;
         dm = Math.min(dm, dist[ty * W + tx]);
       }
       const raw = this.rawHeight(i, j) - (d.wl ?? 0), flat = RAW_GROUND || d.ovt || d.wl !== undefined ? raw : raw < 12 ? raw * 0.33 : 4 + (raw - 12);   // true heights on the accurate maps; the old ones flatten the lowlands
       const h = flat * EXAG * Math.min(1, dm / 3) + 0.6;
       // a corner touching more water than land sits under the water; between, it slopes down to it
-      const f = land / 4;
+      const f = land / n;   // of the tiles round the corner that are on this map (a corner on the edge has only two: it sank into a trench where blocks of Goa meet)
       this.corner[j * (W + 1) + i] = f >= 0.75 ? h : f <= 0.25 ? -2.2 : -2.2 + (h + 2.2) * (f - 0.25) / 0.5;
     }
     if (d.crest) this.dam(d.crest);

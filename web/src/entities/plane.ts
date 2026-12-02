@@ -83,7 +83,7 @@ export class Plane {
     if (want !== null && this.phase !== 'down') { const diff = Math.atan2(Math.sin(want - this.h), Math.cos(want - this.h)); turn = Math.max(-0.9, Math.min(0.9, diff * 1.6)); }
     // the edge of the map: swing round back over Goa
     const nx = this.x + Math.cos(this.h) * 400, nz = this.z + Math.sin(this.h) * 400;
-    if (!inside(nx, nz) && this.phase !== 'down') { turn = 0.9; msg = msg ?? 'That much only we have built, baba. Turning back over Goa!'; }
+    if (!inside(nx, nz) && this.phase !== 'down') { turn = 0.9; msg = msg ?? 'That much only we have built, patrao. Turning back over Goa!'; }
     this.h += turn * dt;
     this.bank += (turn * 0.95 - this.bank) * Math.min(1, dt * 3);   // lean into the turn (right turn: right wing down)
     const step = this.phase === 'down' ? this.speed * 0.4 : this.speed;

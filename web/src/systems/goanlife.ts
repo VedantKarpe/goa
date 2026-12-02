@@ -11,7 +11,7 @@ export const FOODS: Food[] = [
   { id: 'poee', name: 'Poee', icon: '🥖', line: 'A hot poee, straight from the poder\'s basket. Soft inside, a little crusty outside.' },
   { id: 'chorizopao', name: 'Chorizo pão', icon: '🌭', line: 'Spicy Goan chorizo in a pão. Red fingers, happy face.' },
   { id: 'bhajipav', name: 'Bhaji-pav', icon: '🍲', line: 'Bhaji-pav and a cutting chai: the breakfast of all Goa, bus drivers to bishops.' },
-  { id: 'mirchibhaji', name: 'Mirchi bhaji', icon: '🌶️', line: 'A whole green chilli fried in gram flour. Brave, baba! Water, water!' },
+  { id: 'mirchibhaji', name: 'Mirchi bhaji', icon: '🌶️', line: 'A whole green chilli fried in gram flour. Brave, patrao! Water, water!' },
   { id: 'chai', name: 'Cutting chai', icon: '☕', line: 'Half a glass of sweet milky tea. Ten rupees and a little chat.' },
   { id: 'xittcodi', name: 'Xit-codi', icon: '🍛', line: 'Rice and fish curry: Goa\'s lunch every single day. Nobody complains.' },
   { id: 'prawncurry', name: 'Prawn curry rice', icon: '🦐', line: 'Coconut, kokum and fat prawns. Lick your fingers, it is allowed.' },

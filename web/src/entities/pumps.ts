@@ -38,6 +38,6 @@ export class Pumps {
     if (oil > 90 || this.cool > 0) return null;
     if (!this.spots.some(s => Math.hypot(s.x - cx, s.z - cz) < 10)) return null;
     this.cool = 6;
-    return 'Pump uncle: "Torch is dim, baba? Take fresh batteries, I keep them for you only. Go carefully, no?"';
+    return 'Pump uncle: "Torch is dim, patrao? Take fresh batteries, I keep them for you only. Go carefully, no?"';
   }
 }

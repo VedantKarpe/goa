@@ -92,7 +92,7 @@ export function build(ctx: AreaContext): AreaInstance {
   // the watchman at the gate
   const gx = at.x + fx * (-R - 4) + sx * 7.5, gz = at.z + fz * (-R - 4) + sz * 7.5;
   const cast: Cast[] = [{ name: 'Ramesh', job: 'villa watchman', outfit: 'uniform', top: 0x4a5a7a, bottom: 0x2c2c34, hair: 'cap', skin: 2, prop: 'none', hint: 'grumpy',
-    lines: ['No entry, baba. Private property. You can take photo from the gate only.',
+    lines: ['No entry, patrao. Private property. You can take photo from the gate only.',
       'Big parties they used to have here, men. Film stars, cricketers, everybody. Now it is quiet.',
       'New owners now, but everyone still calls it Kingfisher Villa. Tourists come daily just to see the gate.'] }];
   const guard = ctx.figure(cast[0]); guard.position.set(gx, ctx.g.groundAt(gx, gz) + 0.15, gz); group.add(guard);

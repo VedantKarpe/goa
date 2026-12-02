@@ -155,13 +155,13 @@ export function build(ctx: AreaContext): AreaInstance {
   // the people of Miramar
   const cast: Cast[] = [
     { name: 'Raju', job: 'bhel-puri seller', outfit: 'shirt', top: 0xe8483a, bottom: 0xf5f0e0, hair: 'black', skin: 2, prop: 'none', hint: 'chatty', shift: 'evening', workAt: at(60, 0),
-      lines: ['Bhel, sev puri, pani puri! Extra spicy for you?', 'Sunset time is rush hour for me, baba. Everyone wants bhel.', 'Twenty years on this beach. I know every regular by face.'] },
+      lines: ['Bhel, sev puri, pani puri! Extra spicy for you?', 'Sunset time is rush hour for me, patrao. Everyone wants bhel.', 'Twenty years on this beach. I know every regular by face.'] },
     { name: 'Salim', job: 'coconut seller', outfit: 'kurta', top: 0x48b878, bottom: 0xf5f0e0, hair: 'topi', skin: 2, prop: 'none', hint: 'kind', shift: 'evening', workAt: at(30, 60),
       lines: ['Tender coconut, sweet sweet! Drink, then I cut it for the malai.', 'Too hot today, men. Have one, you look tired.', 'The coconuts come from Benaulim, best in Goa.'] },
     { name: 'Vincent', job: 'lifeguard', outfit: 'tee', top: 0xd0342c, bottom: 0xf2c230, hair: 'cap', skin: 2, prop: 'none', hint: 'precise', workAt: at(-30, -40),
       lines: ['No swimming after the red flag, okay? The current is strong here.', 'I pulled three tourists out this week. Three!', 'Stay where I can see you, bhurgea.'] },
     { name: 'Mr. & Mrs. Kamat', job: 'evening walkers', outfit: 'kurta', top: 0xf6f4ee, bottom: 0x6a6a72, hair: 'grey', skin: 1, prop: 'umbrella', old: true, hint: 'chatty', shift: 'evening', workAt: at(0, 80),
-      lines: ['Forty years we are walking here every evening. Same time, same path.', 'Doctor said walk daily. So we walk, and we eat bhel after. Balance!', 'Look at the sunset, baba. Free, and the best show in Goa.'] },
+      lines: ['Forty years we are walking here every evening. Same time, same path.', 'Doctor said walk daily. So we walk, and we eat bhel after. Balance!', 'Look at the sunset, patrao. Free, and the best show in Goa.'] },
   ];
   // tourists who drove their rentals onto the sand: two stuck, wheels spinning, and one that went into the sign
   const stuck: { obj: THREE.Group; wheels: THREE.Object3D[]; spray: THREE.Points | null; push: number; done: boolean; y0: number; who: string }[] = [];
@@ -200,7 +200,7 @@ export function build(ctx: AreaContext): AreaInstance {
   return { group: m.group, cast,
   talk: (px, pz) => {
     const s = near(px, pz); if (!s) return null;
-    if (s.push > 0) return 'Push, baba, push! Almost out...';
+    if (s.push > 0) return 'Push, patrao, push! Almost out...';
     s.push = 0.001; return `"Hey kid! Help us push, yaar? We'll pay!" You put your shoulder to the ${s.who}. Heave!`;
   },
   tick: () => { const r = reward; reward = null; return r; },

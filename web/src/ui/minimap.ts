@@ -44,7 +44,7 @@ export class Minimap {
     try {
       const [m, idx] = await Promise.all([fetch(base + 'map.json').then(r => r.json()), fetch(base + 'index.json').then(r => r.json())]) as [{ x0: number; y0: number; px: number; w: number; h: number }, { key: string; r: number; c: number; name: string; W: number; H: number }[]];
       const W = idx[0].W, H = idx[0].H, img = new Image();
-      img.src = base + 'map.jpg'; await img.decode();
+      await new Promise((ok, no) => { img.onload = ok; img.onerror = no; img.src = base + 'map.jpg'; });   // (not img.decode(): it never finished while the tab was in the background)
       this.goa = { img, lx: m.x0 - pc.c * W, ly: m.y0 + pc.r * H, tw: m.w * m.px, th: m.h * m.px };
       this.pieceNames = idx.filter(p => p.r !== pc.r || p.c !== pc.c).map(p => [p.name, (p.c - pc.c) * W + W / 2, -(p.r - pc.r) * H + H / 2]);
       this.dirty = true;

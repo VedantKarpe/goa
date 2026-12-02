@@ -115,8 +115,8 @@ export class Fontainhas {
       this.task = 'seek';
       return `Uncle Agnelo, on his balcão: "Bom dia, bhurgea! You know, my sister lived in ${TARGET}. A ${this.target.wall} house, blue azulejo by the door, not far from here only. Go find it and tell me it is still standing, no?"`;
     }
-    if (this.task === 'seek') return `Uncle Agnelo: "${TARGET}, baba. A ${this.target!.wall} house with the name in blue tiles. Look at every door, slowly, slowly."`;
-    return 'Uncle Agnelo: "Obrigado, baba! You made an old man happy. Sit, sit, take some bebinca."';
+    if (this.task === 'seek') return `Uncle Agnelo: "${TARGET}, patrao. A ${this.target!.wall} house with the name in blue tiles. Look at every door, slowly, slowly."`;
+    return 'Uncle Agnelo: "Obrigado, patrao! You made an old man happy. Sit, sit, take some bebinca."';
   }
 
   /** While looking: has the child found the plate? Returns the line to show. */

@@ -150,14 +150,14 @@ export class Traffic {
   hopOn(x: number, z: number): boolean {
     const v = this.nearbyFor(x, z); if (!v) return false;
     this.riding = v;
-    const line = v.kind === 'pilot' ? 'Boso, boso! Hold tight, men. Where you want to go?' : v.kind === 'bus' ? 'The conductor waves you in. "Panjim-Mapusa, come, come!"' : 'A kind uncle stops. "Get in, baba. I am going that side only."';
+    const line = v.kind === 'pilot' ? 'Boso, boso! Hold tight, men. Where you want to go?' : v.kind === 'bus' ? 'The conductor waves you in. "Panjim-Mapusa, come, come!"' : 'A kind uncle stops. "Get in, patrao. I am going that side only."';
     this.onEvent('hop', line);
     return true;
   }
   hopOff(): { x: number; z: number } | null {
     const v = this.riding; if (!v) return null;
     this.riding = null;
-    this.onEvent('drop', v.kind === 'pilot' ? '"Here only? Okay baba, go carefully."' : '"Rav, rav, let me stop properly first!"');
+    this.onEvent('drop', v.kind === 'pilot' ? '"Here only? Okay patrao, go carefully."' : '"Rav, rav, let me stop properly first!"');
     // step off to the left, onto the pavement side
     const w = this.net.edge(v.e).width;
     return { x: v.x + v.hz * (w * 0.4 + 2), z: v.z - v.hx * (w * 0.4 + 2) };

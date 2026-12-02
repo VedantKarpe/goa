@@ -25,6 +25,13 @@ export class LazyChunks {
   }
   private start(k: number) { const j = this.jobs.get(k)!; this.jobs.delete(k); const r = j.make(); if (isGen(r)) this.cur = r; }
 
+  /** How far the nearest waiting square within r metres of (x, z) is (0: one is half built; Infinity: none). */
+  nearest(x: number, z: number, r: number): number {
+    if (this.cur) return 0;
+    let bd = Infinity; for (const j of this.jobs.values()) { const dd = Math.hypot(j.cx - x, j.cz - z); if (dd < r && dd < bd) bd = dd; }
+    return bd;
+  }
+
   /** A little work on the nearest waiting square within r metres of (x, z): the half-built one first, else the next
    *  one is started (a quick look, no sorting: for every frame). Works for about `budget` ms. Returns whether it did any. */
   ensureOne(x: number, z: number, r: number, budget = 2): boolean {

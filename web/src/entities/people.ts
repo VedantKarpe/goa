@@ -206,7 +206,7 @@ export class People {
     if (target) {
       const dx = target.x - cx, dz = target.z - cz, d = Math.hypot(dx, dz), m = Math.round(d / 10) * 10;
       const dir = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'][((Math.round(Math.atan2(dz, dx) / (Math.PI / 4)) % 8) + 8) % 8];
-      s += d < 40 ? ` ${target.name}? Here only, baba!`
+      s += d < 40 ? ` ${target.name}? Here only, patrao!`
         : c.hint === 'grumpy' ? ` ${target.name}? ${dir[0].toUpperCase() + dir.slice(1)}. Go, go.`
         : c.hint === 'vague' ? ` ${target.name}? Somewhere ${dir}, I think...`
         : c.hint === 'chatty' ? ` ${target.name}? Oh, go ${dir}, about ${m} metres, past the house with the blue door, you can't miss it!`

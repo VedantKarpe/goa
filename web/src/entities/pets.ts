@@ -82,7 +82,7 @@ export class Pets {
     p.fed++; p.state = 'sit'; p.t = 4;
     if (p.kind === 'cat') return ['The cat sniffs the biscuit, eats it, and looks at you like you owe it money.', 'Meow. The cat takes the biscuit and walks off without a thank you. Typical.', 'The cat accepts your offering. You are now its servant, not its owner.'][Math.min(2, p.fed - 1)];
     if (p.fed === 1) return 'You give the dog a Marie biscuit. Its tail starts going. Give it one more?';
-    if (p.fed === 2) return 'Another biscuit! The dog sits close and leans on your leg. One more and it is yours, baba.';
+    if (p.fed === 2) return 'Another biscuit! The dog sits close and leans on your leg. One more and it is yours, patrao.';
     if (this.mine) { this.mine.state = 'nap'; }   // the old friend goes back to its nap spot
     this.mine = p;
     return `The dog follows you now! You call it ${p.name}. "${p.name}! ${p.name}!" Woof. (It will ride in the car with you, and bark at the rental cars.)`;
