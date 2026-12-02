@@ -27,7 +27,8 @@ export interface PanjimData {
   named?: [string, string, number, number, number][];   // style, name, x, y (tiles), storeys (0 = unknown)
   casinos?: [string, number, number, number, number][]; // name, x, y (tiles), heading (rad), length (m)
   shops?: [string, string, number, number, number][];   // name, kind, x, y (tiles), famous (1), from OpenStreetMap
-  piece?: { r: number; c: number };                     // a piece of Goa (tools/build_piece.sh): r pieces north and c east of the home one
+  piece?: { r: number; c: number };
+  kxLat?: number;                                       // the latitude whose east-west scale the map is drawn at (all pieces of Goa share the home map's)                     // a piece of Goa (tools/build_piece.sh): r pieces north and c east of the home one
 }
 
 /** The piece of Goa asked for (?piece=r1c0), or null for the home one (Panjim, r0c0). */
@@ -103,6 +104,11 @@ export class Ground {
   readonly W: number; readonly H: number;
   readonly wet: Uint8Array;            // 1 where a tile is water (the map's sea and river, and the mapped ponds and creeks)
   readonly corner: Float32Array;       // height at each tile corner, (W + 1) x (H + 1)
+
+  /** A ground worked out elsewhere (world/groundWorker.ts, off the main thread): its water and corner heights. */
+  static from(d: PanjimData, wet: Uint8Array, corner: Float32Array): Ground {
+    const g = Object.create(Ground.prototype) as Ground; Object.assign(g, { d, W: d.W, H: d.H, wet, corner }); return g;
+  }
 
   constructor(readonly d: PanjimData) {
     const W = this.W = d.W, H = this.H = d.H;
@@ -225,7 +231,7 @@ export function bridgeDeck(g: Ground, line: [number, number][], flags: number): 
 export const ATAL_DECK = 26, ATAL_GRADE = 0.045;
 /** The ends of Atal Setu's cable-stayed main bridge (from its outline in OpenStreetMap), Panjim end first, in world metres. */
 export function atalMain(d: PanjimData): [[number, number], [number, number]] {
-  const [clat, clon] = d.centre, kx = 111320 * Math.cos(clat * Math.PI / 180), ky = 110540;
+  const [clat, clon] = d.centre, kx = 111320 * Math.cos((d.kxLat ?? clat) * Math.PI / 180), ky = 110540;
   const w = (la: number, lo: number): [number, number] => [(lo - clon) * kx + d.W * T / 2, (clat - la) * ky + d.H * T / 2];
   return [w(15.4979, 73.83733), w(15.50591, 73.83662)];
 }

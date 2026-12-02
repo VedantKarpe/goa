@@ -1,0 +1,141 @@
+// The rest of Goa round the piece being played, streamed in as the child (or the plane) comes near it: every piece
+// is cut into blocks about 3 km across, and the blocks within sight are built with the same builders as the piece
+// itself (ground, water, roads, houses, trees), each in a group shifted to its place on the one Goa grid
+// (tools/build_piece.sh lays every piece out at the same scale, so they meet exactly). Far blocks are dropped again.
+// The download and the ground's sums run in a worker (world/groundWorker.ts); the rest is built a few milliseconds a
+// frame, so the game keeps running while the land streams in.
+import * as THREE from 'three';
+import { Ground, T, type PanjimData } from './data';
+import { buildTerrain, buildWater, buildStreams, groundShade } from './terrain';
+import { roadSteps, StreetIndex } from './roads';
+import { buildBuildings, BuildingIndex, cullChunks } from './buildings';
+import { treeSteps } from './trees';
+import type { LazyChunks } from './lazy';
+
+export interface PieceInfo { key: string; r: number; c: number; name: string; W: number; H: number; centre: [number, number] }
+
+interface Block {
+  key: string; group: THREE.Group; ox: number; oz: number; w: number; h: number; g: Ground;
+  terrain: THREE.Group; roads: THREE.Group; blds: { group: THREE.Group; lazy: LazyChunks }; trees: THREE.Group;
+  shade: (X: number, Z: number) => number;
+}
+
+/** A block: this many tiles across and down (a piece is 948 x 640: six blocks by four). */
+const BX = 158, BY = 160;
+
+/** The longest the game stood still while building a block (ms, for testing). */
+export const nbStats = { worst: 0, steps: {} as Record<string, number> };
+const note = (step: string, t: number) => { const dt = performance.now() - t; nbStats.steps[step] = Math.max(nbStats.steps[step] ?? 0, Math.round(dt)); nbStats.worst = Math.max(nbStats.worst, dt); };
+const later = () => new Promise<void>(r => setTimeout(r, 0));
+/** Run a stepped builder a few milliseconds at a time, letting the game draw its frames in between. */
+async function run<R>(it: Generator<void, R>, budget: number, step: string): Promise<R> {
+  for (;;) {
+    const t = performance.now();
+    while (performance.now() - t < budget) { const r = it.next(); if (r.done) { note(step, t); return r.value; } }
+    note(step, t); await later();
+  }
+}
+
+/** The worker that fetches a piece and works out a block's ground (one for all of them, made on first use). */
+type Prepared = { d: PanjimData; wet: Uint8Array; corner: Float32Array; error?: string };
+let worker: Worker | null = null, jobN = 0;
+const jobs = new Map<number, (m: Prepared) => void>();
+function prepare(url: string, x0: number, y0: number, x1: number, y1: number) {
+  if (!worker) { worker = new Worker(new URL('./groundWorker.ts', import.meta.url), { type: 'module' }); worker.onmessage = e => { const f = jobs.get(e.data.id); jobs.delete(e.data.id); f?.(e.data); }; }
+  const id = ++jobN; worker.postMessage({ id, url: new URL(url, location.href).href, x0, y0, x1, y1 });
+  return new Promise<Prepared>(r => jobs.set(id, r));
+}
+
+export class Neighbours {
+  /** Everything drawn of the rest of Goa (add it to the scene). */
+  group = new THREE.Group();
+  private live = new Map<string, Block>();
+  private loading = '';
+  private pieces: PieceInfo[] = [];
+
+  /** `here`: the piece being played (row, column on the Goa grid); `W`, `H`: its size in tiles. */
+  constructor(private here: { r: number; c: number }, private W: number, private H: number, private light: boolean) {
+    this.group.name = 'neighbours';
+    fetch(`${import.meta.env.BASE_URL}data/goa/index.json`).then(r => (r.ok ? r.json() : [])).then(p => { this.pieces = p; }).catch(() => {});
+  }
+
+  /** The piece of Goa under (x, z) (this piece's metres), with the point in that piece's own metres; null off Goa. */
+  pieceAt(x: number, z: number): { p: PieceInfo; x: number; z: number } | null {
+    const PW = this.W * T, PH = this.H * T, c = this.here.c + Math.floor(x / PW), r = this.here.r - Math.floor(z / PH);
+    const p = this.pieces.find(q => q.r === r && q.c === c); if (!p) return null;
+    return { p, x: x - (c - this.here.c) * PW, z: z - (this.here.r - r) * PH };
+  }
+  private blockAt(x: number, z: number): { b: Block; x: number; z: number } | null {
+    for (const b of this.live.values()) { const lx = x - b.ox, lz = z - b.oz; if (lx >= 0 && lz >= 0 && lx < b.w && lz < b.h) return { b, x: lx, z: lz }; }
+    return null;
+  }
+  /** The ground's height past this piece (null: nothing built there yet). */
+  groundAt(x: number, z: number): number | null { const a = this.blockAt(x, z); return a ? a.b.g.groundAt(a.x, a.z) : null; }
+  /** Water there? (null: nothing built there yet) */
+  wetAt(x: number, z: number): boolean | null { const a = this.blockAt(x, z); return a ? a.b.g.isWet(a.x, a.z) : null; }
+
+  /** A few times a second: load the nearest block within `reach` of the child, drop far ones, build and hide squares. */
+  update(px: number, pz: number, far: number, treeFar: number, reach: number) {
+    const PW = this.W * T, PH = this.H * T, want: [string, PieceInfo, number, number, number][] = [];
+    for (const p of this.pieces) {
+      if (p.r === this.here.r && p.c === this.here.c) continue;
+      const pox = (p.c - this.here.c) * PW, poz = (this.here.r - p.r) * PH;
+      if (Math.max(pox - px, 0, px - pox - PW) > reach + 900 || Math.max(poz - pz, 0, pz - poz - PH) > reach + 900) {
+        for (const [k, b] of [...this.live]) if (k.startsWith(p.key + ':')) this.drop(b);
+        continue;
+      }
+      for (let j = 0; j * BY < p.H; j++) for (let i = 0; i * BX < p.W; i++) {
+        const ox = pox + i * BX * T, oz = poz + j * BY * T, w = Math.min(BX, p.W - i * BX) * T, h = Math.min(BY, p.H - j * BY) * T;
+        const dd = Math.hypot(Math.max(ox - px, 0, px - ox - w), Math.max(oz - pz, 0, pz - oz - h)), key = `${p.key}:${i}:${j}`, b = this.live.get(key);
+        if (!b && dd < reach) want.push([key, p, i, j, dd]);
+        else if (b && dd > reach + 900) this.drop(b);
+      }
+    }
+    if (!this.loading && want.length) { want.sort((a, b) => a[4] - b[4]); const [key, p, i, j] = want[0]; void this.load(key, p, i, j); }
+    for (const n of this.live.values()) {
+      const x = px - n.ox, z = pz - n.oz;
+      const prev = groundShade.at; groundShade.at = n.shade;   // the ground's soft wall shadows come from this block's houses
+      n.blds.lazy.ensure(x, z, far + 300, this.light ? 2 : 4); (n.terrain.userData.lazy as LazyChunks).ensure(x, z, far + 600, this.light ? 2 : 3);
+      groundShade.at = prev;
+      cullChunks(n.blds.group, x, z, far); for (const sq of n.roads.children) cullChunks(sq, x, z, far + 250); cullChunks(n.terrain, x, z, far + 100);
+      for (const m of n.trees.children) { const c = m.userData.cell as [number, number] | undefined; if (c) m.visible = Math.hypot(c[0] - x, c[1] - z) < treeFar; }
+    }
+  }
+
+  private async load(key: string, p: PieceInfo, i: number, j: number) {
+    this.loading = key;
+    try {
+      const url = `${import.meta.env.BASE_URL}data/${p.key === 'r0c0' ? 'panjim' : 'goa/' + p.key}.json`;
+      const m = await prepare(url, i * BX, j * BY, (i + 1) * BX, (j + 1) * BY); if (m.error) throw new Error(m.error);
+      const PW = this.W * T, PH = this.H * T, ox = (p.c - this.here.c) * PW + i * BX * T, oz = (this.here.r - p.r) * PH + j * BY * T;
+      let t = performance.now();
+      const d = m.d, g = Ground.from(d, m.wet, m.corner); note('ground', t);
+      const budget = this.light ? 4 : 6, roads = await run(roadSteps(d, g), budget, 'roads');
+      const si = new StreetIndex(roads.segs);
+      const plain = { ...d, b: d.b.filter(([f]) => { const ch = d.rows[Math.floor(f[1])]?.[Math.floor(f[0])]; return ch !== 'S' && ch !== 'B'; }) };
+      t = performance.now(); const blds = buildBuildings(plain, g, roads.segs); note('buildings', t); await later();
+      const bi = new BuildingIndex(blds.list);
+      const solid = (X: number, Z: number) => { const s = si.at(X, Z); return (!!s && s.deck === null) || bi.solid(X, Z, 9); };
+      const shade = (X: number, Z: number) => bi.solid(X, Z, 3) ? 0.35 : bi.solid(X, Z, 6) ? 0.6 : bi.solid(X, Z, 10) ? 0.84 : 1;
+      t = performance.now(); const prev = groundShade.at; groundShade.at = shade;
+      const terrain = buildTerrain(d, g, solid);
+      groundShade.at = prev; note('terrain', t); await later();
+      const water = buildWater(d, g, 0); water.position.y = -0.05;   // just under this piece's own sea where the two overlap
+      const trees = await run(treeSteps(d, g, bi, si, blds.list), budget, 'trees');
+      const group = new THREE.Group(); group.name = 'block ' + key; group.position.set(ox, 0, oz);
+      group.add(terrain, water, roads.group, blds.group, trees); if (d.streams?.length) group.add(buildStreams(d, g));
+      this.group.add(group);
+      this.live.set(key, { key, group, ox, oz, w: d.W * T, h: d.H * T, g, terrain, roads: roads.group, blds, trees, shade });
+    } catch (e) { console.warn('block', key, e); }
+    this.loading = '';
+  }
+
+  private drop(n: Block) {
+    this.group.remove(n.group);
+    n.group.traverse(o => { const m = o as THREE.Mesh; if (m.geometry) m.geometry.dispose(); });
+    this.live.delete(n.key);
+  }
+
+  /** How many blocks are drawn (for testing). */
+  get count() { return this.live.size; }
+}

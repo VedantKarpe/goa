@@ -18,7 +18,7 @@ if MR.REG != 'panjim': head = json.dumps({k: v for k, v in json.loads((ROOT / 'd
 V = {'centre': json.loads(re.search(r'"centre":(\[[^\]]*\])', head).group(1)), 'tile': float(re.search(r'"tile":([\d.]+)', head).group(1)),
      'W': int(re.search(r'"W":(\d+)', head).group(1)), 'H': int(re.search(r'"H":(\d+)', head).group(1))}
 LAT, LON, TILE, W, H = V['centre'][0], V['centre'][1], V['tile'], V['W'], V['H']
-kx, ky = 111320 * math.cos(math.radians(LAT)) / TILE, 110540 / TILE
+kx, ky = 111320 * math.cos(math.radians(float(__import__('os').environ.get('GOA_KX_LAT', 0)) or LAT)) / TILE, 110540 / TILE
 
 
 def tile(x, y):

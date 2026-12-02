@@ -10,7 +10,7 @@ n = sys.argv[1]
 f = ROOT / 'web' / 'public' / 'data' / 'goa' / f'{n}.json'
 d = json.loads(f.read_text(encoding='utf-8'))
 els = json.loads((ROOT / 'data' / f'{n}.osm.json').read_text(encoding='utf-8'))['elements']
-clat, clon = d['centre']; kx = 111320 * math.cos(math.radians(clat)) / d['tile']; ky = 110540 / d['tile']
+clat, clon = d['centre']; kxl = float(__import__('os').environ.get('GOA_KX_LAT', 0)) or clat; kx = 111320 * math.cos(math.radians(kxl)) / d['tile']; ky = 110540 / d['tile']
 tile = lambda la, lo: [round((lo - clon) * kx + d['W'] / 2, 2), round((clat - la) * ky + d['H'] / 2, 2)]
 RANK = {'city': 0, 'town': 0, 'village': 1, 'suburb': 2, 'locality': 2, 'hamlet': 3, 'neighbourhood': 4}
 pl, seen = [], set()
@@ -25,6 +25,7 @@ for e in els:
 pl.sort(key=lambda q: q[0])
 d['places'] = [[nm, x, y] for _, nm, x, y in pl if 0 <= x < d['W'] and 0 <= y < d['H']]
 d['lm'] = []
+d['kxLat'] = kxl   # the latitude whose east-west scale the piece is drawn at (the same for all of Goa)
 r, c = (int(v) for v in n[1:].split('c'))
 d['piece'] = {'r': r, 'c': c}
 f.write_text(json.dumps(d, separators=(',', ':'), ensure_ascii=False), encoding='utf-8')

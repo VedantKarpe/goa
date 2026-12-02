@@ -32,7 +32,28 @@ export class Minimap {
   /** The big map is moving: draw it every frame. */
   get busy() { return this.big && (this.dragging || (!!this.view && !!this.zoom && Math.abs(this.view.span - this.zoom.span) + Math.abs(this.view.x - this.zoom.x) + Math.abs(this.view.y - this.zoom.y) > 0.05)); }
 
+  /** All of Goa as one picture (tools/build_goa_map.py), placed round this piece: the land past its edges, and the
+   *  whole state when the big map is pulled right out. lx, ly: the picture's corner in this piece's tiles. */
+  private goa: { img: HTMLImageElement; lx: number; ly: number; tw: number; th: number } | null = null;
+  /** The other pieces' names, at their middles (this piece's tiles), for the zoomed-out big map. */
+  private pieceNames: [string, number, number][] = [];
+
+  private async loadGoa() {
+    if (new URLSearchParams(location.search).get('map')) return;   // a day trip is not on the Goa grid
+    const pc = this.d.piece ?? { r: 0, c: 0 }, base = `${import.meta.env.BASE_URL}data/goa/`;
+    try {
+      const [m, idx] = await Promise.all([fetch(base + 'map.json').then(r => r.json()), fetch(base + 'index.json').then(r => r.json())]) as [{ x0: number; y0: number; px: number; w: number; h: number }, { key: string; r: number; c: number; name: string; W: number; H: number }[]];
+      const W = idx[0].W, H = idx[0].H, img = new Image();
+      img.src = base + 'map.jpg'; await img.decode();
+      this.goa = { img, lx: m.x0 - pc.c * W, ly: m.y0 + pc.r * H, tw: m.w * m.px, th: m.h * m.px };
+      this.pieceNames = idx.filter(p => p.r !== pc.r || p.c !== pc.c).map(p => [p.name, (p.c - pc.c) * W + W / 2, -(p.r - pc.r) * H + H / 2]);
+      this.dirty = true;
+    } catch { /* no all-Goa picture: just this piece */ }
+  }
+  private maxSpan() { return this.goa ? Math.max(this.full() * 1.2, this.goa.tw) : this.full() * 1.2; }
+
   constructor(private d: PanjimData) {
+    void this.loadGoa();
     const S = d.W * d.H > 800_000 ? 2 : 4; // pixels a tile on the base image (fewer on a bigger map: the zoomed map draws shapes anyway)
     this.base = document.createElement('canvas'); this.base.width = d.W * S; this.base.height = d.H * S;
     const c = this.base.getContext('2d')!;
@@ -54,7 +75,7 @@ export class Minimap {
     let lastTouch = 0, dragged = false;
     const ptrs = new Map<number, { x: number; y: number }>(); let pinch = 0;
     const here = () => { if (!this.view || !this.zoom) { const f = { x: this.d.W / 2, y: this.d.H / 2, span: this.full() }; this.view = { ...f }; this.zoom = { ...f }; } return this.zoom; };
-    const setTo = (x: number, y: number, span: number) => { const s = Math.max(8, Math.min(this.full() * 1.2, span)); this.zoom = { x, y, span: s }; this.view = { x, y, span: s }; };
+    const setTo = (x: number, y: number, span: number) => { const s = Math.max(8, Math.min(this.maxSpan(), span)); this.zoom = { x, y, span: s }; this.view = { x, y, span: s }; };
     this.cv.addEventListener('pointerdown', e => { if (!this.big) return; this.cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); dragged = false; this.dragging = true; if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); } });
     this.cv.addEventListener('pointermove', e => {
       if (!this.big || !ptrs.has(e.pointerId)) return;
@@ -165,6 +186,8 @@ export class Minimap {
     const ox = this.big ? W / 2 - fx * k : W / 2 - (cx / T) * k, oy = this.big ? H / 2 - fy * k : H / 2 - (cz / T) * k;
     c.fillStyle = '#0a1020'; c.fillRect(0, 0, W, H);
     c.imageSmoothingEnabled = true;
+    const g = this.goa;
+    if (g) c.drawImage(g.img, ox + g.lx * k, oy + g.ly * k, g.tw * k, g.th * k);   // the rest of Goa round this piece
     c.drawImage(this.base, ox, oy, this.d.W * k, this.d.H * k);
     if (this.big && k > 2.5) {   // zoomed in: water, houses and roads as shapes, crisp instead of the blocky picture
       c.save(); c.setTransform(dpr * k, 0, 0, dpr * k, dpr * ox, dpr * oy);
@@ -178,6 +201,12 @@ export class Minimap {
     if (night) { c.fillStyle = 'rgba(10,16,40,.45)'; c.fillRect(0, 0, W, H); }
     c.imageSmoothingEnabled = true;
     c.globalAlpha = this.big ? 0.3 : 1; c.drawImage(this.fogCan, ox, oy, this.d.W * k, this.d.H * k); c.globalAlpha = 1;   // the big map: only a light veil over what is not seen yet
+    if (this.big && k < 1.2 && this.pieceNames.length) {   // pulled out past this piece: the other parts of Goa by name, and this one outlined
+      c.strokeStyle = 'rgba(255,210,122,.9)'; c.lineWidth = 2; c.strokeRect(ox, oy, this.d.W * k, this.d.H * k);
+      c.font = '700 12px Mukta, sans-serif'; c.textAlign = 'center'; c.lineWidth = 3; c.strokeStyle = 'rgba(10,16,32,.85)'; c.fillStyle = '#fff4d8';
+      for (const [n, x, y] of this.pieceNames) { const px = ox + x * k, py = oy + y * k; if (px < -40 || py < -10 || px > W + 40 || py > H + 10) continue; c.strokeText(n, px, py); c.fillText(n, px, py); }
+      c.textAlign = 'start';
+    }
     // shops, once that part of the city is seen: small dots, and the famous places to eat as gold ones
     for (const [, , x, y, f] of this.d.shops ?? []) {
       if (!this.fog[Math.floor(y) * this.d.W + Math.floor(x)]) continue;
@@ -189,7 +218,8 @@ export class Minimap {
     }
     // what's on: pins grouped when they sit close together on screen
     this.hits = [];
-    for (const e of this.events) {
+    const wide = this.big && k < 0.6;   // pulled out over all of Goa: this piece's pins would be one blot
+    for (const e of wide ? [] : this.events) {
       const x = ox + (e.x / T) * k, y = oy + (e.z / T) * k, h = this.hits.find(q => Math.hypot(q.x - x, q.y - y) < (this.big ? 18 : 6));
       if (h) h.ev.push(e); else this.hits.push({ x, y, ev: [e] });
     }
@@ -235,7 +265,7 @@ export class Minimap {
     }
     if (this.big) {
       c.textAlign = 'center'; c.textBaseline = 'middle';
-      for (const a of this.activities) {
+      for (const a of wide ? [] : this.activities) {
         const x = ox + (a.x / T) * k, y = oy + (a.z / T) * k; if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
         const ar = k > 1.2 ? 13 : 9;   // smaller on the whole map, where they crowd
         c.fillStyle = 'rgba(255,248,232,.92)'; c.beginPath(); c.arc(x, y, ar, 0, Math.PI * 2); c.fill(); c.strokeStyle = '#0a1020'; c.lineWidth = 1.5; c.stroke();

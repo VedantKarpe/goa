@@ -32,7 +32,7 @@ function locate(d: PanjimData, e: Partial<GoaEvent>): { x: number; z: number } |
     const l = d.lm.find(q => eq(q.name)); if (l) return { x: l.at[0][0] * T, z: l.at[0][1] * T };
   }
   if (e.lat !== undefined && e.lon !== undefined) {
-    const [lat, lon] = d.centre, kx = 111320 * Math.cos(lat * Math.PI / 180) / T, ky = 110540 / T;
+    const [lat, lon] = d.centre, kx = 111320 * Math.cos((d.kxLat ?? lat) * Math.PI / 180) / T, ky = 110540 / T;
     const x = ((e.lon - lon) * kx + d.W / 2) * T, z = ((lat - e.lat) * ky + d.H / 2) * T;
     if (x > 0 && z > 0 && x < d.W * T && z < d.H * T) return { x, z };
   }

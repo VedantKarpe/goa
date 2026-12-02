@@ -135,12 +135,16 @@ function canoeGeo(band: number): THREE.BufferGeometry {
   ])!;
 }
 
-export function buildTrees(d: PanjimData, g: Ground, bi: BuildingIndex, si: StreetIndex, houses: Building[] = []): THREE.Group {
+export function buildTrees(d: PanjimData, g: Ground, bi: BuildingIndex, si: StreetIndex, houses: Building[] = []): THREE.Group { const it = treeSteps(d, g, bi, si, houses); let r = it.next(); while (!r.done) r = it.next(); return r.value; }
+
+/** The same, in small steps (it pauses at each `yield`): a neighbouring piece's trees, a few milliseconds a frame. */
+export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: StreetIndex, houses: Building[] = []): Generator<void, THREE.Group> {
   const group = new THREE.Group(); group.name = 'trees';
   let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  const spots = (letter: string, per: number) => {
+  const spots = function* (letter: string, per: number): Generator<void, [number, number][]> {
     const out: [number, number][] = [];
     for (let y = 0; y < d.H; y++) for (let x = 0; x < d.W; x++) {
+      if (x === 0 && y % 24 === 23) yield;
       if (d.rows[y][x] !== letter) continue;
       for (let k = 0; k < Math.floor(per + rnd()); k++) {
         const X = (x + rnd()) * T, Z = (y + rnd()) * T;
@@ -172,14 +176,14 @@ export function buildTrees(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
   };
   if (NEW_LOOK) {
     // woods: dense mixed canopy (the Raj Bhavan hill at Dona Paula, Altinho's slopes), with coconut palms through it
-    place(leafyGeo(0x5e963c), spots('F', 2.6), [0.8, 1.35]); place(leafyGeo(0x76aa45), spots('F', 1.2), [0.7, 1.2]); place(palm2Geo(), spots('F', 0.5), [0.95, 1.3]);
-  } else place(treeGeo(3.5, 3.4, 0x467a3a), spots('F', 2), [0.8, 1.4]);
-  place(treeGeo(1.2, 2.4, 0x2a4a30), spots('M', 1), [0.7, 1.1]);
+    place(leafyGeo(0x5e963c), (yield* spots('F', 2.6)), [0.8, 1.35]); place(leafyGeo(0x76aa45), (yield* spots('F', 1.2)), [0.7, 1.2]); place(palm2Geo(), (yield* spots('F', 0.5)), [0.95, 1.3]); yield;
+  } else place(treeGeo(3.5, 3.4, 0x467a3a), (yield* spots('F', 2)), [0.8, 1.4]); yield;
+  place(treeGeo(1.2, 2.4, 0x2a4a30), (yield* spots('M', 1)), [0.7, 1.1]); yield;
   // coconut palms over the open ground and along the sand, flowering bushes in the gardens
-  place(NEW_LOOK ? palm2Geo() : palmGeo(), [...spots('G', 0.35), ...spots('S', 0.06), ...spots('B', 0.06)], [0.9, 1.25]);   // a few palms on the sand: Miramar is open beach, casuarinas behind it
-  place(bushGeo(), spots('G', 0.9), [0.8, 1.2]);
+  place(NEW_LOOK ? palm2Geo() : palmGeo(), [...(yield* spots('G', 0.35)), ...(yield* spots('S', 0.06)), ...(yield* spots('B', 0.06))], [0.9, 1.25]); yield;   // a few palms on the sand: Miramar is open beach, casuarinas behind it
+  place(bushGeo(), (yield* spots('G', 0.9)), [0.8, 1.2]); yield;
   // shade trees in the gardens and open plots, and tufts of tall grass everywhere green
-  place(NEW_LOOK ? leafyGeo(0x6ea442) : treeGeo(3.2, 3.0, 0x4f8a3c), spots('G', 0.35), [0.6, 1.0]);
+  place(NEW_LOOK ? leafyGeo(0x6ea442) : treeGeo(3.2, 3.0, 0x4f8a3c), (yield* spots('G', 0.35)), [0.6, 1.0]); yield;
   const tuft = mergeGeometries([0, 1, 2].map(k => tinted(new THREE.ConeGeometry(0.35, 1.4, 4).rotateZ((k - 1) * 0.35).translate((k - 1) * 0.3, 0.6, 0), k === 1 ? 0x5f9a3e : 0x4a8434).toNonIndexed()))!;
   // grass: no outline and no shadow (there are tens of thousands), in its own group
   const grass = new THREE.Group(); grass.name = 'grass'; group.add(grass);
@@ -203,14 +207,15 @@ export function buildTrees(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
         (rnd() < 0.22 ? ave2 : ave).push([X, Z]);
       }
     }
-  }
-  place(rainTreeGeo(0x3c6a2e, 0x4c7a34), ave, [0.75, 1.05]);
-  place(rainTreeGeo(0x3c6a2e, 0xe0482a), ave2, [0.7, 0.95]);
+  } yield;
+  place(rainTreeGeo(0x3c6a2e, 0x4c7a34), ave, [0.75, 1.05]); yield;
+  place(rainTreeGeo(0x3c6a2e, 0xe0482a), ave2, [0.7, 0.95]); yield;
   // the yards: around every ordinary house a coconut palm or two, flowering bushes, now and then a tulsi vrindavan in
   // front, and a scooter parked by the wall (each spot clear of every house and street)
   const yp: [number, number][] = [], yb: [number, number][] = [], yt: [number, number][] = [], ys: [number, number, number][][] = [[], [], [], []];
   const clear = (X: number, Z: number, r: number) => !bi.solid(X, Z, r) && !si.at(X, Z) && !g.isWet(X, Z);
-  for (const h of houses) {
+  let hn = 0;
+  for (const h of houses) { if (++hn % 300 === 0) yield;
     const [x0, z0, x1, z1] = h.bb, w = x1 - x0, dz = z1 - z0;
     if (w * dz > 600 || w * dz < 30) continue;
     const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, R = Math.max(w, dz) / 2;
@@ -227,10 +232,10 @@ export function buildTrees(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
     if (rnd() < 0.25 && (q2 = spot(() => 2 + rnd() * 2, 1.3))) yt.push([q2[0], q2[1]]);
     if (rnd() < 0.3 && (q2 = spot(() => 1.1, 0.8))) ys[Math.floor(rnd() * 4)].push([q2[0], q2[1], q2[2] + Math.PI / 2]);
   }
-  place(NEW_LOOK ? palm2Geo() : palmGeo(), yp, [0.8, 1.15]);
-  place(bushGeo(), yb, [0.55, 0.9]);
-  place(tulsiGeo(), yt, [0.95, 1.05], false);
-  [0xc8302a, 0x2a5fb0, 0xf2f0e8, 0x3a3a3c].forEach((c, k) => place(scooterGeo(c), ys[k], [1, 1], false));
+  place(NEW_LOOK ? palm2Geo() : palmGeo(), yp, [0.8, 1.15]); yield;
+  place(bushGeo(), yb, [0.55, 0.9]); yield;
+  place(tulsiGeo(), yt, [0.95, 1.05], false); yield;
+  [0xc8302a, 0x2a5fb0, 0xf2f0e8, 0x3a3a3c].forEach((c, k) => place(scooterGeo(c), ys[k], [1, 1], false)); yield;
   // fishing canoes pulled up on the beaches, bows to the sea, every few dozen metres along the water's edge
   const boats: [number, number, number][] = [], bands = [0xd8402a, 0x2a7fc0, 0xe8b838];
   const boatsBy: [number, number, number][][] = [[], [], []];

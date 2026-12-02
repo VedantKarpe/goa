@@ -103,8 +103,7 @@ export function buildTerrain(d: PanjimData, g: Ground, solidAt: (X: number, Z: n
 /** The water's clock (seconds), advanced by the game each frame. */
 export const waterTime = { value: 0 };
 
-export function buildWater(d: PanjimData, g?: Ground): THREE.Mesh {
-  const pad = 2000;
+export function buildWater(d: PanjimData, g?: Ground, pad = 2000): THREE.Mesh {   // pad: metres of sea past the map's edges
   const geo = new THREE.PlaneGeometry(d.W * T + pad * 2, d.H * T + pad * 2);
   geo.rotateX(-Math.PI / 2); geo.translate((d.W * T) / 2, WATER_Y, (d.H * T) / 2);
   if (NEW_LOOK && g) { const m = new THREE.Mesh(geo, newWater(d, g)); m.receiveShadow = true; m.name = 'water'; return m; }
@@ -195,16 +194,16 @@ function newWater(d: PanjimData, g: Ground): THREE.MeshPhongMaterial {
   const mat = new THREE.MeshPhongMaterial({ color: 0x1f6a86, specular: 0x4a5c66, shininess: 140 });
   mat.onBeforeCompile = sh => {
     sh.uniforms.uTime = waterTime; sh.uniforms.uLand = { value: tex }; sh.uniforms.uSize = { value: new THREE.Vector2(d.W * T, d.H * T) }; sh.uniforms.uLake = { value: d.wl !== undefined ? 1 : 0 }; sh.uniforms.uWet = { value: wetTex }; sh.uniforms.uDry = { value: HORIZON ? 1 : 0 };
-    sh.vertexShader = 'varying vec3 vW;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vW = (modelMatrix * vec4(position, 1.0)).xyz;');
+    sh.vertexShader = 'varying vec3 vW; varying vec2 vL;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vW = (modelMatrix * vec4(position, 1.0)).xyz; vL = position.xz;');   // vL: on the map itself (a block of the rest of Goa is moved into place)
     sh.fragmentShader = `uniform float uTime; uniform sampler2D uLand; uniform vec2 uSize; uniform float uLake; uniform sampler2D uWet; uniform float uDry;
-varying vec3 vW;
+varying vec3 vW; varying vec2 vL;
 float wh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float wn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(wh(i), wh(i + vec2(1, 0)), f.x), mix(wh(i + vec2(0, 1)), wh(i + vec2(1, 1)), f.x), f.y); }
 float waves(vec2 p) { return wn(p * 0.09 + vec2(uTime * 0.05, uTime * 0.02)) * 0.55 + wn(p * 0.23 + vec2(-uTime * 0.08, uTime * 0.06)) * 0.3 + wn(p * 0.7 + vec2(uTime * 0.2, -uTime * 0.1)) * 0.15; }
 ` + sh.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
-      vec2 uv = vW.xz / uSize;
+      vec2 uv = vL / uSize;
       float near = (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) ? 0.0 : texture2D(uLand, uv).r;
       if ((uLake > 0.5 || uDry > 0.5) && texture2D(uWet, uv).r < 0.5) discard;   // a lake map: the valleys below the lake are dry land, not under it; with the far land behind, the sheet is only over the water (land not built yet shows the far land, not bare water)
       vec3 deep = vec3(0.07, 0.30, 0.42), mid = vec3(0.10, 0.45, 0.52), shallow = vec3(0.28, 0.66, 0.62);

@@ -70,7 +70,11 @@ function offsetLine(line: [number, number][], d: number): [number, number][] {
   });
 }
 
-export function buildRoads(d: PanjimData, g: Ground): { group: THREE.Group; segs: Seg[] } {
+/** The roads built in one go (the piece's own, under the loading screen). */
+export function buildRoads(d: PanjimData, g: Ground): { group: THREE.Group; segs: Seg[] } { const it = roadSteps(d, g); let r = it.next(); while (!r.done) r = it.next(); return r.value; }
+
+/** The same, in small steps (it pauses at each `yield`): a neighbouring piece is built a few milliseconds a frame. */
+export function* roadSteps(d: PanjimData, g: Ground): Generator<void, { group: THREE.Group; segs: Seg[] }> {
   const group = new THREE.Group(); group.name = 'roads';
   const pave: number[] = [], paveI: number[] = [], asph: number[] = [], asphI: number[] = [], path: number[] = [], pathI: number[] = [], dash: number[] = [], dashI: number[] = [], yel: number[] = [], yelI: number[] = [], kerb: number[] = [], kerbI: number[] = [], green: number[] = [], greenI: number[] = [], kb: number[] = [], kbI: number[] = [], kbU: number[] = [], bAs: number[] = [], bAsI: number[] = [], bPv: number[] = [], bPvI: number[] = [], kbT: number[] = [], bollards: THREE.Matrix4[] = [];
   const segs: Seg[] = [];
@@ -98,9 +102,9 @@ export function buildRoads(d: PanjimData, g: Ground): { group: THREE.Group; segs
   // running the other way beside it (within 35 m) and note how far apart they are and on which side the other lies:
   // the two halves are sized to fit side by side, with a raised median between them.
   const pair = new Map<number, { D: number; side: number }>();
-  d.r.forEach(([f, , fl, cl], i) => {
-    if (!(fl & 4) || cl > 7 || cl % 2 === 1 || (fl & 3)) return;   // main roads only, not their slip roads
-    const q = pts(f).map(([x, y]) => [x * T, y * T] as [number, number]); if (q.length < 2) return;
+  for (let i = 0; i < d.r.length; i++) { const [f, , fl, cl] = d.r[i]; if (i % 40 === 39) yield;
+    if (!(fl & 4) || cl > 7 || cl % 2 === 1 || (fl & 3)) continue;   // main roads only, not their slip roads
+    const q = pts(f).map(([x, y]) => [x * T, y * T] as [number, number]); if (q.length < 2) continue;
     const S = resample(q, 20), Ds: number[] = []; let side = 0;
     for (let k = 0; k < S.length; k++) {
       const [x, z] = S[k], a = S[Math.max(0, k - 1)], b = S[Math.min(S.length - 1, k + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, dx = (b[0] - a[0]) / L, dz = (b[1] - a[1]) / L;
@@ -114,7 +118,7 @@ export function buildRoads(d: PanjimData, g: Ground): { group: THREE.Group; segs
       if (best < 35) { Ds.push(best); side += Math.sign((nx - x) * -dz + (nz - z) * dx); }
     }
     if (Ds.length && Ds.length >= S.length * 0.5) { Ds.sort((p, q2) => p - q2); pair.set(i, { D: Ds[Ds.length >> 1], side: Math.sign(side) || 1 }); }
-  });
+  }
   const otherHalf = (x: number, z: number, dx: number, dz: number, self: number) => {
     let best = 1e9;
     for (let gx = -1; gx <= 1; gx++) for (let gz = -1; gz <= 1; gz++) for (const [ax, az, cx, cz, , rj] of grid.get((Math.floor(x / C) + gx) * 65536 + Math.floor(z / C) + gz) ?? []) {
@@ -130,7 +134,7 @@ export function buildRoads(d: PanjimData, g: Ground): { group: THREE.Group; segs
   const redKerb = (ni: number) => ni >= 0 && /Jack de Sequeira|Bandodkar/i.test(d.names[ni] ?? '');   // Miramar's red-and-white kerbs
   let ri = -1;
   for (const [f, w, flags, cls, nameI, lanes = 0] of d.r) {
-    ri++;
+    ri++; if (ri % 8 === 7) yield;
     const line = pts(f).map(([x, y]) => [x * T, y * T] as [number, number]);
     if (line.length < 2) continue;
     const pq = pair.get(ri), bridge = (flags & 1) !== 0;
@@ -195,15 +199,17 @@ export function buildRoads(d: PanjimData, g: Ground): { group: THREE.Group; segs
       s0 += len;
     }
   }
-  for (const [f, flags] of d.p) {
+  let fpn = 0;
+  for (const [f, flags] of d.p) { if (++fpn % 40 === 0) yield;
     const line = pts(f).map(([x, y]) => [x * T, y * T] as [number, number]);
     if (line.length < 2) continue;
     ribbon(line, 2.2, g, 0.16, (flags & 2) ? Math.max(4, g.heightAt(...line[0]) + 0.3) : null, path, pathI);
     for (let i = 1; i < line.length; i++) segs.push({ ax: line[i - 1][0], az: line[i - 1][1], bx: line[i][0], bz: line[i][1], half: 1.6, deck: null });
   }
+  yield;
   const pv = meshOf(pave, paveI, NEW_LOOK ? 0xd6cbb6 : 0xa65a46, 1), as = meshOf(asph, asphI, NEW_LOOK ? 0x6a6c71 : 0x5c5e62, 2), mk = meshOf(dash, dashI, NEW_LOOK ? 0xfbf8f0 : 0xf2efe6, 3), yk = meshOf(yel, yelI, 0xf2c230, 3);
   wear(pv.material as THREE.Material, 'pavement'); wear(as.material as THREE.Material, 'asphalt'); wear(mk.material as THREE.Material, 'paint');   // worn, as Panjim's are
-  wear(yk.material as THREE.Material, 'paint');
+  wear(yk.material as THREE.Material, 'paint'); yield;
   group.add(pv, meshOf(path, pathI, 0xcdb98e, 1), as, mk, yk, meshOf(kerb, kerbI, 0xe2dccd, 4), meshOf(green, greenI, 0x5e9440, 5), kerbMesh(kb, kbI, kbU, kbT));
   // bridge decks: solid (they write depth), so the streets, markings and kerbs under a flyover do not show through it
   for (const [P, I, col] of [[bPv, bPvI, NEW_LOOK ? 0xcfc6b4 : 0xa65a46], [bAs, bAsI, NEW_LOOK ? 0x6a6c71 : 0x5c5e62]] as [number[], number[], number][]) {
@@ -216,14 +222,14 @@ export function buildRoads(d: PanjimData, g: Ground): { group: THREE.Group; segs
   }
   // in map squares, so only the streets near the child are drawn (one mesh for all of them was millions of triangles,
   // drawn every frame however far away)
-  for (const m of [...group.children]) if ((m as THREE.Mesh).isMesh && !(m as THREE.InstancedMesh).isInstancedMesh) { const sq = chunkify(m as THREE.Mesh); group.remove(m); group.add(sq); }
+  for (const m of [...group.children]) if ((m as THREE.Mesh).isMesh && !(m as THREE.InstancedMesh).isInstancedMesh) { const sq = yield* chunkSteps(m as THREE.Mesh); group.remove(m); group.add(sq); }
   return { group, segs };
 }
 
 const SQUARE = 1200;
 /** One mesh split into a group of meshes, one per map square (each triangle goes to the square its middle is in); each
  *  knows its square's centre (userData.cx/cz, as cullChunks wants). Same material, same drawing order. */
-function chunkify(mesh: THREE.Mesh): THREE.Group {
+function* chunkSteps(mesh: THREE.Mesh): Generator<void, THREE.Group> {
   const geo = mesh.geometry, idx = geo.index!, pos = geo.attributes.position, out = new THREE.Group(); out.name = mesh.name;
   const buckets = new Map<string, number[]>();
   for (let t = 0; t < idx.count; t += 3) {
@@ -244,7 +250,7 @@ function chunkify(mesh: THREE.Mesh): THREE.Group {
     g2.setIndex(ix);
     const m = new THREE.Mesh(g2, mesh.material); m.renderOrder = mesh.renderOrder; m.receiveShadow = mesh.receiveShadow; m.castShadow = mesh.castShadow;
     const [i, j] = k.split(',').map(Number); m.userData.cx = (i + 0.5) * SQUARE; m.userData.cz = (j + 0.5) * SQUARE;
-    out.add(m);
+    out.add(m); yield;
   }
   geo.dispose();
   return out;

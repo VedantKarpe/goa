@@ -16,7 +16,7 @@ els = json.load(open(ROOT / f'data/{REG}.osm.json', encoding='utf-8'))['elements
 EL = json.load(open(ROOT / f'data/{REG}.elev.json'))
 LA0, LA1, LO0, LO1 = EL['bbox']
 LAT0 = (LA0 + LA1) / 2
-KX, KY = 111320 * math.cos(math.radians(LAT0)), 110540
+KX, KY = 111320 * math.cos(math.radians(float(__import__('os').environ.get('GOA_KX_LAT', 0)) or LAT0)), 110540
 W_M, H_M = (LO1 - LO0) * KX, (LA1 - LA0) * KY      # metres east, metres south
 random.seed(3)
 

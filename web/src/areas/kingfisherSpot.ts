@@ -12,7 +12,7 @@ let cache: { x: number; z: number } | null | undefined;
 
 export function kingfisherAt(d: PanjimData, segs: Seg[] = []): { x: number; z: number } | null {
   if (cache !== undefined) return cache;   // placed once (the game places it with the roads, before anything else asks)
-  const [lat, lon] = d.centre, kx = 111320 * Math.cos(lat * Math.PI / 180) / T, ky = 110540 / T;
+  const [lat, lon] = d.centre, kx = 111320 * Math.cos((d.kxLat ?? lat) * Math.PI / 180) / T, ky = 110540 / T;
   const x0 = ((KF_LON - lon) * kx + d.W / 2) * T, z0 = ((lat - KF_LAT) * ky + d.H / 2) * T;
   if (!(x0 > 0 && z0 > 0 && x0 < d.W * T && z0 < d.H * T)) return (cache = null);
   if (!segs.length) return { x: x0, z: z0 };

@@ -56,6 +56,7 @@ import { Places } from './ui/places';
 import { buildStreetLife } from './world/streetlife';
 import { Signals } from './systems/signals';
 import { buildPromenade } from './world/promenade';
+import { Neighbours, nbStats } from './world/neighbours';
 import { Cows } from './entities/cows';
 import { Rentals } from './entities/rentals';
 import { donaPaulaLand, shiftDP } from './areas/donapaulaLand';
@@ -146,6 +147,9 @@ async function start() {
     }
   }
   const treeGroup = buildTrees(d, g, bi, si, blds.list); scene.add(treeGroup);
+  // the pieces of Goa round this one, drawn past its edges as the child comes near them (not on a day trip)
+  const nbrs = (d as { away?: string }).away ? null : new Neighbours(d.piece ?? { r: 0, c: 0 }, d.W, d.H, LIGHT); if (nbrs) scene.add(nbrs.group);
+  const inPiece = (x: number, z: number) => x >= 0 && z >= 0 && x < d.W * T && z < d.H * T;
   await loaderStep(88, 'Parking the cars, waking up the people…');
 
   const child = new Child(); scene.add(child.obj);
@@ -312,6 +316,8 @@ async function start() {
   const shopNames = new Set(shops.list.map(sh => sh.name));   // no business names in what the game says (places and areas only)
   const nearestPlace = (x: number, z: number) => { let best = 'here', bd = 1e9; for (const q of d.places) { if (shopNames.has(q[0])) continue; const dd = Math.hypot(q[1] * T - x, q[2] * T - z); if (dd < bd) { bd = dd; best = q[0]; } } return best; };
   plane.onLanded = (x, z) => {
+    const over = !inPiece(x, z) ? nbrs?.pieceAt(x, z) : null;   // landed on another piece of Goa: carry on there (its people, cars and tasks)
+    if (over && travelTo(over.p, over.x, over.z, false)) return;
     px = x; pz = z; child.obj.visible = true; rig.groundView(); flyBtn.textContent = '✈ Fly'; sfx.done(); document.body.classList.remove('flying');
     blds.lazy.ensure(px, pz, 700); (terrain.userData.lazy as LazyChunks).ensure(px, pz, 1500);
     hud.whisper(`Landed near ${nearestPlace(px, pz)}! The pilot waves bye-bye. "Next time pay for petrol, baba."`, 5, true);
@@ -471,7 +477,7 @@ async function start() {
   const smallStuff = [bikes.group, cows.group, pumps.group, traffic.group, drive.group, pets.group];   // (people show and hide themselves)
   const shopTag = document.createElement('div'); shopTag.id = 'shopTag'; document.body.appendChild(shopTag);
   shopTag.style.cssText = 'position:fixed;left:50%;top:14px;transform:translateX(-50%);background:#7a1e1ee6;color:#fff4d8;font:600 14px Georgia,serif;padding:4px 12px;border-radius:6px;border:2px solid #f2c230;display:none;pointer-events:none;z-index:5';
-  (window as unknown as { rk: unknown }).rk = { plane, ferries, bubbles, guide, passport, get walkTo() { return walkTo; }, look, rentals, areaMgr, cows, THREE, d, g, si, bi, signals, scene, renderer, rig, child, day, traffic, people, quests, st, move, get drive() { return drive; }, carStep: (x: number, z: number, dx: number, dz: number) => carStep(x, z, dx, dz), get pos() { return [px, pz]; }, set pos(v: number[]) { px = v[0]; pz = v[1]; } };
+  (window as unknown as { rk: unknown }).rk = { nbrs, nbStats, plane, ferries, bubbles, guide, passport, get walkTo() { return walkTo; }, look, rentals, areaMgr, cows, THREE, d, g, si, bi, signals, scene, renderer, rig, child, day, traffic, people, quests, st, move, get drive() { return drive; }, carStep: (x: number, z: number, dx: number, dz: number) => carStep(x, z, dx, dz), get pos() { return [px, pz]; }, set pos(v: number[]) { px = v[0]; pz = v[1]; } };
   // the sun's disc (a soft glowing sprite, not fogged)
   const sunDisc = (() => {
     const cv = document.createElement('canvas'); cv.width = cv.height = 128; const c = cv.getContext('2d')!;
@@ -483,7 +489,7 @@ async function start() {
   // each new day starts somewhere else in Panjim, with a different task (and the day number is kept)
   const STARTS = [...((d as { start?: string[] }).start ?? []), 'Church Square', 'Miramar', 'Fontainhas', 'Campal', 'Panjim Bazaar', 'Altinho', 'Patto'];
   let dayNo = 0;   // days played (kept in the save on this device)
-  let travellingNow = () => false;
+  let travellingNow = () => false, persist2: (key: string, x: number, z: number) => void = () => {};
   if (saved) { dayNo = saved.day; if (!arrive) day.min = saved.min; }
   const startDay = (first: boolean, before = '') => {
     const pool = d.places.filter(q => STARTS.includes(q[0]) || q[0] === 'Miramar'), pick = pool[Math.floor(Math.random() * pool.length)];
@@ -528,10 +534,14 @@ async function start() {
   const snapshot = (): SaveData => {
     const s: SaveData = { v: 1, stamps: passport.earned, finds: [...new Set([...(saved?.finds ?? []), ...disc.foundIds])], seen: { ...(saved?.seen ?? {}) }, fog: { ...(saved?.fog ?? {}) }, points: st.points, day: dayNo, min: Math.round(day.min) };
     s.seen[pieceK] = places2.list.filter(p => p.seen).map(p => p.name); s.fog[pieceK] = map.exportFog();
-    if (!pieceK.startsWith('trip:')) s.at = { piece: pieceK, x: Math.round(px), z: Math.round(pz), h: +child.heading.toFixed(2) };
+    if (!pieceK.startsWith('trip:')) {
+      const o = !inPiece(px, pz) ? nbrs?.pieceAt(px, pz) : null;   // flown over another piece of Goa: saved on that one
+      s.at = o ? { piece: o.p.key === 'r0c0' ? '' : o.p.key, x: Math.round(o.x), z: Math.round(o.z), h: +child.heading.toFixed(2) } : { piece: pieceK, x: Math.round(px), z: Math.round(pz), h: +child.heading.toFixed(2) };
+    }
     return s;
   };
   const persist = () => { if (!resetting && !travellingNow()) writeSave(snapshot()); };
+  persist2 = (key, x, z) => { if (resetting) return; const sn = snapshot(); sn.at = { piece: key === 'r0c0' ? '' : key, x: Math.round(x), z: Math.round(z), h: +child.heading.toFixed(2) }; writeSave(sn); };   // leaving for another piece: carry on there next time
   setInterval(persist, 10000); addEventListener('pagehide', persist); document.addEventListener('visibilitychange', () => { if (document.hidden) persist(); });
   passport.onReset = () => { resetting = true; clearSave(); const u = new URL(location.href); u.search = ''; location.href = u.toString(); };
   (window as unknown as { rkSave: unknown }).rkSave = { snapshot, persist };
@@ -549,21 +559,23 @@ async function start() {
   fetch(`${import.meta.env.BASE_URL}data/goa/index.json`).then(r => r.ok ? r.json() : []).then(p => { pieces = p; }).catch(() => {});
   const nextPiece = (dr: number, dc: number) => here ? pieces.find(p => p.r === here.r + dr && p.c === here.c + dc) ?? null : null;
   let travelling = false; travellingNow = () => travelling;
-  const travel = (dr: number, dc: number) => {
-    const nb = nextPiece(dr, dc); if (!nb || travelling) return false;
-    travelling = true;
-    // the same spot on the next piece's own grid (each piece is laid out round its own centre)
-    const [clat, clon] = d.centre, kx = 111320 * Math.cos(clat * Math.PI / 180), ky = 110540;
-    const lon = (px - d.W * T / 2) / kx + clon, lat = clat - (pz - d.H * T / 2) / ky;
-    const nkx = 111320 * Math.cos(nb.centre[0] * Math.PI / 180), m = 7 * T;
-    const nx = Math.max(m, Math.min(nb.W * T - m, (lon - nb.centre[1]) * nkx + nb.W * T / 2)), nz = Math.max(m, Math.min(nb.H * T - m, (nb.centre[0] - lat) * ky + nb.H * T / 2));
+  /** On to another piece of Goa, at (nx, nz) in its own metres: a short "Travelling to..." while it loads. */
+  const travelTo = (nb: PieceInfo, nx: number, nz: number, flying: boolean) => {
+    if (travelling) return false;
+    travelling = true; persist2(nb.key, nx, nz);
+    const m = 7 * T; nx = Math.max(m, Math.min(nb.W * T - m, nx)); nz = Math.max(m, Math.min(nb.H * T - m, nz));
     const u = new URL(location.href);
     u.searchParams.delete('map'); if (nb.key === 'r0c0') u.searchParams.delete('piece'); else u.searchParams.set('piece', nb.key);
     u.searchParams.set('at', `${Math.round(nx)},${Math.round(nz)}`); u.searchParams.set('h', child.heading.toFixed(2)); u.searchParams.set('t', String(Math.round(day.min))); u.searchParams.set('pts', String(st.points));
-    if (plane.flying) { u.searchParams.set('fly', '1'); u.searchParams.set('alt', String(Math.round(plane.above))); } else { u.searchParams.delete('fly'); u.searchParams.delete('alt'); }
-    showCard(`Travelling to ${nb.name}…`, plane.flying ? 'Over the next bit of Goa, baba.' : 'Next part of Goa, coming up!', 30);
+    if (flying) { u.searchParams.set('fly', '1'); u.searchParams.set('alt', String(Math.round(plane.above))); } else { u.searchParams.delete('fly'); u.searchParams.delete('alt'); }
+    showCard(flying ? `Travelling to ${nb.name}…` : `Landing in ${nb.name}…`, flying ? 'Over the next bit of Goa, baba.' : 'Meeting the people here, baba!', 30);
     setTimeout(() => { location.href = u.toString(); }, 300);
     return true;
+  };
+  const travel = (dr: number, dc: number) => {
+    const nb = nextPiece(dr, dc); if (!nb) return false;
+    // the same spot on the next piece: all of Goa is laid out on one grid, so it is just a whole piece over
+    return travelTo(nb, px - dc * d.W * T, pz + dr * d.H * T, plane.flying);
   };
   /** Over the edge? Which way (rows north, columns east), if there is a piece of Goa that way. */
   const edgeWay = (x: number, z: number, m: number): [number, number] | null => {
@@ -620,11 +632,11 @@ async function start() {
     if (plane.flying) {
       const m = input.move(), w = Math.abs(m.x) > 0.12;   // flying: the stick's sideways push banks and turns, its up and down climbs and dives
       plane.climb = Math.max(-1, Math.min(1, -m.y * (Math.abs(m.y) > 0.15 ? 1 : 0) + (input.has('r') || input.btnClimb > 0 ? 1 : 0) - (input.has('f') || input.btnClimb < 0 ? 1 : 0)));
-      const said = plane.update(dt, w ? plane.h + m.x * 1.2 : null, input.has('shift') || input.btnBoost, (x, z) => g.groundAt(x, z),
-        (x, z) => (x > T * 6 && z > T * 6 && x < (d.W - 6) * T && z < (d.H - 6) * T) || !!edgeWay(x, z, T * 6),   // more of Goa that way: fly on
-        (x, z) => { for (let r = 0; r < 160; r += 4) for (let a = 0; a < 6.28; a += r ? 4 / r : 7) { const qx = x + Math.cos(a) * r, qz = z + Math.sin(a) * r; if (move.free(qx, qz) && !g.isWet(qx, qz)) return [qx, qz]; } return null; });
+      const said = plane.update(dt, w ? plane.h + m.x * 1.2 : null, input.has('shift') || input.btnBoost, (x, z) => inPiece(x, z) ? g.groundAt(x, z) : nbrs?.groundAt(x, z) ?? 0,   // past this piece: the streamed-in land of the rest of Goa
+        (x, z) => (x > T * 6 && z > T * 6 && x < (d.W - 6) * T && z < (d.H - 6) * T) || (nbrs ? !!nbrs.pieceAt(x, z) : !!edgeWay(x, z, T * 6)),   // over Goa: fly on
+        (x, z) => { for (let r = 0; r < 160; r += 4) for (let a = 0; a < 6.28; a += r ? 4 / r : 7) { const qx = x + Math.cos(a) * r, qz = z + Math.sin(a) * r; if (inPiece(qx, qz) ? move.free(qx, qz) && !g.isWet(qx, qz) : nbrs?.wetAt(qx, qz) === false) return [qx, qz]; } return null; });
       if (said && said !== 'landed') hud.whisper(said, 3);
-      if (plane.flying) { px = plane.x; pz = plane.z; child.heading = plane.h; rig.chase(plane.h, dt * 1.5); rig.flyHeight(plane.above); const way = edgeWay(px, pz, T * 3); if (way) travel(way[0], way[1]); }   // the view swings round behind the plane; over the edge, the next piece
+      if (plane.flying) { px = plane.x; pz = plane.z; child.heading = plane.h; rig.chase(plane.h, dt * 1.5); rig.flyHeight(plane.above); if (!nbrs) { const way = edgeWay(px, pz, T * 3); if (way) travel(way[0], way[1]); } }   // the view swings round behind the plane; the rest of Goa streams in round it (no loading while flying)
     } else if (held) {
       if (bikes.riding) bikes.park(px, pz);
       if (traffic.riding) traffic.hopOff();
@@ -810,6 +822,7 @@ async function start() {
       const treeFar = high ? 0 : NEW_LOOK ? Math.min(far + 170, LIGHT ? 420 : 700) : far + 170;   // the new look's fuller trees: drawn out to where the haze takes them
       traffic.group.visible = !high;
       for (const m of treeGroup.children) { const c = m.userData.cell as [number, number] | undefined; if (c) m.visible = Math.hypot(c[0] - px, c[1] - pz) < treeFar; }
+      nbrs?.update(px, pz, far, treeFar, far + 400);
       for (const gr of smallStuff) for (const o of gr.children) o.visible = Math.hypot(o.position.x - px, o.position.z - pz) < near || o.position.lengthSq() === 0;
     }
     look.render();

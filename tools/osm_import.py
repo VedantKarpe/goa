@@ -92,7 +92,7 @@ def survey(name):
 
 
 def build(name, lat, lon, tile, inline, pins=()):
-    kx = 111320 * math.cos(math.radians(lat)) / tile
+    kx = 111320 * math.cos(math.radians(float(__import__('os').environ.get('GOA_KX_LAT', 0)) or lat)) / tile   # GOA_KX_LAT: one east-west scale for every piece of Goa, so they tile exactly
     ky = 110540 / tile
 
     def xy(la, lo):

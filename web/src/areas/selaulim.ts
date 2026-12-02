@@ -27,7 +27,7 @@ export function build(ctx: AreaContext): AreaInstance {
   // the round ("duckbill") spillway, where it really is (measured on satellite imagery: OSM does not have it): a
   // horseshoe-shaped concrete rim standing in the lake, joined to the dam by a bridge. The lake pours over the round rim
   // into the middle all the way round, and runs out through a chute under the dam.
-  const [clat, clon] = ctx.d.centre, kx = 111320 * Math.cos(clat * Math.PI / 180), ky = 110540;
+  const [clat, clon] = ctx.d.centre, kx = 111320 * Math.cos((ctx.d.kxLat ?? clat) * Math.PI / 180), ky = 110540;
   const w = (la: number, lo: number): [number, number] => [(lo - clon) * kx + ctx.d.W * T / 2, (clat - la) * ky + ctx.d.H * T / 2];
   const [jx, jz] = w(15.212669, 74.178743), [ex, ez] = w(15.212576, 74.179119);   // the dam joint, the round end
   const ax = Math.atan2(ez - jz, ex - jx), ux = Math.cos(ax), uz = Math.sin(ax), vx = -uz, vz = ux;

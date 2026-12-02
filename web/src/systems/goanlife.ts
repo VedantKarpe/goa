@@ -158,11 +158,11 @@ export class Ferries {
   onLanded: (x: number, z: number, name: string) => void = () => {};
   onBoard: (f: FerryRoute) => void = () => {};
 
-  async load(d: { centre: [number, number]; W: number; H: number }, T: number, placeName: (x: number, z: number, not?: string) => string) {
+  async load(d: { centre: [number, number]; W: number; H: number; kxLat?: number }, T: number, placeName: (x: number, z: number, not?: string) => string) {
     try {
       const r = await fetch(`${import.meta.env.BASE_URL}data/ferries.json`); if (!r.ok) return;
       const raw = await r.json() as { name: string; line: [number, number][] }[];
-      const [clat, clon] = d.centre, kx = 111320 * Math.cos(clat * Math.PI / 180), ky = 110540;
+      const [clat, clon] = d.centre, kx = 111320 * Math.cos((d.kxLat ?? clat) * Math.PI / 180), ky = 110540;
       for (const f of raw) {
         const line = f.line.map(([la, lo]) => [(lo - clon) * kx + d.W * T / 2, (clat - la) * ky + d.H * T / 2] as [number, number]);
         if (!line.every(([x, z]) => x > 0 && z > 0 && x < d.W * T && z < d.H * T)) continue;

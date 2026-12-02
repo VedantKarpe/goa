@@ -18,7 +18,7 @@ export async function buildHorizon(d: PanjimData): Promise<THREE.Group | null> {
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) h.push(f.h[Math.min(f.ny - 1, j * 2) * f.nx + Math.min(f.nx - 1, i * 2)]);
     f = { ...f, e: f.w + (f.e - f.w) * (nx - 1) * 2 / (f.nx - 1), n: f.s + (f.n - f.s) * (ny - 1) * 2 / (f.ny - 1), nx, ny, h };
   }
-  const [clat, clon] = d.centre, kx = 111320 * Math.cos(clat * Math.PI / 180), ky = 110540;
+  const [clat, clon] = d.centre, kx = 111320 * Math.cos((d.kxLat ?? clat) * Math.PI / 180), ky = 110540;
   const X = (lo: number) => (lo - clon) * kx + d.W * T / 2, Z = (la: number) => (clat - la) * ky + d.H * T / 2;
   const { nx, ny } = f, dlo = (f.e - f.w) / (nx - 1), dla = (f.n - f.s) / (ny - 1);
   const H = (i: number, j: number) => f.h[Math.max(0, Math.min(ny - 1, j)) * nx + Math.max(0, Math.min(nx - 1, i))];

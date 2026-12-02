@@ -45,7 +45,7 @@ export class Discover {
 
   /** Load every theme (a few small files); the ones missing are skipped. */
   async loadAll(): Promise<Theme[]> {
-    const [clat, clon] = this.d.centre, kx = 111320 * Math.cos(clat * Math.PI / 180), ky = 110540;
+    const [clat, clon] = this.d.centre, kx = 111320 * Math.cos((this.d.kxLat ?? clat) * Math.PI / 180), ky = 110540;
     const got = await Promise.all(THEMES.map(async ([name, col]) => {
       try {
         const r = await fetch(`${import.meta.env.BASE_URL}data/themes/${name}.json`, { cache: 'no-cache' }); if (!r.ok) return null;

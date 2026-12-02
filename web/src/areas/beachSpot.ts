@@ -8,7 +8,7 @@ export interface ShackSpot { x: number; z: number; face: number; beach: string; 
 const BEACHES: [string, number, number][] = [['Candolim', 15.5175, 73.7618], ['Calangute', 15.5440, 73.7553], ['Baga', 15.5565, 73.7512]];
 
 export function beachesOn(d: PanjimData): Beach[] {
-  const [lat, lon] = d.centre, kx = 111320 * Math.cos(lat * Math.PI / 180) / T, ky = 110540 / T;
+  const [lat, lon] = d.centre, kx = 111320 * Math.cos((d.kxLat ?? lat) * Math.PI / 180) / T, ky = 110540 / T;
   return BEACHES.map(([name, la, lo]) => ({ name, x: ((lo - lon) * kx + d.W / 2) * T, z: ((lat - la) * ky + d.H / 2) * T }))
     .filter(b => b.x > 0 && b.z > 0 && b.x < d.W * T && b.z < d.H * T);
 }

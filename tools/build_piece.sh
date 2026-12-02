@@ -6,6 +6,7 @@
 # files are removed after each piece (the disk is small); the downloads in data/goa/ stay.
 set -e
 export PYTHONIOENCODING=utf-8 PYTHONUTF8=1
+export GOA_KX_LAT=15.504804   # every piece drawn at the home map's east-west scale: they tile exactly
 cd "$(dirname "$0")/.."
 mkdir -p web/public/data/goa
 cp rakhondar.html /tmp/rakhondar.home.html 2>/dev/null || true

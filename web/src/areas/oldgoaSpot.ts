@@ -15,7 +15,7 @@ const LL: Record<keyof Omit<OldGoa, 'centre'>, [number, number, number, string[]
 let cache: OldGoa | null | undefined;
 export function oldGoaAt(d: PanjimData): OldGoa | null {
   if (cache !== undefined) return cache;
-  const [lat, lon] = d.centre, kx = 111320 * Math.cos(lat * Math.PI / 180) / T, ky = 110540 / T;
+  const [lat, lon] = d.centre, kx = 111320 * Math.cos((d.kxLat ?? lat) * Math.PI / 180) / T, ky = 110540 / T;
   const out: Partial<OldGoa> = {};
   for (const [k, [la, lo, r, names]] of Object.entries(LL) as [keyof typeof LL, typeof LL[keyof typeof LL]][]) {
     const n = d.named?.find(q => names.some(m => m.toLowerCase() === q[1].toLowerCase()));
