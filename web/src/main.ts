@@ -32,6 +32,8 @@ import { Guide } from './ui/guide';
 import { Passport } from './ui/passport';
 import { Discover } from './ui/discover';
 import { Plane } from './entities/plane';
+import { PhotoMode } from './ui/photo';
+import { showStart, seenStart } from './ui/start';
 import { loadSave, writeSave, clearSave, type SaveData } from './systems/save';
 import { townProfile, townCast } from './systems/town';
 import { Obstacles, carCircles } from './systems/obstacles';
@@ -341,6 +343,7 @@ async function start() {
     if (k === 'n') day.min = day.night ? 7 * 60 : 19 * 60 + 30;
     if (k === 't') talk();
     if (k === 'j') passport.toggle();
+    if (k === 'c') { if (photo.on) photo.close(); else photo.open(); }
     if (k === 'f') { if (!plane.flying) lift(); }
     if (k === 'y') fly();
     if (k === 'l') st.lamp = !st.lamp;
@@ -371,6 +374,13 @@ async function start() {
     for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, () => { input.btnBoost = false; }); }
   btn('bHome', () => rig.reset()); btn('bTiltD', () => rig.tiltBy(-0.12)); btn('bTiltU', () => rig.tiltBy(0.12));
   btn('bTalk', () => { if (!plane.flying) talk(); }); btn('bLift', () => { if (!plane.flying) lift(); }); btn('bFly', fly);
+  // ⋯ on phones: the rest of the buttons; picking one folds them away again
+  btn('bMore', () => document.body.classList.toggle('more'));
+  for (const b of document.querySelectorAll('.act .opt')) b.addEventListener('click', () => document.body.classList.remove('more'));
+  // photo mode: a postcard to keep or share
+  const photo = new PhotoMode({ canvas: renderer.domElement, render: () => look.render(), town: () => townEl.textContent ?? 'Goa', turn: r => rig.turn(r), zoom: s => rig.zoom(s),
+    me: on => { child.obj.visible = on && !drive.riding && !plane.flying; plane.obj.visible = on && plane.flying; }, onShot: () => passport.give('photo') });
+  btn('bPhoto', () => photo.open());
   btn('bAuto', () => {
     if (!drive.riding) return;
     if (drive.auto) { drive.auto = null; hud.whisper('Auto drive off. You have the wheel.', 2); return; }
@@ -562,7 +572,15 @@ async function start() {
     move.obs = obs; move.alive = c => !(c.tag && typeof c.tag === 'object' && 'start' in (c.tag as object)) || (c.tag as { mesh: unknown }).mesh !== null;   // a kerb car driven away is gone
   }
   await loaderStep(100, 'Aao, welcome to Goa!'); hideLoader();
+  // the start screen over the live town (once a visit; travelling on goes straight in)
+  let title = false;
+  if (!seenStart()) {
+    title = true; document.body.classList.add('title');
+    showStart({ carry: saved ? `Day ${dayNo + 1}, near ${nearestPlace(px, pz)}` : null, onPlay: () => { title = false; document.body.classList.remove('title'); unlockAudio(); }, onFresh: () => passport.onReset() });
+  }
   const frame = (dt: number) => {
+    if (title) rig.turn(dt * 0.07);   // the start screen: the camera circles slowly
+    photo.update(dt);
     const night = day.night;
     // a night passes three times faster than a day
     day.rate = night ? 3 : 2;

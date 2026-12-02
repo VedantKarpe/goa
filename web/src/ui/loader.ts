@@ -15,7 +15,7 @@ export function showLoader() {
   const el = document.getElementById('loading'); if (!el) return;
   el.innerHTML = `<div style="text-align:center;width:min(86vw,420px)">
       <div style="font:700 clamp(34px,9vw,52px)/1.05 Georgia,serif;color:#fff4d8;letter-spacing:.01em;text-shadow:0 3px 18px rgba(0,0,0,.35)">Virtual Goa</div>
-      <div style="margin:8px 0 26px;color:#f6d9a8;font-size:14px;letter-spacing:.06em">PANJIM · MIRAMAR · DONA PAULA · OLD GOA</div>
+      <div style="margin:8px 0 26px;color:#f6d9a8;font-size:14px;letter-spacing:.06em">FROM PERNEM TO CANACONA</div>
       <div style="height:10px;border-radius:999px;background:rgba(255,244,216,.18);overflow:hidden;box-shadow:inset 0 1px 3px rgba(0,0,0,.3)"><i id="ldBar" style="display:block;height:100%;width:2%;border-radius:999px;background:linear-gradient(90deg,#f2c230,#ff8a3d);transition:width .35s ease"></i></div>
       <div id="ldLabel" style="margin-top:12px;color:#fff4d8;font-size:15px">Fetching the map of Goa…</div>
       <div id="ldTip" style="margin-top:28px;color:#f6d9a8;font-size:13.5px;line-height:1.45;min-height:40px;opacity:.9"></div>

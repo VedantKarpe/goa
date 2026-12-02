@@ -70,6 +70,40 @@
   <style>
   button, .btns, .act, #audioBtns, #stick, canvas { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
   #bBoost { display: none; } body.flying #bBoost { display: inline-block; background: #ffd27a !important; }
+
+  /* the phone's row: the everyday buttons, and the rest behind ⋯ */
+  #bMore { display: none; }
+  @media (max-width: 700px) {
+    #bMore { display: inline-flex; align-items: center; order: 9; font-size: 18px !important; }
+    #bFly { order: 3; } #bDisc { order: 4; }
+    .act .opt { display: none; }
+    body.more .act { flex-wrap: wrap; overflow: visible; bottom: 20px; }
+    body.more .act .opt { display: inline-flex; align-items: center; order: 10; }
+    #guide { top: 96px; }
+  }
+  /* photo mode: nothing on screen but the camera bar */
+  body.photo .act, body.photo .btns, body.photo #stats, body.photo #objective, body.photo #say, body.photo #map, body.photo #town, body.photo #mapBtn, body.photo #mapX,
+  body.photo #audioBtns, body.photo #guide, body.photo #bubbles, body.photo #arrow, body.photo #danger, body.photo #help, body.photo #stick, body.photo #stickGhost,
+  body.photo #credit, body.photo #perf, body.photo #place, body.photo #dcard, body.photo #discover, body.photo #passport, body.photo #places, body.photo #stampToast { display: none !important; }
+  #photoBar { display: none; position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); gap: 9px; align-items: center; z-index: 40; background: rgba(10,16,32,.5); padding: 8px 12px; border-radius: 999px; }
+  body.photo #photoBar { display: flex; }
+  #photoBar button { width: 42px; height: 42px; border-radius: 50%; border: 1px solid rgba(255,255,255,.5); background: rgba(10,16,32,.6); color: #fff; font-size: 19px; cursor: pointer; touch-action: none; }
+  #photoBar .shot { width: 64px; height: 64px; background: rgba(255,255,255,.25); border: 3px solid #fff; padding: 0; } #photoBar .shot i { display: block; width: 48px; height: 48px; margin: auto; border-radius: 50%; background: #fff; }
+  .flash { position: fixed; inset: 0; background: #fff; z-index: 60; pointer-events: none; animation: flashOut .4s forwards; } @keyframes flashOut { from { opacity: .9 } to { opacity: 0 } }
+  #photoView { display: none; position: fixed; inset: 0; z-index: 55; background: rgba(5,8,16,.88); align-items: center; justify-content: center; }
+  #photoView.open { display: flex; } #photoView .pv { display: flex; flex-direction: column; gap: 14px; align-items: center; }
+  #photoView img { max-width: 92vw; max-height: 74vh; box-shadow: 0 10px 40px rgba(0,0,0,.6); transform: rotate(-1.2deg); }
+  #photoView .pa { display: flex; gap: 10px; } .pbtn { font: 700 15px Mukta, sans-serif; padding: 9px 18px; border-radius: 999px; border: 0; background: #fff4d8; color: #1a1410; text-decoration: none; cursor: pointer; } .pbtn.share { background: #1f8fc4; color: #fff; }
+  /* the start screen, over the live town */
+  #start { position: fixed; inset: 0; z-index: 45; display: flex; align-items: flex-end; justify-content: center; background: linear-gradient(180deg, rgba(20,24,50,.5) 0%, rgba(20,24,50,0) 32%, rgba(20,24,50,0) 50%, rgba(20,24,50,.78) 100%); transition: opacity .5s; }
+  #start.gone { opacity: 0; pointer-events: none; }
+  #start .sc { text-align: center; padding: 0 16px 9vh; color: #fff4d8; }
+  #start h1 { font: 700 clamp(42px, 11vw, 74px)/1 Georgia, serif; margin: 0; text-shadow: 0 3px 18px rgba(0,0,0,.55); }
+  #start .sub { margin: 8px 0 22px; color: #f6d9a8; font-size: 16px; }
+  #start .go { font: 700 20px Mukta, sans-serif; padding: 12px 40px; border-radius: 999px; border: 0; background: #f2c230; color: #1a1410; cursor: pointer; box-shadow: 0 6px 20px rgba(0,0,0,.35); }
+  #start .carry { margin: 10px 0 6px; font-size: 14px; } #start .fresh { font: 600 13px Mukta, sans-serif; background: none; border: 1px solid rgba(255,244,216,.5); color: #fff4d8; border-radius: 999px; padding: 4px 14px; cursor: pointer; }
+  #start .small { margin-top: 18px; font-size: 12.5px; color: rgba(255,244,216,.75); }
+  body.title .act, body.title .btns, body.title #guide, body.title #say, body.title #objective, body.title #stickGhost, body.title #stick, body.title #map, body.title #town, body.title #mapBtn { visibility: hidden; }
   #places .sec { color: var(--muted); font-size: 12px; letter-spacing: .05em; text-transform: uppercase; margin: 10px 4px 2px; }
   #places .pl em { display: block; }
   #mapX { position: fixed; z-index: 8; display: none; top: 76px; right: max(14px, calc(50% - min(46vw, 450px) + 8px)); font: 600 14px Mukta, sans-serif; color: #ece4cf; background: rgba(10,16,32,.9); border: 1px solid rgba(236,228,207,.4); border-radius: 999px; padding: 4px 12px; cursor: pointer; }
@@ -177,7 +211,7 @@
   <canvas id="map" title="Map of Panjim (tap to open)"></canvas>
   <div class="hud" id="help">WASD: walk · Shift: run · click, then move the mouse: look around (Esc frees it) · Q/E, Z/X: turn · wheel/±: zoom · T: talk · F: lift · L: torch · [ ]: tilt · 0: reset view · P: places · M: map · N: skip to night/day</div>
   <button id="mapX" aria-label="Close the map">✕ Close</button><button id="mapBtn" aria-label="Open the map of this town"></button><button id="town" aria-label="Open the map of this town"></button><div id="stick"><i></i></div><div id="places"></div><div id="arrow"></div>
-  <div class="act"><button id="bAuto" style="display:none">Auto drive</button><button id="bWhat">What's on</button><button id="bFly">✈ Fly</button><button id="bDisc">🧭 Trail</button><button id="bPass">🛂 Passport</button><button id="bShare" style="border-color:rgba(95,216,200,.6);color:#a8f0e6">Share your story</button><button id="bTalk">Talk</button><button id="bLift">Lift</button></div>
+  <div class="act"><button id="bAuto" style="display:none">Auto drive</button><button id="bWhat" class="opt">What's on</button><button id="bFly">✈ Fly</button><button id="bDisc">🧭 Trail</button><button id="bPass" class="opt">🛂 Passport</button><button id="bPhoto" class="opt">📷 Photo</button><button id="bShare" class="opt" style="border-color:rgba(95,216,200,.6);color:#a8f0e6">Share your story</button><button id="bTalk">Talk</button><button id="bLift">Lift</button><button id="bMore" aria-label="More">⋯</button></div>
   <div class="vignette"></div>
   <div class="btns"><button id="bBoost" aria-label="Fly faster" title="Fly faster (Shift)">⏩</button><button id="bHome" aria-label="Reset the view" title="Reset the view (0)">⌂</button><button id="bTiltD" aria-label="Tilt down">⤓</button><button id="bTiltU" aria-label="Tilt up">⤒</button><button id="bL" aria-label="Turn the view left" title="Turn left">↺</button><button id="bR" aria-label="Turn the view right" title="Turn right">↻</button><button id="bOut" aria-label="Zoom out" title="Zoom out">−</button><button id="bIn" aria-label="Zoom in" title="Zoom in">+</button></div>
   <script type="module" src="/src/main.ts"></script>
