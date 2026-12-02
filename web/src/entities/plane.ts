@@ -85,7 +85,7 @@ export class Plane {
     const nx = this.x + Math.cos(this.h) * 400, nz = this.z + Math.sin(this.h) * 400;
     if (!inside(nx, nz) && this.phase !== 'down') { turn = 0.9; msg = msg ?? 'That much only we have built, baba. Turning back over Goa!'; }
     this.h += turn * dt;
-    this.bank += (-turn * 0.7 - this.bank) * Math.min(1, dt * 3);
+    this.bank += (turn * 0.95 - this.bank) * Math.min(1, dt * 3);   // lean into the turn (right turn: right wing down)
     const step = this.phase === 'down' ? this.speed * 0.4 : this.speed;
     if (inside(this.x + Math.cos(this.h) * step * dt, this.z + Math.sin(this.h) * step * dt)) { this.x += Math.cos(this.h) * step * dt; this.z += Math.sin(this.h) * step * dt; }
     const pitch = this.phase === 'up' ? 0.18 : this.phase === 'down' ? -0.08 : this.climb * 0.2;
