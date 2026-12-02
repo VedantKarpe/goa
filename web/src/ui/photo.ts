@@ -5,6 +5,8 @@ export interface PhotoHooks {
   canvas: HTMLCanvasElement;
   /** Draw one frame now (so the canvas holds the picture). */
   render: () => void;
+  /** Draw at high detail for the shot (true), then back (false). */
+  hiRes?: (on: boolean) => void;
   /** Where we are (the town's name, for the postcard). */
   town: () => string;
   turn: (dir: number) => void; zoom: (steps: number) => void;
@@ -50,11 +52,32 @@ export class PhotoMode {
   update(dt: number) { if (this.on && this.held) this.h.turn(this.held * dt * 0.9); }
 
   private shoot() {
-    this.h.render();
+    this.h.hiRes?.(true); this.h.render();
     const src = this.h.canvas, flash = document.createElement('div'); flash.className = 'flash'; document.body.appendChild(flash); setTimeout(() => flash.remove(), 400);
+    const data = src.toDataURL('image/jpeg', 0.95);
+    this.h.hiRes?.(false); this.h.render();
     const img = new Image();
     img.onload = () => this.postcard(img);
-    img.src = src.toDataURL('image/jpeg', 0.94);
+    img.src = data;
+  }
+
+  /** The 3D look: a tilt-shift, as if Goa were a model on a table. The band through the middle stays sharp and the top
+   *  and bottom melt into a soft blur, with the corners a little darker. */
+  private diorama(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) {
+    const blur = (src: CanvasImageSource, k: number) => {   // shrink and grow back: a soft blur that works on every phone
+      const sm = document.createElement('canvas'); sm.width = Math.max(1, Math.round(w / k)); sm.height = Math.max(1, Math.round(h / k));
+      const sc = sm.getContext('2d')!; sc.imageSmoothingQuality = 'high'; sc.drawImage(src, x, y, w, h, 0, 0, sm.width, sm.height);
+      const out = document.createElement('canvas'); out.width = w; out.height = h; const oc = out.getContext('2d')!;
+      oc.imageSmoothingQuality = 'high'; oc.drawImage(sm, 0, 0, w, h); return out;
+    };
+    const soft = blur(c.canvas, 7), sc = soft.getContext('2d')!;
+    const mid = 0.56, g = sc.createLinearGradient(0, 0, 0, h);   // sharp round 56% down (where the child or the plane is)
+    g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(Math.max(0, mid - 0.3), 'rgba(0,0,0,0.85)'); g.addColorStop(mid - 0.12, 'rgba(0,0,0,0)');
+    g.addColorStop(mid + 0.12, 'rgba(0,0,0,0)'); g.addColorStop(Math.min(1, mid + 0.32), 'rgba(0,0,0,0.85)'); g.addColorStop(1, 'rgba(0,0,0,1)');
+    sc.globalCompositeOperation = 'destination-in'; sc.fillStyle = g; sc.fillRect(0, 0, w, h);
+    c.drawImage(soft, x, y);
+    const v = c.createRadialGradient(x + w / 2, y + h * mid, Math.min(w, h) * 0.35, x + w / 2, y + h * mid, Math.hypot(w, h) * 0.62);
+    v.addColorStop(0, 'rgba(20,12,0,0)'); v.addColorStop(1, 'rgba(20,12,0,0.32)'); c.fillStyle = v; c.fillRect(x, y, w, h);
   }
 
   private postcard(img: HTMLImageElement) {
@@ -66,6 +89,7 @@ export class PhotoMode {
     const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch; const c = cv.getContext('2d')!;
     c.fillStyle = '#fbf3e0'; c.fillRect(0, 0, cw, ch);
     c.drawImage(img, 0, sy0, img.width, sh, pad, pad, W, H0);
+    this.diorama(c, pad, pad, W, H0);
     c.strokeStyle = 'rgba(80,60,30,.25)'; c.lineWidth = 2; c.strokeRect(pad, pad, W, H0);
     // the stamp, top right over the picture: a perforated square with a palm and "GOA"
     const s = Math.round(Math.min(W, H0) * 0.15), sx = cw - pad - s - Math.round(s * 0.2), sy = pad + Math.round(s * 0.2);

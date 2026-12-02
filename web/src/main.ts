@@ -408,7 +408,13 @@ async function start() {
   addEventListener('pointerdown', e => { if (document.body.classList.contains('more') && !(e.target as Element).closest?.('.act .opt, #bMore')) document.body.classList.remove('more'); }, true);   // a tap anywhere else folds it away
   // photo mode: a postcard to keep or share
   const photo = new PhotoMode({ canvas: renderer.domElement, render: () => look.render(), town: () => townEl.textContent ?? 'Goa', turn: r => rig.turn(r), zoom: s => rig.zoom(s),
-    me: on => { child.obj.visible = on && !drive.riding && !plane.flying; plane.obj.visible = on && plane.flying; }, onShot: () => passport.give('photo') });
+    me: on => { child.obj.visible = on && !drive.riding && !plane.flying; plane.obj.visible = on && plane.flying; }, onShot: () => passport.give('photo'),
+    // the shot itself: drawn at about 2160 pixels on the long side (shrunk to the postcard's 1080, so every edge is smooth)
+    hiRes: on => {
+      const w = app.clientWidth, h = app.clientHeight;
+      if (on) { const pr = Math.min(4, Math.max(renderer.getPixelRatio(), 2160 / Math.max(w, h, 1))); renderer.setPixelRatio(pr); renderer.setSize(w, h, false); look.shoot(true, pr); }
+      else { renderer.setPixelRatio(pixelMode ? pixelPR() : basePR); look.shoot(false); resize(); }
+    } });
   btn('bPhoto', () => photo.open());
   // food of Goa: from the poder, the bhaji stall, the shacks, the beach aunties and the cafés (a passport collection)
   passport.addTheme('Food of Goa', FOODS.map(f => ({ id: 'food:' + f.id, name: f.name, icon: f.icon })));

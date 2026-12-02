@@ -136,6 +136,20 @@ export class Look {
     if (this.bloom) { this.bloom.strength = 0.2 + dark * 0.25; this.bloom.threshold = 0.95 - dark * 0.08; }   // only the lamps themselves glow, not what they light
   }
 
+  /** The photo: for the one frame of a shot, draw at `pr` pixels a point (about 2160 on the long side), with smooth edges
+   *  (not on phones: the memory) and the glow, then back to the game's own settings. */
+  shoot(on: boolean, pr = 2) {
+    if (!this.composer) return;
+    const c = this.composer as unknown as { renderTarget1: THREE.WebGLRenderTarget; renderTarget2: THREE.WebGLRenderTarget };
+    const [w, h, p0] = this.size;
+    for (const t of [c.renderTarget1, c.renderTarget2]) { t.samples = on ? (LIGHT ? 0 : 4) : (LIGHT ? 0 : 4); t.dispose(); }
+    if (this.bloom) this.bloom.enabled = on ? true : !LIGHT;
+    if (on) {
+      this.composer.setPixelRatio(pr); this.composer.setSize(w, h);
+      if (this.paint) this.paint.uniforms.px.value.set(1 / (w * pr), 1 / (h * pr));
+    } else this.setSize(w, h, p0);
+  }
+
   setSize(w: number, h: number, pr: number) {
     if (!this.composer) return;
     this.size = [w, h, pr];
