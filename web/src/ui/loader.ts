@@ -3,16 +3,18 @@
 // map downloads and the town is built. Everything is CSS and small inline SVG: no images to wait for.
 import './loader.css';
 
-const TIPS = [
-  'Feed a street dog three biscuits and it is your friend for the day.',
-  'Stand by any parked car and press Drive. Watch out for the rental Thars, patrao!',
-  'Tap the little map to see what is on in Goa.',
-  'Talk to the people with a ! over their heads: they need a hand.',
-  'Old Goa is far, patrao. Take a car, or a pilot.',
-  'Own a café or a homestay? Share its story with @goabuilder.',
-  'Susegad, men. Goa is not going anywhere.',
-  'Hear the pao-wala\'s pom-pom? Fresh poi, still warm.',
-  'Kitem re? Lost? Open the map and follow the river.',
+// Each line is said by the one it suits: 0 the poder (bread man), 1 the nustekann (fish seller), 2 the uncle.
+// Plain and true to the game: no brands, no handles, nothing a visitor could take the wrong way.
+const TIPS: [number, string][] = [
+  [0, 'Pom-pom! That is my horn. Fresh poi every morning, patrao.'],
+  [1, 'Tap the little map to see what is on in Goa today.'],
+  [2, 'Susegad, patrao. Goa is not going anywhere.'],
+  [0, 'Stand by a street dog and talk: three biscuits and it walks with you all day.'],
+  [1, 'Lost? Open the big map and tap to set a waypoint.'],
+  [2, 'See someone with a ! over their head? Go and talk to them.'],
+  [0, 'Old Goa is far from here. Take a car, or fly.'],
+  [1, 'Walk up to any parked car and press Drive.'],
+  [2, 'Take a photo and send your friends a postcard from Goa.'],
 ];
 
 /** The real caricatures, when we have them: one image per character slot (poder, nustekann, uncle), each a small
@@ -154,10 +156,10 @@ export function showLoader() {
   const tip = document.getElementById('ldTip')!, people = [...el.querySelectorAll<HTMLElement>('.ld-gang > div')];
   let i = Math.floor(Math.random() * TIPS.length);
   const next = () => {
-    const who = i % GANG.length;
+    const [who, line] = TIPS[i++ % TIPS.length];
     people.forEach((p, k) => p.classList.toggle('talk', k === who));
     tip.style.setProperty('--tail', `${(who + .5) / GANG.length * 100}%`);
-    tip.innerHTML = `<b>${GANG[who].name}:</b> `; tip.append(TIPS[i++ % TIPS.length]);
+    tip.innerHTML = `<b>${GANG[who].name}:</b> `; tip.append(line);
   };
   next(); tipT = window.setInterval(next, 3500);
 }

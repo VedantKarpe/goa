@@ -5,10 +5,11 @@ public ones) its name, so the game can give it its real form instead of a plain 
     python tools/civic_tags.py NAME [--json FILE]     NAME: a piece (r1c0, read from data/goa/NAME.osm.json.gz) or goa3
                                                     (the home map, web/public/data/panjim.json, from data/goa3.osm.json)
 
-A building in the map's `b` list gets a sixth field: [class, levels, height m, roof shape, name, main]
+A building in the map's `b` list gets a sixth field: [class, levels, height m, roof shape, name, main, type]
   class   '' (only its tags carried: height / roof), church, chapel, temple, mosque, fort, civic, market, school, college,
           hospital, station
   main    1: the building itself is tagged (or the biggest of a tagged campus), 0: one of the other halls on that campus
+  type    its OpenStreetMap building type when that means a flat concrete roof in Goa (apartments, commercial, hotel...), else ''
 The tags may sit on the building's own outline, on a point inside it (a church mapped as a pin on a traced footprint),
 or on the grounds around it (a school's campus). A fort's walls are added as their own entry: its outline, class fort.
 Run it again at any time: what it wrote before is replaced.
@@ -112,18 +113,22 @@ def annotate(d: dict, els: list) -> dict:
                     seen.add(k); p = polys[k]
                     if inpoly(ring, sum(q[0] for q in p) / len(p), sum(q[1] for q in p) / len(p)): yield k
     rec = {}   # building index -> record
+    # building types that in Goa are nearly always flat concrete (RCC) roofs: kept as the record's 7th field
+    FLAT_TYPES = {'apartments', 'commercial', 'retail', 'office', 'hotel', 'industrial', 'school', 'hospital', 'warehouse', 'university', 'college', 'public', 'government', 'civic', 'dormitory', 'supermarket'}
     RANK = {'fort': 0, 'church': 1, 'temple': 1, 'mosque': 1, 'chapel': 2, 'civic': 3, 'station': 3, 'market': 3, 'hospital': 4, 'college': 4, 'school': 5, '': 9}
     def put(k, cls, t, main):
         if k is None: return
+        bt = t.get('building', '') if t.get('building', '') in FLAT_TYPES else ''
         old = rec.get(k)
         if old and (RANK[old[0]], -old[5]) <= (RANK[cls], -main) and not (old[0] == cls and main > old[5]):
             # keep the stronger claim, but let the building's own tags fill in what it lacks
             if not old[1] and num(t.get('building:levels')): old[1] = num(t.get('building:levels'))
             if not old[2] and num(t.get('height') or t.get('building:height')): old[2] = num(t.get('height') or t.get('building:height'))
             if not old[3] and t.get('roof:shape'): old[3] = t['roof:shape']
+            if bt and not old[6]: old[6] = bt
             return
         nm = t.get('name', '') if cls in NAMED_CLASSES else ''
-        rec[k] = [cls, num(t.get('building:levels')), round(num(t.get('height') or t.get('building:height')), 1), t.get('roof:shape', ''), nm, main]
+        rec[k] = [cls, num(t.get('building:levels')), round(num(t.get('height') or t.get('building:height')), 1), t.get('roof:shape', ''), nm, main, bt]
     forts = []
     # 1. outlines tagged themselves; 2. points inside an outline; 3. grounds around outlines (campuses, temple yards)
     for e in els:
@@ -142,7 +147,7 @@ def annotate(d: dict, els: list) -> dict:
                     forts.append((r, t))
             continue
         if 'building' in t and t['building'] != 'no':
-            if not cls and not (t.get('roof:shape') or t.get('height') or t.get('building:height')): continue
+            if not cls and not (t.get('roof:shape') or t.get('height') or t.get('building:height') or t.get('building:levels') or t['building'] in FLAT_TYPES): continue
             r = rt[0]; cx, cy = sum(q[0] for q in r) / len(r), sum(q[1] for q in r) / len(r)
             put(at(cx, cy), cls, t, 1)
         elif cls:
@@ -163,7 +168,7 @@ def annotate(d: dict, els: list) -> dict:
     for *_, r, t in kept:
         a = abs(sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(r, r[1:] + r[:1]))) / 2 * d['tile'] ** 2
         if r[0] == r[-1]: r = r[:-1]
-        B.append([[round(v, 3) for q in r for v in q], 0, 0, round(a), 0, ['fort', 0, num(t.get('height')), '', t.get('name', ''), 2]])
+        B.append([[round(v, 3) for q in r for v in q], 0, 0, round(a), 0, ['fort', 0, num(t.get('height')), '', t.get('name', ''), 2, '']])
     return d
 
 

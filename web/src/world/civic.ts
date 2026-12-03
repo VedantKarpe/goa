@@ -9,7 +9,7 @@ import { solid, rectOf, rectRoof, skirtRoof, hipRoof, convex } from './buildings
 import type { Ground } from './data';
 
 /** The record tools/civic_tags.py adds to a building: class, levels, height m, roof shape, name, main (1 itself / 2 fort walls / 0 a campus hall). */
-export type CivicRec = [string, number, number, string, string, number];
+export type CivicRec = [string, number, number, string, string, number, string?];   // ... and its OpenStreetMap building type when that means a flat roof
 export type Cls = 'church' | 'chapel' | 'temple' | 'mosque' | 'fort' | 'civic' | 'market' | 'school' | 'college' | 'hospital' | 'station' | '';
 
 const WHITE = 0xf6f2e8, BAND = 0xe0d4b8, DARK = 0x2a2220, GOLD = 0xe8b830, LATERITE = 0x9c5a3a, LATERITE_TOP = 0x7c4430;

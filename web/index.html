@@ -218,6 +218,15 @@
     #town { z-index: 6; }
     .btns { bottom: 160px; }
   }
+  /* every panel's close button: one size and look, top right, big enough for a thumb */
+  #keys .x, #places .x, #passport .x, #discover .x, #dcard .x, #trip .x, #photoView .x, #evcard [data-x], #share [data-x] {
+    position: absolute !important; top: 6px !important; right: 6px !important; width: 44px !important; height: 44px !important; padding: 0 !important;
+    display: grid !important; place-items: center; font: 700 20px/1 Mukta, sans-serif !important; color: #fff !important;
+    background: rgba(10,16,32,.78) !important; border: 1px solid rgba(236,228,207,.45) !important; border-radius: 50% !important; cursor: pointer; z-index: 2; }
+  #keys .x:hover, #places .x:hover, #passport .x:hover, #discover .x:hover, #dcard .x:hover, #trip .x:hover, #photoView .x:hover, #evcard [data-x]:hover, #share [data-x]:hover { background: rgba(200,60,60,.9) !important; }
+  #photoView .x { position: fixed !important; top: max(12px, env(safe-area-inset-top)) !important; right: 12px !important; }
+  #places .ph, #passport .ph, #discover .ph, #trip .th { padding-right: 56px !important; } #dcard .dh { padding-right: 48px !important; }
+  #mapX { min-height: 44px; padding: 0 16px; } body.more #bMore { font-size: 0 !important; } body.more #bMore::after { content: '✕'; font-size: 20px; }
 </style>
   <div id="loading">Loading Goa…</div>
   <div class="hud" id="stats"></div><div id="audioBtns"><button id="bSound" aria-label="Sound on or off" title="Sound">🔊</button><button id="bMusic" aria-label="Music on or off" title="Music">🎵</button><button id="bPixel" class="off" aria-label="Pixel-art look on or off" title="Pixel-art look">▦</button></div>

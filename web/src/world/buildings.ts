@@ -316,6 +316,15 @@ export function buildBuildings(d: PanjimData, g: Ground, segs: { ax: number; az:
   let geos: THREE.BufferGeometry[] = [];
   const fq = d.places.find(q => q[0] === 'Fontainhas'), QX = (fq?.[1] ?? -99) * T, QZ = (fq?.[2] ?? -99) * T, QR = 180;
   const roofFlat = new THREE.Color(0xb8b2a4), roofTile = new THREE.Color(0xa8432a), white = new THREE.Color(0xfaf8f2), ochre = new THREE.Color(0xecd6a0);
+  // how built-up the ground round a point is (buildings a hectare, over 300 m): towns are mostly flat concrete roofs,
+  // villages mostly Mangalore tiles
+  const DC = 100, dens = new Map<number, number>();
+  for (const e of d.b) { const f = e[0], n = f.length / 2; let cx = 0, cy = 0; for (let i = 0; i < f.length; i += 2) { cx += f[i]; cy += f[i + 1]; } const k = Math.floor(cx / n * T / DC) * 65536 + Math.floor(cy / n * T / DC); dens.set(k, (dens.get(k) ?? 0) + 1); }
+  const flatShare = (x: number, z: number) => {
+    const i = Math.floor(x / DC), j = Math.floor(z / DC); let s = 0;
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) s += dens.get((i + a) * 65536 + j + b) ?? 0;
+    return 0.2 + 0.55 * Math.max(0, Math.min(1, (s / 9 - 10) / 25));   // a village a fifth flat; a town centre three quarters
+  };
   // real footprints (Overture) stay as they are; ?plain: the old boxes, for comparisons
   (location.search.includes('plain') || d.ovt ? d.b : terraces(d.b, d.named ?? [], fq ? [fq[1], fq[2]] : undefined)).forEach(   // ?plain: the old boxes, for comparisons
     (e, idx) => {
@@ -362,7 +371,12 @@ export function buildBuildings(d: PanjimData, g: Ground, segs: { ax: number; az:
     // tiled hip roofs on houses, the old public buildings and the churches; flat on modern blocks and temples
     if (NEW_LOOK) wall.lerp(LIME, kind || style ? 0.1 : 0.24);   // the new look: lime-washed, sun-faded Goan colours rather than toy primaries
     const roofShape = rec?.[3] ?? '';
-    const tiled = look ? look.roof === 'tile' : roofShape ? /gabled|hipped|pyramidal|half-hipped|mansard|gambrel|skillion/.test(roofShape) : quarter || style === 'pub' || style === 'church' || (!kind && !style && area < 1400);
+    // the roof: what OpenStreetMap says; else flat on blocks of flats, shops, offices, hotels, schools and anything of 3
+    // storeys or more; else, house by house, mostly flat in a town and mostly tiled in a village (the same every visit:
+    // decided by where the house stands)
+    const btype = rec?.[6] ?? '', pick = (((Math.round(mx) * 73856093) ^ (Math.round(mz) * 19349663)) >>> 0) % 1000 / 1000;
+    const tiled = look ? look.roof === 'tile' : roofShape ? /gabled|hipped|pyramidal|half-hipped|mansard|gambrel|skillion/.test(roofShape)
+      : quarter || style === 'pub' || style === 'church' ? true : kind || style || btype || storeys >= 3 || area >= 1400 ? false : pick >= flatShare(mx, mz);
     const into = geos;   // this building's square
     jobsFor(geos).push(() => {
       const geos = into;
@@ -399,6 +413,11 @@ export function buildBuildings(d: PanjimData, g: Ground, segs: { ax: number; az:
       else if (NEW_LOOK && !kind && style !== 'church' && style !== 'temple' && convex(p) && p.length <= 8) {
         const flats = style === 'modern' || storeys >= 3 && area > 250;
         if (flats || area < 700) goanDetails(geos, p, base, h, storeys, flats, front, tiled ? roofTile : roofFlat, idx, fd);
+        if (!tiled && !flats && area > 40 && area < 700) {   // a flat concrete roof: the black water tank, and on some a stair room
+          const tk = (pick * 7919) % 1, sx = cx + (p[0][0] - cx) * 0.45, sz = cz + (p[0][1] - cz) * 0.45;
+          geos.push(solid(new THREE.CylinderGeometry(0.75, 0.75, 1.3, 10).translate(sx, base + h + 0.65, sz), 0x1e1e1e));
+          if (tk < 0.5) { const q = p[Math.floor(p.length / 2)], rx = cx + (q[0] - cx) * 0.35, rz = cz + (q[1] - cz) * 0.35; geos.push(solid(new THREE.BoxGeometry(2.6, 2.5, 2.6).translate(rx, base + h + 1.25, rz), wall.getHex())); }
+        }
       }
       if (style === 'church') {
         // as St. Inez and the Panjim chapels: a white baroque front at the end of the nave, a scrolled gable with a cross

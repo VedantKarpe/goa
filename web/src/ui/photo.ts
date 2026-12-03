@@ -114,10 +114,11 @@ export class PhotoMode {
     const file = new File([blob], name, { type: 'image/jpeg' });
     const nav = navigator as Navigator & { canShare?: (d: unknown) => boolean };
     const canShare = !!nav.canShare && nav.canShare({ files: [file] });
-    this.view.innerHTML = `<div class="pv"><img alt="Your postcard from ${town}" src="${url}"><div class="pa">
+    this.view.innerHTML = `<button class="x" aria-label="Close the postcard">✕</button><div class="pv"><img alt="Your postcard from ${town}" src="${url}"><div class="pa">
       <a class="pbtn" href="${url}" download="${name}">⬇ Save</a>${canShare ? '<button class="pbtn share">↗ Share</button>' : ''}<button class="pbtn again">Retake</button></div></div>`;
     this.view.classList.add('open');
     this.view.querySelector('.again')!.addEventListener('click', () => { this.view.classList.remove('open'); URL.revokeObjectURL(url); });
+    this.view.querySelector('.x')!.addEventListener('click', () => { URL.revokeObjectURL(url); this.close(); });   // done with the camera too
     this.view.querySelector('.share')?.addEventListener('click', () => { navigator.share({ files: [file], text: `Greetings from ${town}! Walk, drive and fly all of Goa: virtual-goa.pages.dev` }).catch(() => {}); });
   }
 }

@@ -68,6 +68,8 @@ import { beachesOn } from './areas/beachSpot';
 import { buildShops, buildLoveSign } from './world/shops';
 import { AreaManager } from './areas/manager';
 import { areas, beachSand } from './areas/registry';
+import { loadTalukas, talukaTown } from './ui/taluka';
+import { closeTop, backCloses } from './ui/closers';
 
 async function start() {
   showLoader();
@@ -376,7 +378,7 @@ async function start() {
     if (k === 'm') document.getElementById('map')!.click();
     if (k === 'h' && drive.riding) sfx.honk();
     if (k === 'k') keysEl.classList.toggle('open');
-    if (k === 'escape') keysEl.classList.remove('open');
+    if (k === 'escape') closeTop();
   };
   addEventListener('pointerdown', unlockAudio);
   traffic.onEvent = (kind, text) => {
@@ -414,7 +416,8 @@ async function start() {
   for (const b of document.querySelectorAll('.act .opt')) b.addEventListener('click', () => document.body.classList.remove('more'));
   addEventListener('pointerdown', e => { if (document.body.classList.contains('more') && !(e.target as Element).closest?.('.act .opt, #bMore')) document.body.classList.remove('more'); }, true);   // a tap anywhere else folds it away
   // photo mode: a postcard to keep or share
-  const photo = new PhotoMode({ canvas: renderer.domElement, render: () => look.render(), town: () => townEl.textContent ?? 'Goa', turn: r => rig.turn(r), zoom: s => rig.zoom(s),
+  loadTalukas(); backCloses();
+  const photo = new PhotoMode({ canvas: renderer.domElement, render: () => look.render(), town: () => { const [clat, clon] = d.centre, kx = 111320 * Math.cos((d.kxLat ?? clat) * Math.PI / 180), ky = 110540; return talukaTown(clat - (pz - d.H * T / 2) / ky, clon + (px - d.W * T / 2) / kx); }, turn: r => rig.turn(r), zoom: s => rig.zoom(s),
     me: on => { child.obj.visible = on && !drive.riding && !plane.flying; plane.obj.visible = on && plane.flying; }, onShot: () => passport.give('photo'),
     // the shot itself: drawn at about 2160 pixels on the long side (shrunk to the postcard's 1080, so every edge is smooth)
     hiRes: on => {
