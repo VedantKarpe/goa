@@ -13,6 +13,7 @@ export function showStart(o: { carry: string | null; note?: string; onPlay: () =
       <button class="go">▶ ${o.carry ? 'Carry on' : 'Play'}</button>
       ${o.carry ? `<p class="carry">${o.carry}</p><button class="fresh">Start fresh</button>` : ''}
       ${o.note ? `<p class="note">${o.note}</p>` : ''}<p class="small">From Pernem to Canacona · real roads, real houses · people who talk like Goa</p>
+      <p class="small save">🔒 Your progress is saved in this browser only, never sent anywhere. Clearing site data or playing in a private window resets it.</p>
     </div>`;
   document.body.appendChild(el);
   const done = () => { try { sessionStorage.setItem(KEY, '1'); } catch { /* private mode */ } el.classList.add('gone'); setTimeout(() => el.remove(), 500); };

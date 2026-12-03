@@ -51,7 +51,7 @@ export class Passport {
   private render() {
     const cell = (s: Stamp) => `<div class="st${s.got ? ' got' : ''}" title="${s.name}"><i>${s.got ? s.icon : '?'}</i><span>${s.name}</span></div>`;
     const deeds = this.stamps.filter(s => s.kind === 'deed'), places = this.stamps.filter(s => s.kind === 'place');
-    this.panel.innerHTML = `<div class="ph"><h2>🛂 My Goa passport</h2><span>${this.count} of ${this.stamps.length} stamps · this visit</span><button class="x" aria-label="Close">✕</button></div><div class="keep">Your progress stays on this device only. <button class="fresh">Start fresh</button></div>
+    this.panel.innerHTML = `<div class="ph"><h2>🛂 My Goa passport</h2><span>${this.count} of ${this.stamps.length} stamps · this visit</span><button class="x" aria-label="Close">✕</button></div><div class="keep">Your progress is saved in this browser only. Clearing site data or a private window resets it. <button class="fresh">Start fresh</button></div>
       <div class="pl"><div class="sec">Good turns · ${deeds.filter(s => s.got).length}/${deeds.length}</div><div class="grid">${deeds.map(cell).join('')}</div>
       <div class="sec">Places visited · ${places.filter(s => s.got).length}/${places.length}</div><div class="grid">${places.map(cell).join('')}</div>`
       + [...new Set(this.stamps.filter(s => s.kind === 'theme').map(s => s.sec!))].map(sec => { const th = this.stamps.filter(s => s.sec === sec); return `<div class="sec">${sec} · ${th.filter(s => s.got).length}/${th.length}</div><div class="grid">${th.map(cell).join('')}</div>`; }).join('') + `</div>`;
