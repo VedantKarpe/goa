@@ -1,7 +1,7 @@
 // The day: a game minute passes every real second (so a day is 24 minutes). The sky, sun and moon follow it; at dusk
 // the street tubelights come on, and the few nearest the child light the ground for real.
 import * as THREE from 'three';
-import { NEW_LOOK } from '../world/look';
+import { NEW_LOOK, REAL } from '../world/look';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Network } from '../world/network';
 import type { Ground } from '../world/data';
@@ -105,6 +105,10 @@ export class Clock {
     const eve = Math.max(0, Math.min(1, (this.min - 960) / 150));
     sun.intensity = (1.7 + eve * 0.5) * (1 - k) + 0.45 * k;
     sun.color.set(0xfff0d8).lerp(new THREE.Color(0xffb870), eve).lerp(new THREE.Color(0x8fa6d8), k);
+    if (REAL) {   // a cool blue sky light in the shade against a warm, stronger sun: solid, sunlit forms
+      hemi.intensity = 0.95 - 0.4 * k; hemi.color.set(0xb4cdf0).lerp(new THREE.Color(0x8a9ad0), k); hemi.groundColor.set(0x7a6a52).lerp(new THREE.Color(0x3a3a50), k);
+      sun.intensity = (2.5 + eve * 0.6) * (1 - k) + 0.45 * k; sun.color.set(0xffe9c8).lerp(new THREE.Color(0xffb070), eve).lerp(new THREE.Color(0x8fa6d8), k);
+    }
     if (this.wet > 0) { sun.intensity *= 1 - 0.75 * this.wet; hemi.intensity *= 1 - 0.3 * this.wet; hemi.color.lerp(new THREE.Color(0xa8b4c0), 0.6 * this.wet); }   // the monsoon: grey, flat light
     if (scene.fog) (scene.fog as THREE.Fog).color.copy(scene.background as THREE.Color);
     const on = k > 0.55;

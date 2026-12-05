@@ -49,7 +49,7 @@ import { Boats } from './entities/boats';
 import { Pumps } from './entities/pumps';
 import { Bikes } from './entities/bikes';
 import { toonify as toonifyOld } from './world/toon';
-import { Look, NEW_LOOK, LIGHT, HORIZON } from './world/look';
+import { Look, NEW_LOOK, LIGHT, HORIZON, QUALITY } from './world/look';
 // the cartoon look (cel bands, ink outlines) only in the old look
 const toonify: typeof toonifyOld = (...a) => { if (!NEW_LOOK) toonifyOld(...a); };
 import { infill } from './world/infill';
@@ -413,6 +413,11 @@ async function start() {
   }
   // ⋯ on phones: the rest of the buttons; picking one folds them away again
   btn('bMore', () => document.body.classList.toggle('more'));
+  { // picture quality: Auto (full on a computer, lighter on a phone), High or Low; kept on this device, applied with a quick reload (the day is saved first)
+    const qb = document.getElementById('bQual')!, name = { auto: `Auto (${LIGHT ? 'light' : 'full'})`, high: 'High', low: 'Low' };
+    qb.textContent = `⚙ Quality: ${name[QUALITY]}`;
+    btn('bQual', () => { const next = QUALITY === 'auto' ? 'high' : QUALITY === 'high' ? 'low' : 'auto'; try { localStorage.setItem('goa.quality', next); } catch { /* private window: stays as it is */ } persist(); location.reload(); });
+  }
   for (const b of document.querySelectorAll('.act .opt')) b.addEventListener('click', () => document.body.classList.remove('more'));
   addEventListener('pointerdown', e => { if (document.body.classList.contains('more') && !(e.target as Element).closest?.('.act .opt, #bMore')) document.body.classList.remove('more'); }, true);   // a tap anywhere else folds it away
   // photo mode: a postcard to keep or share

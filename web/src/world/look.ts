@@ -21,18 +21,24 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
  *  against the sky, people against the road), a warmer and gently muted palette, and shadows lifted a little, like a
  *  hand-painted city-builder. One full-screen pass, nine taps. */
 const PaintShader = {
-  uniforms: { tDiffuse: { value: null }, px: { value: new THREE.Vector2(1, 1) }, ink: { value: 0.7 }, levels: { value: 0 }, lo: { value: 0.14 }, hi: { value: 0.38 }, sat: { value: 0.78 } },
+  uniforms: { tDiffuse: { value: null }, px: { value: new THREE.Vector2(1, 1) }, ink: { value: 0.7 }, levels: { value: 0 }, lo: { value: 0.14 }, hi: { value: 0.38 }, sat: { value: 0.78 },
+    tint: { value: new THREE.Vector3(0.95, 0.94, 0.86) }, lift: { value: new THREE.Vector3(0.07, 0.065, 0.045) }, con: { value: 0 }, vig: { value: 0 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 px; uniform float ink; uniform float levels; uniform float lo; uniform float hi; uniform float sat; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 px; uniform float ink; uniform float levels; uniform float lo; uniform float hi; uniform float sat; uniform vec3 tint; uniform vec3 lift; uniform float con; uniform float vig; varying vec2 vUv;
     float L(vec2 o){ return dot(texture2D(tDiffuse, vUv + o * px).rgb, vec3(.299, .587, .114)); }
     void main(){
       vec3 c = texture2D(tDiffuse, vUv).rgb;
-      float a = L(vec2(-1., -1.)), b = L(vec2(0., -1.)), d = L(vec2(1., -1.)), e = L(vec2(-1., 0.)), f = L(vec2(1., 0.)), g = L(vec2(-1., 1.)), h = L(vec2(0., 1.)), i = L(vec2(1., 1.));
-      float gx = (d + 2. * f + i) - (a + 2. * e + g), gy = (g + 2. * h + i) - (a + 2. * b + d);
-      float edge = smoothstep(lo, hi, length(vec2(gx, gy)));
+      float edge = 0.;
+      if (ink > 0.) {   // (the realistic look draws no lines: it skips the eight extra taps)
+        float a = L(vec2(-1., -1.)), b = L(vec2(0., -1.)), d = L(vec2(1., -1.)), e = L(vec2(-1., 0.)), f = L(vec2(1., 0.)), g = L(vec2(-1., 1.)), h = L(vec2(0., 1.)), i = L(vec2(1., 1.));
+        float gx = (d + 2. * f + i) - (a + 2. * e + g), gy = (g + 2. * h + i) - (a + 2. * b + d);
+        edge = smoothstep(lo, hi, length(vec2(gx, gy)));
+      }
       float l = dot(c, vec3(.299, .587, .114));
       c = mix(vec3(l), c, sat);                                     // a touch less saturated
-      c = c * vec3(0.95, 0.94, 0.86) + vec3(0.07, 0.065, 0.045);    // warm, with the darks lifted
+      c = c * tint + lift;                                          // warm, with the darks lifted
+      c = mix(c, c * c * (3. - 2. * c), con);                       // a gentle S-curve: solid, not washed out
+      vec2 v = vUv - .5; c *= 1. - vig * dot(v, v) * 1.6;           // and a soft darkening towards the corners
       c = mix(c, c * vec3(0.42, 0.33, 0.27), edge * ink);          // the soft brown line
       if (levels > 0.) c = floor(c * levels + 0.5) / levels;      // pixel-art mode: a limited palette
       gl_FragColor = vec4(c, 1.);
@@ -41,8 +47,12 @@ const PaintShader = {
 
 const q = location.search;
 export const NEW_LOOK = !q.includes('look=old');   // the new look is the game's look; ?look=old shows the cartoon one
+/** The solid, realistic city-builder look (warm sun, cool sky light, corner shadows, no ink lines); ?look=paint shows the painted one. */
+export const REAL = NEW_LOOK && !q.includes('look=paint');
 /** Phones and weak GPUs: the look without the costly occlusion pass. */
-export const LIGHT = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || q.includes('lite');
+/** The quality the player chose (⋯ More → Quality, kept on this device): 'auto' (phones light, computers full), 'high', 'low'. */
+export const QUALITY: 'auto' | 'high' | 'low' = (() => { try { const v = localStorage.getItem('goa.quality'); return v === 'high' || v === 'low' ? v : 'auto'; } catch { return 'auto'; } })();
+export const LIGHT = q.includes('lite') || (QUALITY === 'auto' ? /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) : QUALITY === 'low');
 
 export class Look {
   sky: Sky | null = null;
@@ -63,6 +73,8 @@ export class Look {
   }
   private composer: EffectComposer | null = null;
   private ao: GTAOPass | null = null;
+  private aoFromDepth = false;
+  private aoDepth: THREE.Texture | null = null;
   private bloom: UnrealBloomPass | null = null;
   private paint: ShaderPass | null = null;
   private scale = 1;            // drawn at this share of the screen's pixels (lowered when frames run slow)
@@ -70,23 +82,34 @@ export class Look {
 
   constructor(private renderer: THREE.WebGLRenderer, private scene: THREE.Scene, private camera: THREE.PerspectiveCamera) {
     if (!NEW_LOOK) return;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
+    renderer.toneMapping = REAL ? THREE.AgXToneMapping : THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;   // AgX: natural highlights, no orange-shifted brights
     this.sky = new Sky(); this.sky.scale.setScalar(20000); this.sky.name = 'sky';
     const u = this.sky.material.uniforms;
     u.turbidity.value = 7; u.rayleigh.value = 1.4; u.mieCoefficient.value = 0.006; u.mieDirectionalG.value = 0.86;   // a humid, hazy tropical sky
     scene.add(this.sky);
     // the effects draw into a multisampled target (smooth edges) at no more than 1x the screen's pixels: drawing them at
     // the 2x the plain game uses made a big screen four times the work
-    this.composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: LIGHT ? 0 : 4 }));   // phones: no multisampling (the ink outlines hide the steps)
+    this.composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: LIGHT ? 0 : 4, depthTexture: new THREE.DepthTexture(1, 1) }));   // (the depth is kept: the corner shadows are worked out from it)   // phones: no multisampling (the ink outlines hide the steps)
     this.mainPass = new RenderPass(scene, camera);
     const mp = this.mainPass, rr = this.renderer, clip = () => this.clip;
     const draw = mp.render.bind(mp);   // the game's pass, clipped to the ring when the far land is behind it
     mp.render = (...a: Parameters<RenderPass['render']>) => { const o = rr.clippingPlanes; rr.clippingPlanes = clip(); draw(...a); rr.clippingPlanes = o; };
     this.composer.addPass(this.mainPass);
-    if (!LIGHT && q.includes('ao')) {   // the soft corner shadows cost three quarters of a frame: only on request (?ao)
+    if (!LIGHT && (REAL ? !q.includes('ao=off') : q.includes('ao'))) {   // the soft corner shadows: desktops (the first thing dropped when frames run slow)
       this.ao = new GTAOPass(scene, camera, 1, 1);
       this.ao.updateGtaoMaterial({ radius: 2.2, distanceExponent: 1.4, thickness: 1.5, scale: 1.0, samples: 8 });
-      this.ao.blendIntensity = 0.85;
+      this.ao.blendIntensity = REAL ? 0.75 : 0.85;
+      if (REAL) {
+        this.aoFromDepth = true;   // the corner shadows from the game's own depth (normals rebuilt from it), not a second drawing of the whole town
+        // and worked out at half the pixels with fewer samples: soft shadows need no more, and the full pass cost two thirds of a frame
+        this.ao.updateGtaoMaterial({ radius: 2.2, distanceExponent: 1.4, thickness: 1.5, scale: 1.0, samples: 6 }); this.ao.updatePdMaterial({ samples: 6, rings: 2 });
+        const ao = this.ao, size = ao.setSize.bind(ao);
+        ao.setSize = (w: number, h: number) => {
+          size(w, h); const hw = Math.max(1, Math.round(w / 2)), hh = Math.max(1, Math.round(h / 2));
+          ao.gtaoRenderTarget.setSize(hw, hh); ao.pdRenderTarget.setSize(hw, hh); (ao as unknown as { normalRenderTarget: THREE.WebGLRenderTarget }).normalRenderTarget.setSize(1, 1);   // (not drawn into)
+          ao.gtaoMaterial.uniforms.resolution.value.set(hw, hh); ao.pdMaterial.uniforms.resolution.value.set(hw, hh);
+        };
+      }
       this.composer.addPass(this.ao);
     }
     this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.35, 0.6, 0.92);
@@ -96,6 +119,10 @@ export class Look {
     if (!q.includes('paint=off')) { this.paint = new ShaderPass(PaintShader); this.composer.addPass(this.paint); }
     // phones: the few pixels of a far roof or lane all count as edges, and the lines turned the view from the plane into a muddy scribble
     if (this.paint && LIGHT) { const u = this.paint.uniforms; u.ink.value = 0.4; u.lo.value = 0.3; u.hi.value = 0.65; u.sat.value = 0.9; }
+    if (this.paint && REAL) {   // no ink, a light warm grade, a little contrast and a soft vignette
+      const u = this.paint.uniforms; u.ink.value = 0; u.sat.value = 0.9; u.con.value = 0.35; u.vig.value = 0.35;
+      u.tint.value.set(1.0, 0.98, 0.93); u.lift.value.set(0.012, 0.012, 0.016);
+    }
   }
 
   /** The sun's direction (towards the sun) and how dark it is (0 day, 1 night): the sky and the glow follow. */
@@ -133,7 +160,7 @@ export class Look {
       if (this.scene.fog) (this.scene.fog as THREE.Fog).color.lerp(grey, 0.7 * this.wet);
       if (this.dome) { const u = (this.dome.material as THREE.ShaderMaterial).uniforms; (u.top.value as THREE.Color).lerp(grey, 0.85 * this.wet); (u.low.value as THREE.Color).lerp(grey, 0.8 * this.wet); (u.hz.value as THREE.Color).lerp(grey, 0.8 * this.wet); u.dusk.value *= 1 - this.wet; (u.glow.value as THREE.Color).multiplyScalar(1 - 0.85 * this.wet); }
     }
-    if (this.bloom) { this.bloom.strength = 0.2 + dark * 0.25; this.bloom.threshold = 0.95 - dark * 0.08; }   // only the lamps themselves glow, not what they light
+    if (this.bloom) { this.bloom.strength = (REAL ? 0.12 : 0.2) + dark * 0.25; this.bloom.threshold = (REAL ? 0.88 : 0.95) - dark * 0.08; }   // only the lamps themselves glow, not what they light
   }
 
   /** The photo: for the one frame of a shot, draw at `pr` pixels a point (about 2160 on the long side), with smooth edges
@@ -175,7 +202,7 @@ export class Look {
     if (!this.composer) return;
     const c = this.composer as unknown as { renderTarget1: THREE.WebGLRenderTarget; renderTarget2: THREE.WebGLRenderTarget };
     for (const t of [c.renderTarget1, c.renderTarget2]) { t.samples = on || LIGHT ? 0 : 4; t.dispose(); }
-    if (this.paint) { this.paint.uniforms.levels.value = on ? 24 : 0; this.paint.uniforms.ink.value = on ? 0.45 : LIGHT ? 0.4 : 0.7; }
+    if (this.paint) { this.paint.uniforms.levels.value = on ? 24 : 0; this.paint.uniforms.ink.value = on ? 0.45 : REAL ? 0 : LIGHT ? 0.4 : 0.7; }
     if (this.bloom) this.bloom.enabled = !on && !LIGHT;   // at a few hundred pixels the glow spreads into a haze
     this.setSize(...this.size);
   }
@@ -213,7 +240,13 @@ export class Look {
       const c = this.camera, f = this.farCam;
       f.position.copy(c.position); f.quaternion.copy(c.quaternion); this.dome?.position.copy(c.position); f.fov = c.fov; f.aspect = c.aspect; f.near = 60; f.far = 400000; f.updateProjectionMatrix(); f.updateMatrixWorld();   // (a nearer near-plane makes the far layers fight: flicker)
     }
-    if (this.composer) { this.composer.render(); return; }
+    if (this.composer) {
+      if (this.ao && this.aoFromDepth) {   // the depth the game's pass draws into this frame (the composer's buffers take turns)
+        const t = (this.composer as unknown as { readBuffer: THREE.WebGLRenderTarget }).readBuffer.depthTexture;
+        if (t && t !== this.aoDepth) { this.aoDepth = t; this.ao.setGBuffer(t, undefined); }
+      }
+      this.composer.render(); return;
+    }
     if (!this.far) { this.renderer.render(this.scene, this.camera); return; }
     const r = this.renderer, ac = r.autoClear;
     r.autoClear = false; r.clear(); r.render(this.far, this.farCam); r.clearDepth(); r.clippingPlanes = this.clip; r.render(this.scene, this.camera); r.clippingPlanes = []; r.autoClear = ac;

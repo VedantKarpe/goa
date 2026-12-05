@@ -88,12 +88,12 @@
     /* ⋯ opens a small sheet just above it: one row per button, icon and label; a tap anywhere else folds it away */
     body.more .act { z-index: 20; overflow: visible; }
     body.more #bMore { background: rgba(242,194,48,.9); color: #1a1410; border-color: transparent; }
-    body.more .act::before { content: ''; position: absolute; right: 44px; bottom: calc(100% + 4px); width: 206px; height: 232px; background: rgba(12,16,30,.95); border: 1px solid rgba(236,228,207,.28); border-radius: 14px; box-shadow: 0 8px 26px rgba(0,0,0,.5); }
+    body.more .act::before { content: ''; position: absolute; right: 44px; bottom: calc(100% + 4px); width: 206px; height: 276px; background: rgba(12,16,30,.95); border: 1px solid rgba(236,228,207,.28); border-radius: 14px; box-shadow: 0 8px 26px rgba(0,0,0,.5); }
     body.more .act .opt { display: flex; align-items: center; gap: 6px; position: absolute; right: 50px; width: 194px; height: 44px; padding: 0 12px; border: 0 !important; border-radius: 10px; background: transparent; font: 600 15px Mukta, sans-serif; text-align: left; }
     body.more .act .opt:active { background: rgba(255,255,255,.1); }
-    body.more #bWhat  { bottom: calc(100% + 10px + 176px); } body.more #bPass  { bottom: calc(100% + 10px + 132px); }
-    body.more #bPhoto { bottom: calc(100% + 10px + 88px); }  body.more #bRain  { bottom: calc(100% + 10px + 44px); }
-    body.more #bShare { bottom: calc(100% + 10px); }
+    body.more #bWhat  { bottom: calc(100% + 10px + 220px); } body.more #bPass  { bottom: calc(100% + 10px + 176px); }
+    body.more #bPhoto { bottom: calc(100% + 10px + 132px); } body.more #bRain  { bottom: calc(100% + 10px + 88px); }
+    body.more #bQual  { bottom: calc(100% + 10px + 44px); }  body.more #bShare { bottom: calc(100% + 10px); }
     body.more #bWhat::before { content: '🎉'; } body.more #bShare::before { content: '📣'; }
     #guide { top: 96px; }
   }
@@ -252,7 +252,7 @@
       <b>These keys</b><span><kbd>K</kbd> · <kbd>Esc</kbd> closes</span>
     </div></div></div>
   <button id="mapX" aria-label="Close the map">✕ Close</button><button id="mapBtn" aria-label="Open the map of this town"></button><button id="town" aria-label="Open the map of this town"></button><div id="stick"><i></i></div><div id="places"></div><div id="arrow"></div>
-  <div class="act"><button id="bAuto" style="display:none">Auto drive</button><button id="bWhat" class="opt">What's on</button><button id="bFly">✈ Fly</button><button id="bDisc">🧭 Trail</button><button id="bPass" class="opt">🛂 Passport</button><button id="bPhoto" class="opt">📷 Photo</button><button id="bRain" class="opt">☔ Rain</button><button id="bShare" class="opt" style="border-color:rgba(95,216,200,.6);color:#a8f0e6">Share your story</button><button id="bTalk">Talk</button><button id="bLift">Lift</button><button id="bMore" aria-label="More">⋯</button></div>
+  <div class="act"><button id="bAuto" style="display:none">Auto drive</button><button id="bWhat" class="opt">What's on</button><button id="bFly">✈ Fly</button><button id="bDisc">🧭 Trail</button><button id="bPass" class="opt">🛂 Passport</button><button id="bPhoto" class="opt">📷 Photo</button><button id="bRain" class="opt">☔ Rain</button><button id="bQual" class="opt" aria-label="Picture quality">⚙ Quality</button><button id="bShare" class="opt" style="border-color:rgba(95,216,200,.6);color:#a8f0e6">Share your story</button><button id="bTalk">Talk</button><button id="bLift">Lift</button><button id="bMore" aria-label="More">⋯</button></div>
   <div class="vignette"></div>
   <div class="btns"><button id="bBoost" aria-label="Fly faster" title="Fly faster (Shift)">⏩</button><button id="bHome" aria-label="Reset the view" title="Reset the view (0)">⌂</button><button id="bTiltD" aria-label="Tilt down">⤓</button><button id="bTiltU" aria-label="Tilt up">⤒</button><button id="bL" aria-label="Turn the view left" title="Turn left">↺</button><button id="bR" aria-label="Turn the view right" title="Turn right">↻</button><button id="bOut" aria-label="Zoom out" title="Zoom out">−</button><button id="bIn" aria-label="Zoom in" title="Zoom in">+</button></div>
   <script type="module" src="/src/main.ts"></script>

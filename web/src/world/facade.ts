@@ -41,12 +41,28 @@ export function facadeMaterial(map: THREE.Texture, night: { value: number }): TH
     sh.vertexShader = 'varying vec3 vWp2; varying vec3 vWn2;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp2 = (modelMatrix * vec4(transformed, 1.0)).xyz; vWn2 = normalize(mat3(modelMatrix) * objectNormal);');
     sh.fragmentShader = 'uniform float uNight; varying vec3 vWp2; varying vec3 vWn2;\n' + sh.fragmentShader
       .replace('#include <map_fragment>', `
-        vec4 fac = texture2D(map, vMapUv);
+        vec4 fac; float glass; vec2 cell;
+        if (vMapUv.x > 2048.0) {
+          // a modern block: windows in rows (a column every 1.9 m, a storey every 3.4 m), white frames, a pale floor slab
+          // band at every floor, and a taller shopfront on the ground floor; the glass picks up the sky towards its top
+          vec2 m = vec2(vMapUv.x - 4096.0, vMapUv.y) * 4.2;
+          float fl = floor(m.y / 3.4), fy = m.y - fl * 3.4, col = floor(m.x / 1.9), fx = m.x - col * 1.9;
+          float g0 = fl < 0.5 ? 0.25 : 0.95, g1 = fl < 0.5 ? 2.9 : 2.55, x0 = fl < 0.5 ? 0.12 : 0.4, x1 = fl < 0.5 ? 1.78 : 1.5;
+          float win = step(x0, fx) * step(fx, x1) * step(g0, fy) * step(fy, g1);
+          float pane = step(x0 + 0.08, fx) * step(fx, x1 - 0.08) * step(g0 + 0.08, fy) * step(fy, g1 - 0.08);
+          float slab = step(fy, 0.3) * step(0.5, fl);
+          float h = fract(sin(dot(vec2(col, fl), vec2(12.9898, 78.233))) * 43758.5453);
+          vec3 gl = mix(vec3(0.10, 0.13, 0.17), vec3(0.36, 0.46, 0.56), smoothstep(g0, g1, fy) * (0.35 + 0.5 * h));   // dark glass, sky at the top
+          gl = mix(gl, vec3(0.55, 0.5, 0.42), step(0.82, h) * 0.6);   // some with the curtains drawn
+          fac = vec4(pane > 0.5 ? gl : (win > 0.5 ? vec3(0.93, 0.92, 0.89) : vec3(0.9, 0.89, 0.86)), max(win, slab * 0.75));
+          glass = pane; cell = vec2(col, fl);
+        } else {
+          fac = texture2D(map, vMapUv);
+          glass = fac.a * step(fac.r, 0.2) * step(0.001, vMapUv.y); cell = floor(vMapUv);
+        }
         diffuseColor.rgb = mix(diffuseColor.rgb, fac.rgb, fac.a);
         // a window (dark glass) in about half the bays lights up warm at night
-        vec2 cell = floor(vMapUv);
         float lit = step(0.45, fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453));
-        float glass = fac.a * step(fac.r, 0.2) * step(0.001, vMapUv.y);
       `)
       .replace('#include <color_fragment>', `#include <color_fragment>
         // terracotta roof slopes: rows of Mangalore tiles (courses at even heights, joints staggered row by row)
@@ -61,6 +77,14 @@ export function facadeMaterial(map: THREE.Texture, night: { value: number }): TH
           float soot = smoothstep(0.35, 0.9, fract(sin(dot(floor(vWp2.xz * 0.6), vec2(7.1, 31.7))) * 9341.7) * patchy);
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.5, 0.46, 0.42), soot * 0.7);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.34, 0.20), smoothstep(0.86, 1.0, th * patchy) * 0.45);
+        }
+        // flat concrete roofs: patchy monsoon staining and a fine speckle, so a big roof is not one flat colour
+        if (vWn2.y > 0.97 && diffuseColor.r < diffuseColor.g * 1.3) {
+          vec2 q = vWp2.xz;
+          float n1 = fract(sin(dot(floor(q * 0.25), vec2(12.7, 78.2))) * 43758.5453), n2 = fract(sin(dot(floor(q * 0.7 + 3.1), vec2(39.3, 11.9))) * 9341.7);
+          float sp = fract(sin(dot(floor(q * 6.0), vec2(5.1, 93.7))) * 3721.3);
+          diffuseColor.rgb *= 0.86 + 0.1 * n1 + 0.05 * n2 + 0.04 * sp;
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.72, 0.72, 0.7), smoothstep(0.7, 1.0, n1 * n2 + 0.2) * 0.5);
         }
         // walls: monsoon grime rising from the ground, strongest in the first metre
         if (abs(vWn2.y) < 0.5) {

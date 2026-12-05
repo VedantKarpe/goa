@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { buildCar, pick, ROAD_MIX } from '../entities/cars';
 import { CHUNK } from './buildings';
+import { REAL, LIGHT } from './look';
 import type { CarModel } from '../entities/cars';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Network } from './network';
@@ -20,6 +21,9 @@ function painted(geo: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
  *  taken out when someone drives it away). */
 export interface ParkedCar { x: number; z: number; h: number; model: CarModel; col: number | null; mesh: THREE.Mesh | null; start: number; count: number }
 
+/** Desktops in the realistic look: kerbs lined with parked cars as in a busy Goan town (phones keep fewer: triangles). */
+const DENSE = REAL && !LIGHT;
+
 export function buildStreetLife(net: Network, g: Ground, free: (x: number, z: number) => boolean): { group: THREE.Group; parked: ParkedCar[] } {
   const group = new THREE.Group(); group.name = 'street life';
   // merged by map squares (CHUNK metres), so far-off squares are hidden like the buildings' (it was one mesh for the whole map)
@@ -33,8 +37,8 @@ export function buildStreetLife(net: Network, g: Ground, free: (x: number, z: nu
     const E = net.edges[e];
     if (E.deck !== null) continue;
     // parked cars along the kerb, on whichever side, leaving the junctions clear
-    if (E.width >= 7 && E.cls > 5) for (let s = 14; s < E.len - 14; s += 9 + rnd() * 30) {
-      if (rnd() < 0.45) continue;
+    if (E.width >= (DENSE ? 6 : 7) && E.cls > 5 && E.cls < 11) for (let s = 14; s < E.len - 14; s += DENSE ? 7 + rnd() * 16 : 9 + rnd() * 30) {
+      if (rnd() < (DENSE ? 0.3 : 0.45)) continue;
       const p = net.at(e, s), sd = E.oneWay ? 1 : rnd() < 0.5 ? 1 : -1, off = E.width / 2 - 1.4;   // one-way halves: only the outer (left) kerb, never the middle of the road;   // just inside the kerb (E.width is already the drawn width)
       const x = p.x + p.dz * off * sd, z = p.z - p.dx * off * sd;
       // never on the river side: that kerb is the promenade (or the bank)

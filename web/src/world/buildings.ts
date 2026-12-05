@@ -5,20 +5,46 @@ import { LazyChunks } from './lazy';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Ground, T, pts, inPoly, type PanjimData } from './data';
 import { BAY, facadeTexture, facadeMaterial } from './facade';
-import { NEW_LOOK } from './look';
+import { NEW_LOOK, REAL, LIGHT } from './look';
 import { civicLook, civicForm, fortWalls, type CivicRec, type Cls } from './civic';
 const LIME = new THREE.Color(0xf2e8d2);
 
 /** How lit the windows are (0 by day, 1 at night); the clock sets it. */
 export const windowsLit = { value: 0 };
 
+/** Walls whose texture coordinates start here are a modern block: the shader draws rows of windows, not the house front (facade.ts). */
+export const MODERN_U = 4096;
+/** Modern blocks of flats and offices: cream, white, pale yellow, peach, light grey, pale blue, and a few in brick red. */
+const BLOCK_COLS = [0xeee4cc, 0xf2efe8, 0xeed9a0, 0xe8b898, 0xcfcfca, 0xbfd2dc, 0xeee4cc, 0xc98a6a, 0xe2dccc];
+/** The kit on a flat concrete roof: a parapet round the edge (any shape), and on bigger roofs a stair / lift room, a
+ *  water tank or two and air-conditioning units, placed by the roof's own seed so it is the same every visit. */
+function roofKit(out: THREE.BufferGeometry[], p: [number, number][], top: number, area: number, seed: number, parapet: boolean) {
+  const n = p.length, cx = p.reduce((a, q) => a + q[0], 0) / n, cz = p.reduce((a, q) => a + q[1], 0) / n;
+  const rnd = (k: number) => (((seed + 1) * 2654435761 + k * 40503) >>> 0) % 1000 / 1000;
+  if (parapet) for (let i = 0; i < n; i++) {
+    const [ax, az] = p[i], [bx, bz] = p[(i + 1) % n], L = Math.hypot(bx - ax, bz - az); if (L < 0.5) continue;
+    out.push(solid(new THREE.BoxGeometry(L + 0.25, 0.9, 0.25).rotateY(-Math.atan2(bz - az, bx - ax)).translate((ax + bx) / 2, top + 0.45, (az + bz) / 2), 0xd8d4ca));
+  }
+  if (area < 120 || LIGHT) return;   // phones: the parapet only (each square builds faster)
+  // where things can stand: points part-way in from the corners towards the middle (inside any shape that is not too odd)
+  const spot = (k: number, f: number): [number, number] => { const q = p[Math.floor(rnd(k) * n) % n]; return [cx + (q[0] - cx) * f, cz + (q[1] - cz) * f]; };
+  const ang = Math.atan2(p[1][1] - p[0][1], p[1][0] - p[0][0]);
+  if (area > 250) { const [x, z] = spot(1, 0.25), w = 3 + rnd(2) * 2, d = 2.6 + rnd(3) * 1.5, hh = 2.6; out.push(solid(new THREE.BoxGeometry(w, hh, d).rotateY(-ang).translate(x, top + hh / 2, z), 0xcac6bc)); }   // the stair / lift room
+  const tanks = area > 600 ? 2 : 1;
+  for (let k = 0; k < tanks; k++) { const [x, z] = spot(10 + k, 0.5); out.push(solid(new THREE.CylinderGeometry(0.8, 0.8, 1.4, 10).translate(x, top + 0.7, z), 0x1e1e20)); }   // black water tanks
+  const acs = Math.min(8, Math.floor(area / 120));
+  for (let k = 0; k < acs; k++) { const [x, z] = spot(20 + k, 0.35 + rnd(30 + k) * 0.4); out.push(solid(new THREE.BoxGeometry(1.0, 0.7, 0.7).rotateY(-ang).translate(x, top + 0.35, z), 0x9c9a96)); }   // AC units
+  if (area > 900 && rnd(5) < 0.4) { const [x, z] = spot(40, 0.2); for (let k = 0; k < 6; k++) out.push(solid(new THREE.BoxGeometry(1.8, 0.08, 1.0).rotateX(-0.35).rotateY(-ang).translate(x + (k % 3) * 2.0 - 2, top + 0.6, z + Math.floor(k / 3) * 1.4), 0x2a3448)); }   // solar panels
+}
+
 /** Texture coordinates: walls run along the wall in bays and up in storeys from `base`; roofs get a plain spot. */
-function wallUV(geo: THREE.BufferGeometry, base: number) {
+function wallUV(geo: THREE.BufferGeometry, base: number, modern = false) {
+  const off = modern ? MODERN_U : 0;
   const p = geo.attributes.position, n = geo.attributes.normal, uv = new Float32Array(p.count * 2);
   for (let i = 0; i < p.count; i++) {
     const nx = n.getX(i), ny = n.getY(i), nz = n.getZ(i);
     if (Math.abs(ny) > 0.5) { uv[i * 2] = 0.01; uv[i * 2 + 1] = 0.6; continue; }
-    uv[i * 2] = (p.getX(i) * -nz + p.getZ(i) * nx) / BAY; uv[i * 2 + 1] = (p.getY(i) - base) / BAY;
+    uv[i * 2] = off + (p.getX(i) * -nz + p.getZ(i) * nx) / BAY; uv[i * 2 + 1] = (p.getY(i) - base) / BAY;
   }
   geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
 }
@@ -315,7 +341,7 @@ export function buildBuildings(d: PanjimData, g: Ground, segs: { ax: number; az:
   const jobsFor = (bk: THREE.BufferGeometry[]) => { let j = jobs.get(bk); if (!j) jobs.set(bk, j = []); return j; };
   let geos: THREE.BufferGeometry[] = [];
   const fq = d.places.find(q => q[0] === 'Fontainhas'), QX = (fq?.[1] ?? -99) * T, QZ = (fq?.[2] ?? -99) * T, QR = 180;
-  const roofFlat = new THREE.Color(0xb8b2a4), roofTile = new THREE.Color(0xa8432a), white = new THREE.Color(0xfaf8f2), ochre = new THREE.Color(0xecd6a0);
+  const roofFlat = new THREE.Color(REAL ? 0xaba8a0 : 0xb8b2a4), roofTile = new THREE.Color(0xa8432a), white = new THREE.Color(0xfaf8f2), ochre = new THREE.Color(0xecd6a0);
   // how built-up the ground round a point is (buildings a hectare, over 300 m): towns are mostly flat concrete roofs,
   // villages mostly Mangalore tiles
   const DC = 100, dens = new Map<number, number>();
@@ -377,13 +403,16 @@ export function buildBuildings(d: PanjimData, g: Ground, segs: { ax: number; az:
     const btype = rec?.[6] ?? '', pick = (((Math.round(mx) * 73856093) ^ (Math.round(mz) * 19349663)) >>> 0) % 1000 / 1000;
     const tiled = look ? look.roof === 'tile' : roofShape ? /gabled|hipped|pyramidal|half-hipped|mansard|gambrel|skillion/.test(roofShape)
       : quarter || style === 'pub' || style === 'church' ? true : kind || style || btype || storeys >= 3 || area >= 1400 ? false : pick >= flatShare(mx, mz);
+    // a modern block (flat roof, three storeys or more, or a big flat-roofed block): rows of windows, a block's colours
+    const modern = REAL && !tiled && !kind && !quarter && !cls && style !== 'pub' && style !== 'temple' && style !== 'church' && (style === 'modern' || storeys >= 3 || area > 400 || !!btype);
+    if (modern && style !== 'modern' && !ov?.color) wall.set(BLOCK_COLS[(idx * 7 + p.length) % BLOCK_COLS.length]).lerp(LIME, 0.1);
     const into = geos;   // this building's square
     jobsFor(geos).push(() => {
       const geos = into;
     const shape = new THREE.Shape(p.map(([x, z]) => new THREE.Vector2(x, -z)));
       const geo = new THREE.ExtrudeGeometry(shape, { depth: h + 1.5, bevelEnabled: false });   // 1.5 m below the plot so slopes never show a gap
       geo.rotateX(-Math.PI / 2); geo.translate(0, base - 1.5, 0);
-      wallUV(geo, base);
+      wallUV(geo, base, modern);
       if (cls === 'church' || cls === 'chapel' || cls === 'temple' || cls === 'mosque' || cls === 'market') { const uv = geo.attributes.uv as THREE.BufferAttribute; for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.01, 0.6); }   // no house windows on these
       colorGeo(geo, wall, tiled ? (NEW_LOOK ? roofTile.clone().offsetHSL(((idx * 37) % 11 - 5) * 0.004, 0, ((idx * 53) % 9 - 4) * 0.02) : roofTile) : style === 'modern' ? new THREE.Color(0x9a9c9e) : kind === 1 ? white : roofFlat);
       geos.push(geo);
@@ -418,6 +447,11 @@ export function buildBuildings(d: PanjimData, g: Ground, segs: { ax: number; az:
           geos.push(solid(new THREE.CylinderGeometry(0.75, 0.75, 1.3, 10).translate(sx, base + h + 0.65, sz), 0x1e1e1e));
           if (tk < 0.5) { const q = p[Math.floor(p.length / 2)], rx = cx + (q[0] - cx) * 0.35, rz = cz + (q[1] - cz) * 0.35; geos.push(solid(new THREE.BoxGeometry(2.6, 2.5, 2.6).translate(rx, base + h + 1.25, rz), wall.getHex())); }
         }
+      }
+      if (REAL && !tiled && !look && !kind && style !== 'church' && style !== 'temple') {
+        const detailed = NEW_LOOK && convex(p) && p.length <= 8, flats = style === 'modern' || storeys >= 3 && area > 250;
+        const hasParapet = detailed && flats, hasTank = detailed && !flats && area > 40 && area < 700;   // what goanDetails already put up there
+        roofKit(geos, p, base + h, hasTank ? 0 : area, idx, !hasParapet);
       }
       if (style === 'church') {
         // as St. Inez and the Panjim chapels: a white baroque front at the end of the nave, a scrolled gable with a cross
