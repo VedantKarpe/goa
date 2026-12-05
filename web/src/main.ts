@@ -227,6 +227,7 @@ async function start() {
   }
   await loaderStep(96, 'Almost there, patrao…');
   const map = new Minimap(d);
+  if (nbrs) map.blocks = () => nbrs.pictures();   // the blocks loaded past this piece, drawn as sharp as this piece
   // the towns and villages of all Goa by name (tools/fetch_placenames.py), placed on this piece's tiles
   fetch(`${import.meta.env.BASE_URL}data/placenames.json`).then(r => r.ok ? r.json() : []).then((list: [string, number, number, number][]) => {
     const [clat, clon] = d.centre, kx = 111320 * Math.cos((d.kxLat ?? clat) * Math.PI / 180) / T, ky = 110540 / T;

@@ -5,7 +5,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { Ground, T, type PanjimData } from './data';
 import type { BuildingIndex, Building } from './buildings';
 import type { StreetIndex } from './roads';
-import { NEW_LOOK, REAL } from './look';
+import { NEW_LOOK, REAL, LIGHT } from './look';
 
 function tinted(geo: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
   const c = new THREE.Color(hex), n = geo.attributes.position.count, a = new Float32Array(n * 3);
@@ -79,6 +79,17 @@ function mangoGeo(): THREE.BufferGeometry {
   const C = 0x2f5a26, D = 0x26491f, L = 0x3d6e2e;
   const blobs: [number, number, number, number, number][] = [[0, 6.6, 0, 3.4, C], [2.9, 5.4, 0.6, 2.6, D], [-2.7, 5.5, -0.8, 2.7, C], [0.6, 5.3, -2.9, 2.6, D], [-0.8, 5.4, 2.8, 2.6, C], [2.0, 6.8, -1.9, 2.3, L], [-1.9, 7.2, 1.6, 2.3, L], [0.4, 8.3, 0.3, 2.2, L], [2.2, 4.6, 2.3, 2.0, D]];
   for (const [x, y, z, r, col] of blobs) parts.push(clump(r, x, y, z, col));
+  return mergeGeometries(parts)!;
+}
+
+/** A mangrove: a low, spreading bush of glossy dark-green clumps standing on arching stilt roots over the mud. */
+function mangroveGeo(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  for (let k = 0; k < 6; k++) { const a = k * 1.047; parts.push(tinted(new THREE.CylinderGeometry(0.06, 0.1, 1.6, 4).rotateZ(0.5).rotateY(a).translate(Math.cos(a) * 0.6, 0.6, -Math.sin(a) * 0.6), 0x5a4a3a).toNonIndexed()); }   // stilt roots
+  parts.push(tinted(new THREE.CylinderGeometry(0.14, 0.2, 1.6, 5).translate(0, 1.4, 0), 0x5a4a3a).toNonIndexed());
+  const C = 0x3f6e34, D = 0x335c2c, L = 0x4f8040;
+  for (const [x, y, z, r, col] of [[0, 2.6, 0, 1.5, C], [1.3, 2.3, 0.4, 1.1, D], [-1.2, 2.3, -0.5, 1.15, C], [0.3, 2.2, -1.3, 1.05, D], [-0.4, 2.2, 1.3, 1.1, L], [0.2, 3.2, 0.2, 1.0, L]] as [number, number, number, number, number][])
+    parts.push(clump(r, x, y, z, col, 0.75));
   return mergeGeometries(parts)!;
 }
 
@@ -182,7 +193,17 @@ export function buildTrees(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
 /** Trees far away: one rounded canopy (20 faces) each, in the tree's own colour, all the kinds in a map square in one
  *  draw call. They stand out to the edge of the haze, so the hills are wooded from the plane instead of bare until the
  *  full trees come in a few hundred metres off. */
-const FAR_GEO = new THREE.IcosahedronGeometry(1, 0);
+/** A far-off canopy: a rough ball whose shading leans up towards the sky (smooth, tipped-up normals), so from the air it
+ *  reads as a sunlit crown like the full trees nearer by, not a dark faceted stone (the plain twenty-sided ball did). */
+const FAR_GEO = (() => {
+  const g = new THREE.IcosahedronGeometry(1, LIGHT ? 0 : 1), p = g.attributes.position, n = g.attributes.normal;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), h = Math.abs(Math.sin(Math.round(x * 9) * 12.9898 + Math.round(y * 9) * 78.233 + Math.round(z * 9) * 37.719) * 43758.5453) % 1, k = 0.86 + 0.24 * h;
+    p.setXYZ(i, x * k, y * k, z * k);
+    const nx = x, ny = y + 1.1, nz = z, L = Math.hypot(nx, ny, nz) || 1; n.setXYZ(i, nx / L, ny / L, nz / L);
+  }
+  return g;
+})();
 const farMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
 /** Where the child is and how far out the full trees reach (set by main.ts): nearer than that, the far canopies fold
  *  away on the graphics card, so a big square of them can be drawn in one go without doubling the full trees. */
@@ -270,7 +291,7 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
     if (REAL) { yield* place(leafyGeo(0x4e8034), (yield* spots('F', 1.6)), [0.8, 1.35]); yield* place(mangoGeo(), (yield* spots('F', 1.0)), [0.8, 1.2]); yield* place(leafyGeo(0x669a3e), (yield* spots('F', 1.2)), [0.7, 1.2]); }
     else { yield* place(leafyGeo(0x5e963c), (yield* spots('F', 2.6)), [0.8, 1.35]); yield* place(leafyGeo(0x76aa45), (yield* spots('F', 1.2)), [0.7, 1.2]); } yield* place(palm2Geo(), (yield* spots('F', 0.5)), [0.95, 1.3]); yield;
   } else yield* place(treeGeo(3.5, 3.4, 0x467a3a), (yield* spots('F', 2)), [0.8, 1.4]); yield;
-  yield* place(treeGeo(1.2, 2.4, 0x2a4a30), (yield* spots('M', 1)), [0.7, 1.1]); yield;
+  yield* place(REAL ? mangroveGeo() : treeGeo(1.2, 2.4, 0x2a4a30), (yield* spots('M', 1)), [0.7, 1.1]); yield;   // the mangroves along the creeks
   // coconut palms over the open ground and along the sand, flowering bushes in the gardens
   yield* place(NEW_LOOK ? palm2Geo() : palmGeo(), [...(yield* spots('G', 0.35)), ...(yield* spots('S', 0.06)), ...(yield* spots('B', 0.06))], [0.9, 1.25]); yield;   // a few palms on the sand: Miramar is open beach, casuarinas behind it
   yield* place(bushGeo(), (yield* spots('G', 0.9)), [0.8, 1.2]); yield;

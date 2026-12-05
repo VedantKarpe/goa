@@ -10,6 +10,7 @@ import { buildTerrain, buildWater, buildStreams, groundShade } from './terrain';
 import { roadSteps, StreetIndex } from './roads';
 import { buildBuildings, BuildingIndex, cullChunks } from './buildings';
 import { treeSteps } from './trees';
+import { paintMap } from '../ui/minimap';
 import type { LazyChunks } from './lazy';
 
 export interface PieceInfo { key: string; r: number; c: number; name: string; W: number; H: number; centre: [number, number] }
@@ -18,6 +19,8 @@ interface Block {
   key: string; group: THREE.Group; ox: number; oz: number; w: number; h: number; g: Ground;
   terrain: THREE.Group; roads: THREE.Group; blds: { group: THREE.Group; lazy: LazyChunks }; trees: THREE.Group;
   shade: (X: number, Z: number) => number;
+  /** Its map picture (the minimap draws it: as sharp as the piece you are on). */
+  pic: HTMLCanvasElement;
 }
 
 /** A block: this many tiles across and down (a piece is 948 x 640: six blocks by four). */
@@ -90,6 +93,9 @@ export class Neighbours {
     return out;
   }
 
+  /** The loaded blocks' map pictures, for the minimap (in the piece-being-played's tiles). */
+  pictures() { return [...this.live.values()].map(b => ({ pic: b.pic, lx: b.ox / T, ly: b.oz / T, w: b.w / T, h: b.h / T })); }
+
   /** A few times a second: load the nearest block within `reach` of the child, drop far ones, build and hide squares. */
   update(px: number, pz: number, far: number, treeFar: number, reach: number, farTree = far) {
     const PW = this.W * T, PH = this.H * T, want: [string, PieceInfo, number, number, number][] = [];
@@ -146,7 +152,8 @@ export class Neighbours {
       const group = new THREE.Group(); group.name = 'block ' + key; group.position.set(ox, 0, oz);
       group.add(terrain, water, roads.group, blds.group, trees); if (d.streams?.length) group.add(buildStreams(d, g));
       this.group.add(group);
-      this.live.set(key, { key, group, ox, oz, w: d.W * T, h: d.H * T, g, terrain, roads: roads.group, blds, trees, shade });
+      const pic = document.createElement('canvas'); paintMap(pic, d, this.light ? 3 : 4); await later();   // its map picture, once
+      this.live.set(key, { key, group, ox, oz, w: d.W * T, h: d.H * T, g, terrain, roads: roads.group, blds, trees, shade, pic });
     } catch (e) { console.warn('block', key, e); }
     this.loading = '';
   }

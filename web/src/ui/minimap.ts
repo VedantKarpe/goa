@@ -7,6 +7,18 @@ import { packFog, unpackFog } from '../systems/save';
 
 const COL: Record<string, string> = { G: '#5c7a40', F: '#3d6b38', M: '#2a4a30', W: '#2b6a8a', R: '#8a8478', L: '#9a9284', P: '#8aa050', S: '#d8c690', B: '#d8c690' };
 
+/** A map's picture at S pixels a tile: the ground, water, houses and every road at its width (the minimap's own piece,
+ *  and each block of the neighbouring pieces as it loads, so the map is as sharp there as here). */
+export function paintMap(cv: HTMLCanvasElement, d: PanjimData, S: number) {
+  cv.width = d.W * S; cv.height = d.H * S;
+  const c = cv.getContext('2d')!;
+  for (let y = 0; y < d.H; y++) for (let x = 0; x < d.W; x++) { c.fillStyle = COL[d.rows[y][x]] ?? '#5c7a40'; c.fillRect(x * S, y * S, S, S); }
+  c.fillStyle = '#2b6a8a'; for (const f of d.water) { c.beginPath(); pts(f).forEach(([x, y], i) => i ? c.lineTo(x * S, y * S) : c.moveTo(x * S, y * S)); c.fill(); }
+  c.fillStyle = '#c9b89a'; for (const [f] of d.b) { c.beginPath(); pts(f).forEach(([x, y], i) => i ? c.lineTo(x * S, y * S) : c.moveTo(x * S, y * S)); c.fill(); }
+  c.strokeStyle = '#ece4cf'; c.lineCap = 'round';
+  for (const [f, w] of d.r) { c.lineWidth = Math.max(1, w * 1.5 / T * S); c.beginPath(); pts(f).forEach(([x, y], i) => i ? c.lineTo(x * S, y * S) : c.moveTo(x * S, y * S)); c.stroke(); }
+}
+
 export class Minimap {
   /** The map as a picture (tiles, water, houses, roads): also the overview under the plane. */
   base: HTMLCanvasElement;
@@ -89,13 +101,8 @@ export class Minimap {
   constructor(private d: PanjimData) {
     void this.loadGoa();
     const S = d.W * d.H > 800_000 ? 2 : 4; // pixels a tile on the base image (fewer on a bigger map: the zoomed map draws shapes anyway)
-    this.base = document.createElement('canvas'); this.base.width = d.W * S; this.base.height = d.H * S;
-    const c = this.base.getContext('2d')!;
-    for (let y = 0; y < d.H; y++) for (let x = 0; x < d.W; x++) { c.fillStyle = COL[d.rows[y][x]] ?? '#5c7a40'; c.fillRect(x * S, y * S, S, S); }
-    c.fillStyle = '#2b6a8a'; for (const f of d.water) { c.beginPath(); pts(f).forEach(([x, y], i) => i ? c.lineTo(x * S, y * S) : c.moveTo(x * S, y * S)); c.fill(); }
-    c.fillStyle = '#c9b89a'; for (const [f] of d.b) { c.beginPath(); pts(f).forEach(([x, y], i) => i ? c.lineTo(x * S, y * S) : c.moveTo(x * S, y * S)); c.fill(); }
-    c.strokeStyle = '#ece4cf'; c.lineCap = 'round';
-    for (const [f, w] of d.r) { c.lineWidth = Math.max(1, w * 1.5 / T * S); c.beginPath(); pts(f).forEach(([x, y], i) => i ? c.lineTo(x * S, y * S) : c.moveTo(x * S, y * S)); c.stroke(); }
+    this.base = document.createElement('canvas');
+    paintMap(this.base, d, S);
     const path = (into: Path2D, f: Parameters<typeof pts>[0], close: boolean) => { pts(f).forEach(([x, y], i) => i ? into.lineTo(x, y) : into.moveTo(x, y)); if (close) into.closePath(); };
     for (const f of d.water) path(this.vWater, f, true);
     for (const [f] of d.b) path(this.vBld, f, true);
@@ -182,6 +189,8 @@ export class Minimap {
   onOpen: () => void = () => {};
   /** The town the child is in (drawn on the big map's corner), and how far around them the town is loaded (metres). */
   town = ''; loadedR = 0;
+  /** The neighbouring pieces' blocks loaded round the child, each painted like this piece's map (neighbours.ts): lx, ly, w, h in this piece's tiles. */
+  blocks: () => { pic: HTMLCanvasElement; lx: number; ly: number; w: number; h: number }[] = () => [];
   /** Goa's towns, villages and neighbourhoods (OpenStreetMap place points, never a business): [name, rank, x, y] in this
    *  piece's tiles; rank 0 city ... 4 hamlet. Drawn by how far the map is zoomed: the big places first. */
   names: [string, number, number, number][] = [];
@@ -269,6 +278,7 @@ export class Minimap {
     if (g) c.drawImage(g.img, ox + g.lx * k, oy + g.ly * k, g.tw * k, g.th * k);   // the rest of Goa round this piece
     this.sharpen(cx, cz);
     for (const n of this.near) if (n.img) c.drawImage(n.img, ox + n.lx * k, oy + n.ly * k, n.w * k, n.h * k);   // the pieces close by, sharp
+    for (const b of this.blocks()) c.drawImage(b.pic, ox + b.lx * k, oy + b.ly * k, b.w * k, b.h * k);       // and the blocks loaded round you, sharper still
     c.drawImage(this.base, ox, oy, this.d.W * k, this.d.H * k);
     if (this.big && k > 2.5) {   // zoomed in: water, houses and roads as shapes, crisp instead of the blocky picture
       c.save(); c.setTransform(dpr * k, 0, 0, dpr * k, dpr * ox, dpr * oy);
