@@ -28,7 +28,7 @@ const fields = new WeakMap<Ground, Float32Array>();
 export function landField(g: Ground): Float32Array {
   const got = fields.get(g); if (got) return got;
   const { W, H } = g; let f = new Float32Array(W * H);
-  for (let i = 0; i < W * H; i++) f[i] = g.wet[i] ? 0 : 1;
+  for (let i = 0; i < W * H; i++) f[i] = g.wet[i] === 1 ? 0 : 1;   // (ponds up on the land keep the land's height)
   for (let pass = 0; pass < 3; pass++) {   // a soft blur (1-2-1 each way)
     const o = new Float32Array(W * H);
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -38,7 +38,7 @@ export function landField(g: Ground): Float32Array {
     }
     f = o;
   }
-  for (let i = 0; i < W * H; i++) f[i] = g.wet[i] ? Math.min(f[i], 0.4) : Math.max(f[i], 0.6);   // each tile stays on its own side
+  for (let i = 0; i < W * H; i++) f[i] = g.wet[i] === 1 ? Math.min(f[i], 0.4) : Math.max(f[i], 0.6);   // each tile stays on its own side
   fields.set(g, f); return f;
 }
 
@@ -60,7 +60,7 @@ export function buildTerrain(d: PanjimData, g: Ground, solidAt: (X: number, Z: n
   const lazy = new LazyChunks();
   for (let j0 = 0; j0 < H; j0 += C) for (let i0 = 0; i0 < W; i0 += C) lazy.add(j0 * 4096 + i0, (i0 + C / 2) * T, (j0 + C / 2) * T, function* () {   // a few hundred points at a time
   const cw = Math.min(C, W - i0), chh = Math.min(C, H - j0);
-  { let land = false; for (let j = Math.max(0, j0 - 1); j < Math.min(H, j0 + chh + 1) && !land; j++) for (let i = Math.max(0, i0 - 1); i < Math.min(W, i0 + cw + 1); i++) if (!g.wet[j * W + i]) { land = true; break; } if (!land) return; }   // all sea: no ground to draw
+  { let land = false; for (let j = Math.max(0, j0 - 1); j < Math.min(H, j0 + chh + 1) && !land; j++) for (let i = Math.max(0, i0 - 1); i < Math.min(W, i0 + cw + 1); i++) if (g.wet[j * W + i] !== 1) { land = true; break; } if (!land) return; }   // all sea: no ground to draw
   const geo = new THREE.PlaneGeometry(cw * T, chh * T, cw * SUB, chh * SUB);
   geo.rotateX(-Math.PI / 2);                     // lie flat: the plane's rows run along +Z (south)
   geo.translate((i0 + cw / 2) * T, 0, (j0 + chh / 2) * T);
@@ -93,6 +93,10 @@ export function buildTerrain(d: PanjimData, g: Ground, solidAt: (X: number, Z: n
     if (!sandy) for (let dj = -2; dj <= 2 && !sandy; dj++) for (let di = -2; di <= 2; di++) { const ch = d.rows[Math.max(0, Math.min(H - 1, j + dj))][Math.max(0, Math.min(W - 1, i + di))]; if (ch === 'B' || ch === 'S') { sandy = true; break; } }
     const SH = sandy ? SAND : [0.40, 0.29, 0.23];
     r0 += (SH[0] - r0) * beach; g0 += (SH[1] - g0) * beach; b0 += (SH[2] - b0) * beach;
+    { // a pond or tank up on the land: its water drawn on the ground (the sea's water sheet lies far below it)
+      const pw = (a: number, b2: number) => g.wet[(bj + b2) * W + bi + a] === 2 ? 1 : 0, pk = (pw(0, 0) * (1 - u2) + pw(1, 0) * u2) * (1 - v2) + (pw(0, 1) * (1 - u2) + pw(1, 1) * u2) * v2;
+      if (pk > 0) { const k3 = pk * 0.85; r0 += (0.2 - r0) * k3; g0 += (0.36 - g0) * k3; b0 += (0.36 - b0) * k3; }   // (a calm, green-tinged pond or wet field)
+    }
     aoc[v] = groundShade.at(X, Z);   // soft shadow pooling at the foot of walls (applied last, in the shader)
     col[v * 3] = r0 * hk * jit; col[v * 3 + 1] = g0 * hk * jit; col[v * 3 + 2] = b0 * hk * jit;
   }
@@ -183,13 +187,13 @@ float gfbm(vec2 p) { return gn(p) * 0.5 + gn(p * 2.03) * 0.25 + gn(p * 4.01) * 0
 function newWater(d: PanjimData, g: Ground): THREE.MeshPhongMaterial {
   // how near the land is, from each tile (blurred out a few tiles): drives the shallows and the foam
   const { W, H } = g; let f = new Float32Array(W * H);
-  for (let i = 0; i < W * H; i++) f[i] = g.wet[i] ? 0 : 1;
+  for (let i = 0; i < W * H; i++) f[i] = g.wet[i] === 1 ? 0 : 1;
   for (let pass = 0; pass < 4; pass++) {
     const o = new Float32Array(W * H);
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       let sum = 0, n = 0;
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue; sum += f[yy * W + xx]; n++; }
-      o[y * W + x] = Math.max(f[y * W + x] * (g.wet[y * W + x] ? 0 : 1), sum / n);
+      o[y * W + x] = Math.max(f[y * W + x] * (g.wet[y * W + x] === 1 ? 0 : 1), sum / n);
     }
     f = o;
   }
@@ -248,7 +252,7 @@ export function buildStreams(d: PanjimData, g: Ground): THREE.Mesh {
     for (let i = 1; i < q.length; i++) {
       const [ax, az] = q[i - 1], [bx, bz] = q[i], L = Math.hypot(bx - ax, bz - az) || 1, nx = -(bz - az) / L, nz = (bx - ax) / L;
       if (dam && (inPoly(dam, ax / T, az / T) || inPoly(dam, bx / T, bz / T))) continue;   // through the dam it runs in its tunnel
-      const wet = (x: number, z: number) => g.wet[Math.min(g.H - 1, Math.max(0, Math.floor(z / T))) * g.W + Math.min(g.W - 1, Math.max(0, Math.floor(x / T)))];
+      const wet = (x: number, z: number) => g.wet[Math.min(g.H - 1, Math.max(0, Math.floor(z / T))) * g.W + Math.min(g.W - 1, Math.max(0, Math.floor(x / T)))] === 1;
       if (wet(ax, az) && wet(bx, bz)) continue;   // under the lake: nothing to draw
       for (const [h0, h1, c] of [[-w / 2 - 1, -w / 2, bank], [-w / 2, w / 2, water], [w / 2, w / 2 + 1, bank]] as [number, number, THREE.Color][]) {
         push(ax + nx * h0, az + nz * h0, c); push(bx + nx * h0, bz + nz * h0, c); push(bx + nx * h1, bz + nz * h1, c);

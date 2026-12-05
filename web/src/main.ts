@@ -70,6 +70,7 @@ import { AreaManager } from './areas/manager';
 import { areas, beachSand } from './areas/registry';
 import { loadTalukas, talukaTown } from './ui/taluka';
 import { closeTop, backCloses } from './ui/closers';
+import { SkyRings } from './ui/skyRings';
 
 async function start() {
   showLoader();
@@ -236,6 +237,7 @@ async function start() {
   scene.add(buildPromenade(d, g, bi, (x, z) => { const s = si.at(x, z); return !!s && s.half > 2; }, drawnLand));   // no railing across a street
   const bikes = new Bikes(net, g, (x, z) => move.free(x, z) && !si.at(x, z)); scene.add(bikes.group);
   const places2 = new Places(d, g, scene, p => hud.whisper(`Okay, ${p.name}. Follow the green light, patrao. ${p.note}`, 6));
+  const rings = new SkyRings((x, z) => g.groundAt(x, z)); scene.add(rings.group);   // flying there: a ring over the place to fly through
   places2.trips = new URLSearchParams(location.search).get('map') ? [['Back to Panjim', '', 'The pilot flies you home to the city']] : [['Selaulim Dam', 'selaulim', 'Sanguem, South Goa · the dam, the lake and the spillway']];
   const passport = new Passport(places2.list.map(p => p.name)); passport.onNew = () => sfx.done();
   // things to do, on the big map
@@ -532,7 +534,7 @@ async function start() {
   const smallStuff = [bikes.group, cows.group, pumps.group, traffic.group, drive.group, pets.group];   // (people show and hide themselves)
   const shopTag = document.createElement('div'); shopTag.id = 'shopTag'; document.body.appendChild(shopTag);
   shopTag.style.cssText = 'position:fixed;left:50%;top:14px;transform:translateX(-50%);background:#7a1e1ee6;color:#fff4d8;font:600 14px Georgia,serif;padding:4px 12px;border-radius:6px;border:2px solid #f2c230;display:none;pointer-events:none;z-index:5';
-  (window as unknown as { rk: unknown }).rk = { nbrs, nbStats, plane, ferries, bubbles, guide, passport, get walkTo() { return walkTo; }, look, rentals, areaMgr, cows, THREE, d, g, si, bi, signals, scene, renderer, rig, child, day, traffic, people, quests, st, move, get drive() { return drive; }, carStep: (x: number, z: number, dx: number, dz: number) => carStep(x, z, dx, dz), get pos() { return [px, pz]; }, set pos(v: number[]) { px = v[0]; pz = v[1]; } };
+  (window as unknown as { rk: unknown }).rk = { places2, nbrs, nbStats, plane, ferries, bubbles, guide, passport, get walkTo() { return walkTo; }, look, rentals, areaMgr, cows, THREE, d, g, si, bi, signals, scene, renderer, rig, child, day, traffic, people, quests, st, move, get drive() { return drive; }, carStep: (x: number, z: number, dx: number, dz: number) => carStep(x, z, dx, dz), get pos() { return [px, pz]; }, set pos(v: number[]) { px = v[0]; pz = v[1]; } };
   // the sun's disc (a soft glowing sprite, not fogged)
   const sunDisc = (() => {
     const cv = document.createElement('canvas'); cv.width = cv.height = 128; const c = cv.getContext('2d')!;
@@ -868,6 +870,14 @@ async function start() {
     disc.update(px, pz, performance.now() / 1000, !plane.flying);   // places are found on foot, not from the air
     const seen = places2.update(px, pz, rig.camera, performance.now() / 1000, !plane.flying);
     if (seen) { st.points += 5; hud.whisper(`${seen.name}! ${seen.note}`, 6); passport.give('p:' + seen.name); }
+    // flying to a place: its ring in the sky; through it is arriving (the trail's places there are found, as on foot)
+    if (rings.update(dt, performance.now() / 1000, places2.target, plane.flying ? plane.obj.position : null)) {
+      const tg = places2.target!; places2.target = null; sfx.done();
+      disc.update(tg.x, tg.z, performance.now() / 1000, true);
+      const known = places2.list.find(q => q === tg || q.name === tg.name);
+      if (known && !known.seen) { known.seen = true; st.points += 5; passport.give('p:' + known.name); }
+      hud.whisper(tg.name === 'Waypoint' ? 'Right through, patrao! You made it.' : `Welcome to ${tg.name}, patrao!${known?.note ? ' ' + known.note : ''}`, 6);
+    }
     // performance: hide what is far away (trees by map square, and small things one by one); the haze hides the rest
     cullT -= dt;
     if (cullT <= 0) {

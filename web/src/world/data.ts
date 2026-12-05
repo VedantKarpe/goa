@@ -101,10 +101,13 @@ export function inPoly(p: [number, number][], x: number, y: number): boolean {
   return s;
 }
 
+/** Water up on the land at its own height (?ponds=off: all water at sea level, as before, for comparisons). */
+const PONDS = typeof location === 'undefined' || !location.search.includes('ponds=off');
+
 /** The ground: which tiles are water, and the height (metres, already exaggerated) at every tile corner. */
 export class Ground {
   readonly W: number; readonly H: number;
-  readonly wet: Uint8Array;            // 1 where a tile is water (the map's sea and river, and the mapped ponds and creeks)
+  readonly wet: Uint8Array;            // 1 where a tile is the sea's water (the sea, the rivers and creeks it reaches), 2 a pond or stream up on the land (at its own height)
   readonly corner: Float32Array;       // height at each tile corner, (W + 1) x (H + 1)
 
   /** A ground worked out elsewhere (world/groundWorker.ts, off the main thread): its water and corner heights. */
@@ -124,9 +127,35 @@ export class Ground {
         for (let x = Math.max(0, Math.floor(x0)); x <= Math.min(W - 1, Math.floor(x1)); x++)
           if (inPoly(p, x + 0.5, y + 0.5)) this.wet[y * W + x] = 1;
     }
-    // how far each land tile is from water, so the ground eases down to the shore
+    // which water is the sea's (the sea, the rivers and creeks it reaches up) and which is inland, up on the land (a pond
+    // or a tank on a hill, a stream): each body of water joined tile to tile, inland when even its lowest tile stands
+    // over 4 m. All water was taken to lie at sea level: every hill pond was dug into a pit down to the sea, the ground
+    // round it eased down too, and the roads beside it ran down into the crater
+    // up on the land a tile marked water with a house standing on it is land (a paddy field or an old tank built over):
+    // the houses stood in ponds
+    if (d.wl === undefined && PONDS) for (const [f] of d.b) {
+      const p = pts(f); let cx = 0, cy = 0; for (const [x, y] of p) { cx += x; cy += y; } cx /= p.length; cy /= p.length;
+      const i = Math.floor(cy) * W + Math.floor(cx); if (cx >= 0 && cy >= 0 && cx < W && cy < H && this.wet[i] && this.rawHeight(Math.floor(cx) + 0.5, Math.floor(cy) + 0.5) > 4) this.wet[i] = 0;
+    }
+    const body = new Int32Array(W * H).fill(-1), level: number[] = [];   // level: an inland body's height (null-ish -1e9: the sea's)
+    if (d.wl === undefined && PONDS) for (let i0 = 0; i0 < W * H; i0++) {
+      if (!this.wet[i0] || body[i0] >= 0) continue;
+      const id = level.length, st = [i0], tiles: number[] = []; body[i0] = id; let lo = 1e9;
+      while (st.length) {
+        const i = st.pop()!, x = i % W, y = (i / W) | 0; tiles.push(i); lo = Math.min(lo, this.rawHeight(x + 0.5, y + 0.5));
+        for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + ax, ny = y + ay; if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue; const n = ny * W + nx; if (this.wet[n] && body[n] < 0) { body[n] = id; st.push(n); } }
+      }
+      level.push(lo > 4 ? lo : -1e9);
+    }
+    // and a stretch of a stream high up on the land is at its own height too, even where it runs down to the river (it
+    // was cut down to sea level through land 15 m up); the low reaches of the rivers (heights a few metres off) stay the sea's
+    const own = new Float32Array(W * H).fill(-1e9);
+    if (d.wl === undefined && PONDS) for (let i = 0; i < W * H; i++) if (this.wet[i]) { const r = body[i] >= 0 && level[body[i]] > -1e9 ? level[body[i]] : this.rawHeight(i % W + 0.5, ((i / W) | 0) + 0.5); if (r > 8 || (body[i] >= 0 && level[body[i]] > -1e9)) own[i] = r; }
+    const inland = (i: number) => own[i] > -1e9;
+    // (kept in `wet` as 2: water for what may stand there, land for the shape of the ground and the sea's shore)
+    // how far each land tile is from the sea's water, so the ground eases down to the shore (not to a pond up a hill)
     const dist = new Float32Array(W * H).fill(99), q: number[] = [];
-    for (let i = 0; i < W * H; i++) if (this.wet[i]) { dist[i] = 0; q.push(i); }
+    for (let i = 0; i < W * H; i++) if (this.wet[i] && !inland(i)) { dist[i] = 0; q.push(i); }
     for (let h = 0; h < q.length; h++) {
       const i = q[h], x = i % W, y = (i / W) | 0, nd = dist[i] + 1;
       if (nd > 40) continue;   // (out to 800 m: the low shore's slope below)
@@ -140,11 +169,11 @@ export class Ground {
     for (const f of d.cliff ?? []) { const p = pts(f); for (let k = 1; k < p.length; k++) { const [ax, ay] = p[k - 1], [bx, by] = p[k], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) * 2)); for (let s2 = 0; s2 <= n; s2++) { const x = ax + (bx - ax) * s2 / n, y = ay + (by - ay) * s2 / n; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const tx = Math.floor(x) + dx, ty = Math.floor(y) + dy; if (tx >= 0 && ty >= 0 && tx < W && ty < H) cliffy[ty * W + tx] = 1; } } } }
     this.corner = new Float32Array((W + 1) * (H + 1));
     for (let j = 0; j <= H; j++) for (let i = 0; i <= W; i++) {
-      let land = 0, dm = 99, n = 0, sand = false, nearCliff = false;
+      let land = 0, dm = 99, n = 0, sand = false, nearCliff = false, pond = 1e9;
       for (const [ax, ay] of [[-1, -1], [0, -1], [-1, 0], [0, 0]]) {
         const tx = i + ax, ty = j + ay;
         if (tx < 0 || ty < 0 || tx >= W || ty >= H) continue;
-        n++; if (!this.wet[ty * W + tx]) land++;
+        n++; const ti = ty * W + tx; if (!this.wet[ti] || inland(ti)) land++; if (inland(ti)) pond = Math.min(pond, own[ti]);
         dm = Math.min(dm, dist[ty * W + tx]);
         const ch = d.rows[ty][tx]; if (ch === 'S' || ch === 'B') sand = true;
         if (cliffy[ty * W + tx]) nearCliff = true;
@@ -158,10 +187,13 @@ export class Ground {
         const m = Math.max(0, dm - 0.5) * T, cap = 0.6 + m * (sand ? 0.033 : 0.14), k = Math.max(0, Math.min(1, (25 - raw) / 10));
         if (h > cap) h = h + (cap - h) * k;
       }
+      // an inland pond's ground: a little under its own level (its shore a gentle dip, not a pit to the sea)
+      if (pond < 1e9) { const r2 = pond - (d.wl ?? 0), lv = (RAW_GROUND || d.ovt ? r2 : r2 < 12 ? r2 * 0.33 : 4 + (r2 - 12)) * EXAG + 0.6; h = Math.min(h, lv - 0.8); }
       // a corner touching more water than land sits under the water; between, it slopes down to it
       const f = land / n;   // of the tiles round the corner that are on this map (a corner on the edge has only two: it sank into a trench where blocks of Goa meet)
       this.corner[j * (W + 1) + i] = f >= 0.75 ? h : f <= 0.25 ? -2.2 : -2.2 + (h + 2.2) * (f - 0.25) / 0.5;
     }
+    for (let i = 0; i < W * H; i++) if (inland(i)) this.wet[i] = 2;
     if (d.crest) this.dam(d.crest);
     if (!RAW_GROUND) this.levelStreets(d);
   }
@@ -221,13 +253,13 @@ export class Ground {
   /** 0 on water, 1 on land, blending smoothly between tile centres: the drawn shoreline is where this is 0.5. */
   landAt(X: number, Z: number): number {
     const W = this.W, H = this.H, x = Math.max(0, Math.min(W - 1.001, X / T - 0.5)), y = Math.max(0, Math.min(H - 1.001, Z / T - 0.5));
-    const i = x | 0, j = y | 0, u = x - i, v = y - j, L = (a: number, b: number) => 1 - this.wet[(j + b) * W + i + a];
+    const i = x | 0, j = y | 0, u = x - i, v = y - j, L = (a: number, b: number) => this.wet[(j + b) * W + i + a] === 1 ? 0 : 1;   // (a pond up on the land is land here: only the sea's water)
     return (L(0, 0) * (1 - u) + L(1, 0) * u) * (1 - v) + (L(0, 1) * (1 - u) + L(1, 1) * u) * v;
   }
 
   isWet(X: number, Z: number): boolean {
     const x = Math.floor(X / T), y = Math.floor(Z / T);
-    return x < 0 || y < 0 || x >= this.W || y >= this.H || this.wet[y * this.W + x] === 1;
+    return x < 0 || y < 0 || x >= this.W || y >= this.H || this.wet[y * this.W + x] !== 0;   // the sea's water or a pond
   }
 }
 
