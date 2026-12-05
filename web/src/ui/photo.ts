@@ -13,6 +13,12 @@ export interface PhotoHooks {
   /** Show or hide the child (and the plane). */
   me: (on: boolean) => void;
   onShot: () => void;
+  /** The live tilt-shift (on / off), and whether it is on (then the postcard is not blurred a second time). */
+  tilt?: (on: boolean) => void; tiltOn?: () => boolean;
+  /** Golden hour: the low evening sun, held while the camera is open (false: the day's own time back). */
+  golden?: (on: boolean) => void;
+  /** The flyover: a high, angled view (true) or back (false); `turn` circles it. */
+  aerial?: (on: boolean) => void;
 }
 
 export class PhotoMode {
@@ -20,12 +26,23 @@ export class PhotoMode {
   private view = document.createElement('div');
   private meOn = true;
   private held = 0;
+  private modes = document.createElement('div');
+  private fly = false; private gold = false;
   constructor(private h: PhotoHooks) {
     this.bar.id = 'photoBar';
     this.bar.innerHTML = `<button data-p="x" aria-label="Close the camera">✕</button><button data-p="l" aria-label="Turn left">↺</button><button data-p="o" aria-label="Zoom out">−</button>
       <button data-p="shot" class="shot" aria-label="Take the picture"><i></i></button><button data-p="i" aria-label="Zoom in">+</button><button data-p="r" aria-label="Turn right">↻</button><button data-p="me" aria-label="You in the picture">🙂</button>`;
     this.view.id = 'photoView';
-    document.body.append(this.bar, this.view);
+    // the looks: a row of chips over the bar (a phone has no room for more round buttons)
+    this.modes.id = 'photoModes';
+    this.modes.innerHTML = `<button data-m="tilt" aria-pressed="false">◫ Tilt-shift</button><button data-m="gold" aria-pressed="false">🌅 Golden hour</button><button data-m="fly" aria-pressed="false">🎬 Flyover</button>`;
+    document.body.append(this.bar, this.modes, this.view);
+    for (const b of this.modes.querySelectorAll<HTMLButtonElement>('button')) b.addEventListener('click', e => {
+      e.stopPropagation(); const m = b.dataset.m;
+      if (m === 'tilt') this.setTilt(!(this.h.tiltOn?.() ?? false));
+      else if (m === 'gold') this.setGold(!this.gold);
+      else if (m === 'fly') this.setFly(!this.fly);
+    });
     const hold = (dir: number) => { this.held = dir; };
     for (const b of this.bar.querySelectorAll<HTMLButtonElement>('button')) {
       const p = b.dataset.p!;
@@ -47,9 +64,20 @@ export class PhotoMode {
 
   get on() { return document.body.classList.contains('photo'); }
   open() { document.body.classList.add('photo'); }
-  close() { document.body.classList.remove('photo'); this.view.classList.remove('open'); if (!this.meOn) { this.meOn = true; this.h.me(true); } }
-  /** Each frame while open: keep turning while ↺ ↻ is held. */
-  update(dt: number) { if (this.on && this.held) this.h.turn(this.held * dt * 0.9); }
+  close() {
+    document.body.classList.remove('photo'); this.view.classList.remove('open'); if (!this.meOn) { this.meOn = true; this.h.me(true); }
+    this.setFly(false); this.setGold(false); this.setTilt(false);   // the game's own view, time and look back
+  }
+  private chip(m: string, on: boolean) { this.modes.querySelector(`[data-m="${m}"]`)?.setAttribute('aria-pressed', String(on)); }
+  private setTilt(on: boolean) { this.h.tilt?.(on); this.chip('tilt', on); }
+  private setGold(on: boolean) { if (on === this.gold) return; this.gold = on; this.h.golden?.(on); this.chip('gold', on); }
+  /** The flyover: up high and angled, circling slowly round you, with the tilt-shift on (✕, or 🎬 again, ends it). */
+  private setFly(on: boolean) {
+    if (on === this.fly) return; this.fly = on; this.h.aerial?.(on); this.chip('fly', on);
+    if (on) this.setTilt(true);
+  }
+  /** Each frame while open: keep turning while ↺ ↻ is held; the flyover circles on its own. */
+  update(dt: number) { if (!this.on) return; if (this.held) this.h.turn(this.held * dt * 0.9); else if (this.fly) this.h.turn(dt * 0.1); }
 
   private shoot() {
     this.h.hiRes?.(true); this.h.render();
@@ -89,7 +117,7 @@ export class PhotoMode {
     const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch; const c = cv.getContext('2d')!;
     c.fillStyle = '#fbf3e0'; c.fillRect(0, 0, cw, ch);
     c.drawImage(img, 0, sy0, img.width, sh, pad, pad, W, H0);
-    this.diorama(c, pad, pad, W, H0);
+    if (!this.h.tiltOn?.()) this.diorama(c, pad, pad, W, H0);   // (the live tilt-shift is already in the shot)
     c.strokeStyle = 'rgba(80,60,30,.25)'; c.lineWidth = 2; c.strokeRect(pad, pad, W, H0);
     // the stamp, top right over the picture: a perforated square with a palm and "GOA"
     const s = Math.round(Math.min(W, H0) * 0.15), sx = cw - pad - s - Math.round(s * 0.2), sy = pad + Math.round(s * 0.2);

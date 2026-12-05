@@ -103,6 +103,10 @@
   body.photo #credit, body.photo #perf, body.photo #place, body.photo #dcard, body.photo #discover, body.photo #passport, body.photo #places, body.photo #stampToast { display: none !important; }
   #photoBar { display: none; position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); gap: 9px; align-items: center; z-index: 40; background: rgba(10,16,32,.5); padding: 8px 12px; border-radius: 999px; }
   body.photo #photoBar { display: flex; }
+  #photoModes { display: none; position: fixed; left: 50%; bottom: 106px; transform: translateX(-50%); gap: 6px; z-index: 40; white-space: nowrap; }
+  body.photo #photoModes { display: flex; }
+  #photoModes button { min-height: 40px; padding: 0 12px; border-radius: 999px; border: 1px solid rgba(255,255,255,.5); background: rgba(10,16,32,.6); color: #fff; font: 600 14px Mukta, sans-serif; cursor: pointer; }
+  #photoModes button[aria-pressed="true"] { background: #f2c230; color: #1a1410; border-color: transparent; }
   #photoBar button { width: 42px; height: 42px; border-radius: 50%; border: 1px solid rgba(255,255,255,.5); background: rgba(10,16,32,.6); color: #fff; font-size: 19px; cursor: pointer; touch-action: none; }
   #photoBar .shot { width: 64px; height: 64px; background: rgba(255,255,255,.25); border: 3px solid #fff; padding: 0; } #photoBar .shot i { display: block; width: 48px; height: 48px; margin: auto; border-radius: 50%; background: #fff; }
   .flash { position: fixed; inset: 0; background: #fff; z-index: 60; pointer-events: none; animation: flashOut .4s forwards; } @keyframes flashOut { from { opacity: .9 } to { opacity: 0 } }

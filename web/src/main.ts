@@ -422,8 +422,12 @@ async function start() {
   addEventListener('pointerdown', e => { if (document.body.classList.contains('more') && !(e.target as Element).closest?.('.act .opt, #bMore')) document.body.classList.remove('more'); }, true);   // a tap anywhere else folds it away
   // photo mode: a postcard to keep or share
   loadTalukas(); backCloses();
+  let goldenWas: [number, number] | null = null;
   const photo = new PhotoMode({ canvas: renderer.domElement, render: () => look.render(), town: () => { const [clat, clon] = d.centre, kx = 111320 * Math.cos((d.kxLat ?? clat) * Math.PI / 180), ky = 110540; return talukaTown(clat - (pz - d.H * T / 2) / ky, clon + (px - d.W * T / 2) / kx); }, turn: r => rig.turn(r), zoom: s => rig.zoom(s),
     me: on => { child.obj.visible = on && !drive.riding && !plane.flying; plane.obj.visible = on && plane.flying; }, onShot: () => passport.give('photo'),
+    tilt: on => look.tiltShift(on), tiltOn: () => look.tiltOn, aerial: on => rig.aerial(on),
+    // golden hour: the sun low in the west at ten to six, held there while the camera is open; then the day's own time
+    golden: on => { if (on) { goldenWas = [day.min, day.rate]; day.min = 1065; day.rate = 0; } else if (goldenWas) { [day.min, day.rate] = goldenWas; goldenWas = null; } look.golden(on); },
     // the shot itself: drawn at about 2160 pixels on the long side (shrunk to the postcard's 1080, so every edge is smooth)
     hiRes: on => {
       const w = app.clientWidth, h = app.clientHeight;
@@ -675,7 +679,7 @@ async function start() {
     photo.update(dt); rain.update(dt, rig.camera.position); look.wet += ((rain.on ? 1 : 0) - look.wet) * Math.min(1, dt * 0.5); day.wet = look.wet;
     const night = day.night;
     // a night passes three times faster than a day
-    day.rate = night ? 3 : 2;
+    day.rate = goldenWas ? 0 : night ? 3 : 2;   // (held still at golden hour while the camera is open)
     let speed = 0;
     ferries.update(dt);
     const held = plane.flying ? null : ferries.hold() ?? areaMgr.hold();   // on a ride: a ferry, or in an area (a jet ski at Dona Paula)

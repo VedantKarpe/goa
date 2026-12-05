@@ -31,6 +31,12 @@ export class CameraRig {
   /** Back on the ground after a flight. */
   groundView() { this.maxSpan = 600; this.reset(); }
   /** Tilt the view: positive looks more from above, negative more from the side. */
+  /** The flyover's view: high and angled over the town, like a city-builder's camera (true); back to where it was (false). */
+  private before: [number, number, number] | null = null;
+  aerial(on: boolean) {
+    if (on && !this.before) { this.before = [this.spanTarget, this.tiltTarget, this.maxSpan]; this.maxSpan = Math.max(this.maxSpan, 600); this.spanTarget = 260; this.tiltTarget = 0.62; }
+    else if (!on && this.before) { [this.spanTarget, this.tiltTarget, this.maxSpan] = this.before; this.before = null; }
+  }
   tiltBy(r: number) { this.tiltTarget = Math.max(0.2, Math.min(1.25, this.tiltTarget + r)); }
 
   /** Follow `at`, easing the turn, tilt and zoom; `aspect` is the canvas width / height. */

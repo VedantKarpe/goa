@@ -45,6 +45,25 @@ const PaintShader = {
     }`,
 };
 
+/** The tilt-shift (a model town on a table): a band across the picture stays sharp, and above and below it blurs more
+ *  and more, with a touch more colour. Thirteen taps on a ring that grows with the distance from the band. */
+const TiltShader = {
+  uniforms: { tDiffuse: { value: null }, px: { value: new THREE.Vector2(1, 1) }, mid: { value: 0.55 }, band: { value: 0.12 }, amount: { value: 14 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 px; uniform float mid; uniform float band; uniform float amount; varying vec2 vUv;
+    void main(){
+      float d = max(0.0, abs(vUv.y - mid) - band), r = amount * smoothstep(0.0, 0.35, d);
+      vec3 c = texture2D(tDiffuse, vUv).rgb; float n = 1.0;
+      if (r > 0.3) for (int i = 0; i < 12; i++) {
+        float a = float(i) * 2.39996, k = sqrt(float(i + 1) / 12.0);
+        c += texture2D(tDiffuse, vUv + vec2(cos(a), sin(a)) * k * r * px).rgb; n += 1.0;
+      }
+      c /= n;
+      float l = dot(c, vec3(.299, .587, .114)); c = mix(vec3(l), c, 1.12);   // miniatures look a little more colourful
+      gl_FragColor = vec4(c, 1.0);
+    }`,
+};
+
 const q = location.search;
 export const NEW_LOOK = !q.includes('look=old');   // the new look is the game's look; ?look=old shows the cartoon one
 /** The solid, realistic city-builder look (warm sun, cool sky light, corner shadows, no ink lines); ?look=paint shows the painted one. */
@@ -77,6 +96,7 @@ export class Look {
   private aoDepth: THREE.Texture | null = null;
   private bloom: UnrealBloomPass | null = null;
   private paint: ShaderPass | null = null;
+  private tilt: ShaderPass | null = null;
   private scale = 1;            // drawn at this share of the screen's pixels (lowered when frames run slow)
   private size: [number, number, number] = [1, 1, 1];
 
@@ -117,6 +137,7 @@ export class Look {
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
     if (!q.includes('paint=off')) { this.paint = new ShaderPass(PaintShader); this.composer.addPass(this.paint); }
+    this.tilt = new ShaderPass(TiltShader); this.tilt.enabled = false; this.composer.addPass(this.tilt);   // the camera's tilt-shift (off unless chosen)
     // phones: the few pixels of a far roof or lane all count as edges, and the lines turned the view from the plane into a muddy scribble
     if (this.paint && LIGHT) { const u = this.paint.uniforms; u.ink.value = 0.4; u.lo.value = 0.3; u.hi.value = 0.65; u.sat.value = 0.9; }
     if (this.paint && REAL) {   // no ink, a light warm grade, a little contrast and a soft vignette
@@ -163,6 +184,18 @@ export class Look {
     if (this.bloom) { this.bloom.strength = (REAL ? 0.12 : 0.2) + dark * 0.25; this.bloom.threshold = (REAL ? 0.88 : 0.95) - dark * 0.08; }   // only the lamps themselves glow, not what they light
   }
 
+  /** Golden hour in the camera: a warmer, richer grade over the low evening sun (false: the game's own grade). */
+  private graded: [THREE.Vector3, THREE.Vector3, number, number] | null = null;
+  golden(on: boolean) {
+    if (!this.paint) return; const u = this.paint.uniforms;
+    if (on && !this.graded) { this.graded = [u.tint.value.clone(), u.lift.value.clone(), u.sat.value, u.con.value]; u.tint.value.set(1.08, 0.96, 0.8); u.lift.value.set(0.02, 0.012, 0.006); u.sat.value = 1.05; u.con.value = 0.45; }
+    else if (!on && this.graded) { u.tint.value.copy(this.graded[0]); u.lift.value.copy(this.graded[1]); u.sat.value = this.graded[2]; u.con.value = this.graded[3]; this.graded = null; }
+  }
+
+  /** The camera's tilt-shift, as if Goa were a model on a table (photo mode and the flyover). */
+  tiltShift(on: boolean) { if (this.tilt) this.tilt.enabled = on; }
+  get tiltOn() { return !!this.tilt?.enabled; }
+
   /** The photo: for the one frame of a shot, draw at `pr` pixels a point (about 2160 on the long side), with smooth edges
    *  (not on phones: the memory) and the glow, then back to the game's own settings. */
   shoot(on: boolean, pr = 2) {
@@ -174,7 +207,8 @@ export class Look {
     if (on) {
       this.composer.setPixelRatio(pr); this.composer.setSize(w, h);
       if (this.paint) this.paint.uniforms.px.value.set(1 / (w * pr), 1 / (h * pr));
-    } else this.setSize(w, h, p0);
+      this.tilt?.uniforms.px.value.set(1 / (w * pr), 1 / (h * pr)); if (this.tilt) this.tilt.uniforms.amount.value = 14 * pr;   // the same blur in the bigger picture
+    } else { this.setSize(w, h, p0); if (this.tilt) this.tilt.uniforms.amount.value = 14; }
   }
 
   setSize(w: number, h: number, pr: number) {
@@ -184,7 +218,7 @@ export class Look {
     // screens up to 1.25; frames running slow lower `scale`
     this.composer.setPixelRatio(Math.max(LIGHT ? 0 : Math.min(1, pr), Math.min(LIGHT ? 1.75 : 1.25, pr) * this.scale));   // a desktop never drops below its own pixels (blocky)
     this.composer.setSize(w, h);
-    if (this.paint) { const r = Math.max(LIGHT ? 0 : Math.min(1, pr), Math.min(LIGHT ? 1.75 : 1.25, pr) * this.scale); this.paint.uniforms.px.value.set(1 / (w * r), 1 / (h * r)); }
+    { const r = Math.max(LIGHT ? 0 : Math.min(1, pr), Math.min(LIGHT ? 1.75 : 1.25, pr) * this.scale); this.paint?.uniforms.px.value.set(1 / (w * r), 1 / (h * r)); this.tilt?.uniforms.px.value.set(1 / (w * r), 1 / (h * r)); }
   }
 
   /** Frames are running slow: give up the costliest effect still on (the occlusion first, then the glow). Returns false
