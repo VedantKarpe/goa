@@ -150,7 +150,7 @@ async function start() {
       m.add(strip);
     }
   }
-  const treeGroup = buildTrees(d, g, bi, si, blds.list); scene.add(treeGroup);
+  const treeGroup = buildTrees(d, g, bi, si, blds.list, d.piece ? [d.piece.c * d.W * T, -d.piece.r * d.H * T] : [0, 0]); scene.add(treeGroup);   // (where this piece lies in Goa: its trees match the neighbours' view of them)
   // the pieces of Goa round this one, drawn past its edges as the child comes near them (not on a day trip)
   const nbrs = (d as { away?: string }).away ? null : new Neighbours(d.piece ?? { r: 0, c: 0 }, d.W, d.H, LIGHT); if (nbrs) scene.add(nbrs.group);
   const inPiece = (x: number, z: number) => x >= 0 && z >= 0 && x < d.W * T && z < d.H * T;
@@ -227,6 +227,11 @@ async function start() {
   }
   await loaderStep(96, 'Almost there, patrao…');
   const map = new Minimap(d);
+  // the towns and villages of all Goa by name (tools/fetch_placenames.py), placed on this piece's tiles
+  fetch(`${import.meta.env.BASE_URL}data/placenames.json`).then(r => r.ok ? r.json() : []).then((list: [string, number, number, number][]) => {
+    const [clat, clon] = d.centre, kx = 111320 * Math.cos((d.kxLat ?? clat) * Math.PI / 180) / T, ky = 110540 / T;
+    map.names = list.map(([n, rank, lat, lon]) => [n, rank, (lon - clon) * kx + d.W / 2, (clat - lat) * ky + d.H / 2] as [string, number, number, number]);
+  }).catch(() => { /* the map without names */ });
   scene.add(buildPromenade(d, g, bi, (x, z) => { const s = si.at(x, z); return !!s && s.half > 2; }, drawnLand));   // no railing across a street
   const bikes = new Bikes(net, g, (x, z) => move.free(x, z) && !si.at(x, z)); scene.add(bikes.group);
   const places2 = new Places(d, g, scene, p => hud.whisper(`Okay, ${p.name}. Follow the green light, patrao. ${p.note}`, 6));
@@ -875,7 +880,9 @@ async function start() {
       cullChunks(streetLife.group, px, pz, Math.min(far, NEW_LOOK ? 600 : far)); cullChunks(terrain, px, pz, far + 100);   // building squares beyond the haze
       highUp = plane.flying && plane.above > (highUp ? 320 : 380);   // (a margin: hovering round one height switched the trees back and forth)
       const high = highUp;   // high up: the overview shows the green, and cars are specks
-      const treeFar = high ? 0 : NEW_LOOK ? Math.min(far + 170, LIGHT ? 420 : 700) : far + 170;   // the new look's fuller trees: drawn out to where the haze takes them
+      // the full trees: out to where the haze takes them; flying high, still in a ring below the plane, so the woods under you
+      // never turn into the simple canopies (they changed shape all at once as you climbed) and the swap happens far out
+      const treeFar = high ? (LIGHT ? 300 : 450) : NEW_LOOK ? Math.min(far + 170, LIGHT ? 420 : 700) : far + 170;
       traffic.group.visible = !high;
       for (const m of treeGroup.children) { const c = m.userData.cell as [number, number] | undefined; if (c) m.visible = Math.hypot(c[0] - px, c[1] - pz) < treeFar; }
       // far off, the simple canopies: from just inside where the full trees end, out to the haze (none above 500 m: the overview)

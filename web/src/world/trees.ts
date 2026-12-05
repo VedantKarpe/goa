@@ -177,7 +177,7 @@ function canoeGeo(band: number): THREE.BufferGeometry {
   ])!;
 }
 
-export function buildTrees(d: PanjimData, g: Ground, bi: BuildingIndex, si: StreetIndex, houses: Building[] = []): THREE.Group { const it = treeSteps(d, g, bi, si, houses); let r = it.next(); while (!r.done) r = it.next(); return r.value; }
+export function buildTrees(d: PanjimData, g: Ground, bi: BuildingIndex, si: StreetIndex, houses: Building[] = [], origin: [number, number] = [0, 0]): THREE.Group { const it = treeSteps(d, g, bi, si, houses, origin); let r = it.next(); while (!r.done) r = it.next(); return r.value; }
 
 /** Trees far away: one rounded canopy (20 faces) each, in the tree's own colour, all the kinds in a map square in one
  *  draw call. They stand out to the edge of the haze, so the hills are wooded from the plane instead of bare until the
@@ -205,15 +205,32 @@ function canopyOf(geo: THREE.BufferGeometry) {
   canopies.set(geo, c); return c;
 }
 
+/** Three whole numbers to one well-mixed 32-bit number (the same every time). */
+function hash3(a: number, b: number, c: number): number {
+  let h = Math.imul(a | 0, 0x27d4eb2d) ^ Math.imul(b | 0, 0x165667b1) ^ Math.imul(c | 0, 0x9e3779b1);
+  h ^= h >>> 15; h = Math.imul(h, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16; return h >>> 0;
+}
+/** A little sequence of numbers in [0, 1) from a seed (mulberry32). */
+function stream(seed: number): () => number {
+  let t = seed >>> 0;
+  return () => { t = (t + 0x6d2b79f5) >>> 0; let r = Math.imul(t ^ (t >>> 15), 1 | t); r ^= r + Math.imul(r ^ (r >>> 7), 61 | r); return ((r ^ (r >>> 14)) >>> 0) / 4294967296; };
+}
+
 /** The same, in small steps (it pauses at each `yield`): a neighbouring piece's trees, a few milliseconds a frame. */
-export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: StreetIndex, houses: Building[] = []): Generator<void, THREE.Group> {
+export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: StreetIndex, houses: Building[] = [], origin: [number, number] = [0, 0]): Generator<void, THREE.Group> {
   const group = new THREE.Group(); group.name = 'trees';
-  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  // Every choice comes from where it is in Goa (`origin`: where this map's corner lies, in metres across all of Goa), never
+  // from the order things were made: the same spot grows the same tree whether it was built as part of the piece you are
+  // on or as a block of a neighbouring one (a running sequence gave a different forest each way: it changed as you flew over)
+  const [ox, oz] = origin, tx0 = Math.round(ox / T), tz0 = Math.round(oz / T);
+  const H = (X: number, Z: number, salt: number) => hash3(Math.round((X + ox) * 10), Math.round((Z + oz) * 10), salt) / 4294967296;
+  let calls = 0;
   const spots = function* (letter: string, per: number): Generator<void, [number, number][]> {
-    const out: [number, number][] = [];
+    const out: [number, number][] = [], salt = 1000 + calls++;   // (the calls come in the same order every time)
     for (let y = 0; y < d.H; y++) for (let x = 0; x < d.W; x++) {
       if (x === 0 && y % 24 === 23) yield;
       if (d.rows[y][x] !== letter) continue;
+      const rnd = stream(hash3(x + tx0, y + tz0, salt));   // this tile's own
       for (let k = 0; k < Math.floor(per + rnd()); k++) {
         const X = (x + rnd()) * T, Z = (y + rnd()) * T;
         if (!bi.solid(X, Z, 3) && !si.at(X, Z)) out.push([X, Z]);
@@ -226,8 +243,8 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: !NEW_LOOK });   // the new look: soft rounded shading
   const farCells = new Map<number, [number, number, number, number, number, THREE.Color][]>();   // far canopies, by map square
   const place = function* (geo: THREE.BufferGeometry, list: ([number, number] | [number, number, number])[], scale: [number, number], shade = true) {   // a map square at a time
-    const C = 240, cells = new Map<number, [number, number][]>();
-    for (const q of list) { const k = Math.floor(q[0] / C) * 4096 + Math.floor(q[1] / C); let a = cells.get(k); if (!a) cells.set(k, a = []); a.push(q as [number, number]); }
+    const C = 240, cells = new Map<number, [number, number][]>();   // (squares of all Goa, so a block and a whole piece group them alike)
+    for (const q of list) { const k = Math.floor((q[0] + ox) / C) * 4096 + Math.floor((q[1] + oz) / C); let a = cells.get(k); if (!a) cells.set(k, a = []); a.push(q as [number, number]); }
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
     const cp = shade ? canopyOf(geo) : null;
     for (const [k, items] of cells) {
@@ -236,14 +253,14 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
       const thin = items.length > 150 ? 3 : items.length > 60 ? 2 : 1;   // far off, a dense wood needs fewer, bigger canopies (big enough to read as one canopy)
 
       items.forEach((it, i) => {
-        const [X, Z] = it, sc = scale[0] + rnd() * (scale[1] - scale[0]);
-        q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), (it as number[])[2] ?? rnd() * Math.PI * 2);
+        const [X, Z] = it, sc = scale[0] + H(X, Z, 1) * (scale[1] - scale[0]);
+        q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), (it as number[])[2] ?? H(X, Z, 2) * Math.PI * 2);
         m.compose(p.set(X, g.heightAt(X, Z), Z), q, s.set(sc, sc, sc)); mesh.setMatrixAt(i, m);
-        if (cp && i % thin === 0 && !bi.solid(X, Z, 7) && !si.at(X, Z) && !si.at(X + 6, Z) && !si.at(X - 6, Z) && !si.at(X, Z + 6) && !si.at(X, Z - 6)) { const fk = Math.floor(X / 960) * 4096 + Math.floor(Z / 960); let far = farCells.get(fk); if (!far) farCells.set(fk, far = []); const k2 = sc * (thin === 3 ? 1.35 : thin === 2 ? 1.2 : 1.05); far.push([X, g.heightAt(X, Z) + cp.y * sc, Z, cp.r * k2, cp.h * k2, cp.col]); }
-        if (NEW_LOOK && shade) mesh.setColorAt(i, new THREE.Color().setScalar(0.82 + rnd() * 0.32));   // no two trees quite the same shade
+        if (cp && H(X, Z, 4) * thin < 1 && !bi.solid(X, Z, 7) && !si.at(X, Z) && !si.at(X + 6, Z) && !si.at(X - 6, Z) && !si.at(X, Z + 6) && !si.at(X, Z - 6)) { const fk = Math.floor((X + ox) / 960) * 4096 + Math.floor((Z + oz) / 960); let far = farCells.get(fk); if (!far) farCells.set(fk, far = []); const k2 = sc * (thin === 3 ? 1.35 : thin === 2 ? 1.2 : 1.05); far.push([X, g.heightAt(X, Z) + cp.y * sc, Z, cp.r * k2, cp.h * k2, cp.col]); }
+        if (NEW_LOOK && shade) mesh.setColorAt(i, new THREE.Color().setScalar(0.82 + H(X, Z, 3) * 0.32));   // no two trees quite the same shade
       });
       mesh.computeBoundingSphere();
-      mesh.userData.cell = [(Math.floor(k / 4096) + 0.5) * C, ((k % 4096) + 0.5) * C];   // for hiding far squares
+      mesh.userData.cell = [(Math.floor(k / 4096) + 0.5) * C - ox, ((k % 4096) + 0.5) * C - oz];   // for hiding far squares (this map's own metres)
       mesh.castShadow = true; mesh.receiveShadow = true;
       group.add(mesh); yield;
     }
@@ -267,7 +284,7 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
   const gl: [number, number][] = [];   // grass tufts read as little pyramids: left out for now
   const gm = new THREE.InstancedMesh(tuft, new THREE.MeshLambertMaterial({ vertexColors: true }), gl.length);
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), P = new THREE.Vector3();
-  gl.forEach(([X, Z], i) => { const k = 0.8 + rnd() * 0.7; Q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6.28); M.compose(P.set(X, g.heightAt(X, Z), Z), Q, S.set(k, k, k)); gm.setMatrixAt(i, M); });
+  gl.forEach(([X, Z], i) => { const k = 0.8 + H(X, Z, 5) * 0.7; Q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), H(X, Z, 6) * 6.28); M.compose(P.set(X, g.heightAt(X, Z), Z), Q, S.set(k, k, k)); gm.setMatrixAt(i, M); });
   grass.add(gm);
   // avenues: rain trees lining both sides of the main streets (every fourth one a gulmohar in flame-red bloom)
   const ave: [number, number][] = [], ave2: [number, number][] = [];
@@ -281,7 +298,7 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
       for (let s = 10; s < len; s += 24) for (const sd of [-1, 1]) {
         const X = ax + (bx - ax) * s / len + nx * off * sd, Z = az + (bz - az) * s / len + nz * off * sd;
         if (bi.solid(X, Z, 3) || si.at(X, Z) || g.isWet(X, Z)) continue;
-        (rnd() < 0.22 ? ave2 : ave).push([X, Z]);
+        (H(X, Z, 7) < 0.22 ? ave2 : ave).push([X, Z]);
       }
     }
   } yield;
@@ -295,7 +312,7 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
   for (const h of houses) { if (++hn % 300 === 0) yield;
     const [x0, z0, x1, z1] = h.bb, w = x1 - x0, dz = z1 - z0;
     if (w * dz > 600 || w * dz < 30) continue;
-    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, R = Math.max(w, dz) / 2;
+    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, R = Math.max(w, dz) / 2, rnd = stream(Math.floor(H(cx, cz, 8) * 4294967296));   // this house's own
     // a spot in this house's yard: a few tries round the house at the given distance from its walls
     const spot = (gap: () => number, r: number): [number, number, number] | null => {
       for (let k = 0; k < 6; k++) { const a = rnd() * Math.PI * 2, d2 = Math.min(w, dz) / 2 + gap(); const X = cx + Math.cos(a) * (w / 2 + gap() * 0.5 + (d2 - Math.min(w, dz) / 2)), Z = cz + Math.sin(a) * (dz / 2 + gap() * 0.5 + (d2 - Math.min(w, dz) / 2)); if (clear(X, Z, r)) return [X, Z, a]; }
@@ -317,6 +334,7 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
   const boats: [number, number, number][] = [], bands = [0xd8402a, 0x2a7fc0, 0xe8b838];
   const boatsBy: [number, number, number][][] = [[], [], []];
   for (let y = 1; y < d.H - 1; y++) for (let x = 1; x < d.W - 1; x++) {
+    const rnd = stream(hash3(x + tx0, y + tz0, 9));
     if (d.rows[y][x] !== 'B' || rnd() > 0.09) continue;
     let sx = 0, sz = 0; for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (d.rows[y + ay][x + ax] === 'W') { sx += ax; sz += ay; }
     if (!sx && !sz) continue;   // only at the water's edge
@@ -332,8 +350,8 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
     for (const [k, list] of farCells) {
       if (!list.length) continue;
       const mesh = new THREE.InstancedMesh(FAR_GEO, farMat, list.length);
-      list.forEach(([X, Y, Z, r, h, col], i) => { m.compose(p.set(X, Y, Z), q, s.set(r, h, r)); mesh.setMatrixAt(i, m); mesh.setColorAt(i, tint.copy(col).multiplyScalar(1.08 + ((i * 37) % 23) / 90)); });
-      mesh.computeBoundingSphere(); mesh.userData.cell = [(Math.floor(k / 4096) + 0.5) * C, ((k % 4096) + 0.5) * C]; mesh.visible = false;
+      list.forEach(([X, Y, Z, r, h, col], i) => { m.compose(p.set(X, Y, Z), q, s.set(r, h, r)); mesh.setMatrixAt(i, m); mesh.setColorAt(i, tint.copy(col).multiplyScalar(1.08 + H(X, Z, 10) * 0.25)); });
+      mesh.computeBoundingSphere(); mesh.userData.cell = [(Math.floor(k / 4096) + 0.5) * C - ox, ((k % 4096) + 0.5) * C - oz]; mesh.visible = false;
       farG.add(mesh); yield;
     } }
   return group;

@@ -142,7 +142,7 @@ export class Neighbours {
       const terrain = buildTerrain(d, g, solid);
       groundShade.at = prev; note('terrain', t); await later();
       const water = buildWater(d, g, 0); water.position.y = -0.05;   // just under this piece's own sea where the two overlap
-      const trees = await run(treeSteps(d, g, bi, si, blds.list), budget, 'trees');
+      const trees = await run(treeSteps(d, g, bi, si, blds.list, [p.c * PW + i * BX * T, -p.r * PH + j * BY * T]), budget, 'trees');   // (placed by where they are in Goa: the same trees as when you play that piece)
       const group = new THREE.Group(); group.name = 'block ' + key; group.position.set(ox, 0, oz);
       group.add(terrain, water, roads.group, blds.group, trees); if (d.streams?.length) group.add(buildStreams(d, g));
       this.group.add(group);

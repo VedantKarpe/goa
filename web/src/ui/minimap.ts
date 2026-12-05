@@ -182,6 +182,29 @@ export class Minimap {
   onOpen: () => void = () => {};
   /** The town the child is in (drawn on the big map's corner), and how far around them the town is loaded (metres). */
   town = ''; loadedR = 0;
+  /** Goa's towns, villages and neighbourhoods (OpenStreetMap place points, never a business): [name, rank, x, y] in this
+   *  piece's tiles; rank 0 city ... 4 hamlet. Drawn by how far the map is zoomed: the big places first. */
+  names: [string, number, number, number][] = [];
+  /** Names on the map: the biggest places first, none overlapping another, fewer as the map pulls out. */
+  private drawNames(c: CanvasRenderingContext2D, ox: number, oy: number, k: number, W: number, H: number) {
+    if (!this.names.length) return;
+    const maxRank = k >= 4 ? 4 : k >= 1.6 ? 3 : k >= 0.6 ? 2 : 1, boxes: [number, number, number, number][] = [];
+    const sc = this.cv.width / Math.max(1, this.cv.clientWidth);   // (sizes in screen pixels: the small map's canvas has about two to each)
+    c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round';
+    for (const [n, rank, x, y] of this.names) {   // (sorted biggest first)
+      if (rank > maxRank) continue;
+      const px = ox + x * k; let py = oy + y * k; if (px < -60 || py < -20 || px > W + 60 || py > H + 20) continue;
+      const size = (rank === 0 ? 14 : rank === 1 ? 13 : rank === 2 ? 12 : 11) * sc;
+      c.font = `${rank <= 1 ? 800 : 700} ${size}px Mukta, sans-serif`;
+      const w0 = c.measureText(n).width; if (!this.big && Math.abs(px - W / 2) < w0 / 2 + 6 * sc && Math.abs(py - H / 2) < size) py = H / 2 - size * 1.4;   // never over you on the small map: just above
+      const w = w0 + 6 * sc, b: [number, number, number, number] = [px - w / 2, py - size / 2 - 2 * sc, px + w / 2, py + size / 2 + 2 * sc];
+      if (boxes.some(q => b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1])) continue;
+      boxes.push(b);
+      c.lineWidth = 3.5 * sc; c.strokeStyle = 'rgba(10,16,32,.85)'; c.strokeText(n, px, py);
+      c.fillStyle = rank <= 1 ? '#ffe08a' : rank === 2 ? '#fff4d8' : '#ece4cf'; c.fillText(n, px, py);
+    }
+    c.textAlign = 'start'; c.textBaseline = 'alphabetic';
+  }
   /** The guide's way to its target (world points), drawn as a line. */
   route: [number, number][] = [];
   /** Things to do, as icons on the big map (the jet ski, stuck cars on the beach, the churches...). */
@@ -262,7 +285,7 @@ export class Minimap {
     if (this.big && k < 1.2 && this.pieceNames.length) {   // pulled out past this piece: the other parts of Goa by name, and this one outlined
       c.strokeStyle = 'rgba(255,210,122,.9)'; c.lineWidth = 2; c.strokeRect(ox, oy, this.d.W * k, this.d.H * k);
       c.font = '700 12px Mukta, sans-serif'; c.textAlign = 'center'; c.lineWidth = 3; c.strokeStyle = 'rgba(10,16,32,.85)'; c.fillStyle = '#fff4d8';
-      for (const [n, x, y] of this.pieceNames) { const px = ox + x * k, py = oy + y * k; if (px < -40 || py < -10 || px > W + 40 || py > H + 10) continue; c.strokeText(n, px, py); c.fillText(n, px, py); }
+      if (!this.names.length) for (const [n, x, y] of this.pieceNames) { const px = ox + x * k, py = oy + y * k; if (px < -40 || py < -10 || px > W + 40 || py > H + 10) continue; c.strokeText(n, px, py); c.fillText(n, px, py); }
       c.textAlign = 'start';
     }
     // shops, once that part of the city is seen: small dots, and the famous places to eat as gold ones
@@ -270,10 +293,11 @@ export class Minimap {
       if (!this.fog[Math.floor(y) * this.d.W + Math.floor(x)]) continue;
       c.fillStyle = f ? '#f2c230' : '#e8d8c0'; c.beginPath(); c.arc(ox + x * k, oy + y * k, f ? 3 : 1.6, 0, Math.PI * 2); c.fill();
     }
-    if (this.big) {
+    if (!this.names.length && this.big) {   // (until the place names load)
       c.font = '600 11px Mukta, sans-serif'; c.fillStyle = '#ece4cf'; c.textAlign = 'center';
       if (k > 1.6) for (const [n, x, y] of this.d.places) if (this.fog[Math.floor(y) * this.d.W + Math.floor(x)]) c.fillText(n, ox + x * k, oy + y * k);
     }
+    this.drawNames(c, ox, oy, k, W, H);   // the towns and villages, on the minimap and the big map
     // what's on: pins grouped when they sit close together on screen
     this.hits = [];
     const wide = this.big && k < 0.6;   // pulled out over all of Goa: this piece's pins would be one blot
