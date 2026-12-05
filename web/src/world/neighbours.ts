@@ -97,7 +97,7 @@ export class Neighbours {
   pictures() { return [...this.live.values()].map(b => ({ pic: b.pic, lx: b.ox / T, ly: b.oz / T, w: b.w / T, h: b.h / T })); }
 
   /** A few times a second: load the nearest block within `reach` of the child, drop far ones, build and hide squares. */
-  update(px: number, pz: number, far: number, treeFar: number, reach: number, farTree = far) {
+  update(px: number, pz: number, far: number, treeFar: number, reach: number, farTree = far, tc: [number, number] = [px, pz]) {   // tc: where the full trees' ring is centred
     const PW = this.W * T, PH = this.H * T, want: [string, PieceInfo, number, number, number][] = [];
     if (this.light) reach = Math.min(reach, far + 150);   // phones: only the blocks actually in sight
     for (const p of this.pieces) {
@@ -123,7 +123,7 @@ export class Neighbours {
       if (!n.group.visible) continue;
       near.push({ n, x, z, d: dd, r: far + 300 });
       cullChunks(n.blds.group, x, z, far); for (const sq of n.roads.children) cullChunks(sq, x, z, far + 250); cullChunks(n.terrain, x, z, far + 100);
-      for (const m of n.trees.children) { const c = m.userData.cell as [number, number] | undefined; if (c) m.visible = Math.hypot(c[0] - x, c[1] - z) < treeFar; }
+      { const tx = tc[0] - n.ox, tz = tc[1] - n.oz; for (const m of n.trees.children) { const c = m.userData.cell as [number, number] | undefined; if (c) m.visible = Math.hypot(c[0] - tx, c[1] - tz) < treeFar; } }
       for (const m of (n.trees.userData.far as THREE.Group).children) { const c = m.userData.cell as [number, number]; m.visible = Math.hypot(c[0] - x, c[1] - z) < farTree + 680; }   // far canopies (the near ones fold away on the graphics card)
     }
     this.near = near.sort((a, b) => a.d - b.d);

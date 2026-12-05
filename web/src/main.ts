@@ -885,12 +885,16 @@ async function start() {
       // never turn into the simple canopies (they changed shape all at once as you climbed) and the swap happens far out
       const treeFar = high ? (LIGHT ? 300 : 450) : NEW_LOOK ? Math.min(far + 170, LIGHT ? 420 : 700) : far + 170;
       traffic.group.visible = !high;
-      for (const m of treeGroup.children) { const c = m.userData.cell as [number, number] | undefined; if (c) m.visible = Math.hypot(c[0] - px, c[1] - pz) < treeFar; }
+      // the full trees' ring: the same size, but centred from the camera two fifths of the way to the child (the camera trails
+      // far behind the plane: centred on the child alone, the ground nearest the camera, biggest on screen, got the simple
+      // canopies, flat blobs up close). A wider ring took a phone's frame past eleven million triangles
+      const cam = rig.camera.position, tcx = cam.x + (px - cam.x) * 0.4, tcz = cam.z + (pz - cam.z) * 0.4, treeR = treeFar;
+      for (const m of treeGroup.children) { const c = m.userData.cell as [number, number] | undefined; if (c) m.visible = Math.hypot(c[0] - tcx, c[1] - tcz) < treeR; }
       // far off, the simple canopies: from just inside where the full trees end, out to the haze (none above 500 m: the overview)
       const farTree = plane.flying && plane.above > 500 ? 0 : far;
-      farTrees.eye.value.set(px, pz); farTrees.near.value = treeFar - 40;   // the graphics card folds away the canopies nearer than this
+      farTrees.eye.value.set(tcx, tcz); farTrees.near.value = treeR - 40;   // the graphics card folds away the canopies nearer than this
       for (const m of (treeGroup.userData.far as THREE.Group).children) { const c = m.userData.cell as [number, number]; m.visible = Math.hypot(c[0] - px, c[1] - pz) < farTree + 680; }
-      nbrs?.update(px, pz, far, treeFar, far + 400, plane.flying && plane.above > 500 ? 0 : far);
+      nbrs?.update(px, pz, far, treeR, far + 400, plane.flying && plane.above > 500 ? 0 : far, [tcx, tcz]);
       sharp?.update(px, pz, plane.flying && plane.above > 350);
       for (const gr of smallStuff) for (const o of gr.children) o.visible = Math.hypot(o.position.x - px, o.position.z - pz) < near || o.position.lengthSq() === 0;
     }

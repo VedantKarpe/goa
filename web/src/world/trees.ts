@@ -200,7 +200,7 @@ const FAR_GEO = (() => {
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i), h = Math.abs(Math.sin(Math.round(x * 9) * 12.9898 + Math.round(y * 9) * 78.233 + Math.round(z * 9) * 37.719) * 43758.5453) % 1, k = 0.86 + 0.24 * h;
     p.setXYZ(i, x * k, y * k, z * k);
-    const nx = x, ny = y + 1.1, nz = z, L = Math.hypot(nx, ny, nz) || 1; n.setXYZ(i, nx / L, ny / L, nz / L);
+    const nx = x, ny = y + 0.45, nz = z, L = Math.hypot(nx, ny, nz) || 1; n.setXYZ(i, nx / L, ny / L, nz / L);   // (tipped up only a little: a lit side and a shaded one, as on the full trees)
   }
   return g;
 })();
@@ -277,7 +277,7 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
         const [X, Z] = it, sc = scale[0] + H(X, Z, 1) * (scale[1] - scale[0]);
         q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), (it as number[])[2] ?? H(X, Z, 2) * Math.PI * 2);
         m.compose(p.set(X, g.heightAt(X, Z), Z), q, s.set(sc, sc, sc)); mesh.setMatrixAt(i, m);
-        if (cp && H(X, Z, 4) * thin < 1 && !bi.solid(X, Z, 7) && !si.at(X, Z) && !si.at(X + 6, Z) && !si.at(X - 6, Z) && !si.at(X, Z + 6) && !si.at(X, Z - 6)) { const fk = Math.floor((X + ox) / 960) * 4096 + Math.floor((Z + oz) / 960); let far = farCells.get(fk); if (!far) farCells.set(fk, far = []); const k2 = sc * (thin === 3 ? 1.35 : thin === 2 ? 1.2 : 1.05); far.push([X, g.heightAt(X, Z) + cp.y * sc, Z, cp.r * k2, cp.h * k2, cp.col]); }
+        if (cp && H(X, Z, 4) * thin < 1 && !bi.solid(X, Z, 7) && !si.at(X, Z) && !si.at(X + 6, Z) && !si.at(X - 6, Z) && !si.at(X, Z + 6) && !si.at(X, Z - 6)) { const fk = Math.floor((X + ox) / 960) * 4096 + Math.floor((Z + oz) / 960); let far = farCells.get(fk); if (!far) farCells.set(fk, far = []); const k2 = sc * Math.sqrt(thin) * 1.08; far.push([X, g.heightAt(X, Z) + cp.y * sc, Z, cp.r * k2, cp.h * sc * (1 + (Math.sqrt(thin) - 1) * 0.5), cp.col]); }   // (one in `thin` kept, each wider by its square root: together they cover the ground the full trees did, so the wood stays as thick past where they end)
         if (NEW_LOOK && shade) mesh.setColorAt(i, new THREE.Color().setScalar(0.82 + H(X, Z, 3) * 0.32));   // no two trees quite the same shade
       });
       mesh.computeBoundingSphere();
@@ -371,7 +371,7 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
     for (const [k, list] of farCells) {
       if (!list.length) continue;
       const mesh = new THREE.InstancedMesh(FAR_GEO, farMat, list.length);
-      list.forEach(([X, Y, Z, r, h, col], i) => { m.compose(p.set(X, Y, Z), q, s.set(r, h, r)); mesh.setMatrixAt(i, m); mesh.setColorAt(i, tint.copy(col).multiplyScalar(1.08 + H(X, Z, 10) * 0.25)); });
+      list.forEach(([X, Y, Z, r, h, col], i) => { m.compose(p.set(X, Y, Z), q, s.set(r, h, r)); mesh.setMatrixAt(i, m); mesh.setColorAt(i, tint.copy(col).multiplyScalar(0.88 + H(X, Z, 10) * 0.26)); });   // (the same greens as the full trees: brighter ones read as a pale, thinner wood)
       mesh.computeBoundingSphere(); mesh.userData.cell = [(Math.floor(k / 4096) + 0.5) * C - ox, ((k % 4096) + 0.5) * C - oz]; mesh.visible = false;
       farG.add(mesh); yield;
     } }
