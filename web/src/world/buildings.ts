@@ -391,7 +391,10 @@ export function buildBuildings(d: PanjimData, g: Ground, segs: { ax: number; az:
     if (!cls && rec?.[1]) storeys = rec[1];                        // the map's own levels
     if (look) storeys = look.storeys;
     const h = look ? look.h : !cls && rec?.[2] ? rec[2] : storeys * STOREY * (kind === 1 || style === 'church' ? 1.6 : kind === 2 ? 1.2 : small ? 0.9 : 1);
-    const base = Math.min(...p.map(([x, z]) => g.heightAt(x, z)));
+    // on a slope a house stood at its lowest corner and the hill rose through it (a church on its hillock sank 50 m into
+    // it): now it stands halfway up its plot (on a steep one no more than 4 m below its top corner, as on a platform cut
+    // into the hill), and its walls go on down to the lowest corner, a plinth or a lower storey on the downhill side
+    const gs = p.map(([x, z]) => g.heightAt(x, z)), lo = Math.min(...gs), hi = Math.max(...gs), base = hi - lo <= 8 ? lo + (hi - lo) * 0.5 : hi - 4;
     const wall = look ? new THREE.Color(look.wall) : ov?.color !== undefined ? new THREE.Color(ov.color) : style === 'pub' ? new THREE.Color(PUB_COLS[idx % PUB_COLS.length]) : style === 'modern' ? new THREE.Color(MODERN_COLS[idx % MODERN_COLS.length])
       : kind === 1 || style === 'church' ? white : kind === 2 || style === 'temple' ? ochre : quarter ? new THREE.Color(QUARTER_COLS[(idx * 5 + p.length) % QUARTER_COLS.length]) : new THREE.Color(PALETTE[(idx * 7 + p.length) % PALETTE.length]);
     // tiled hip roofs on houses, the old public buildings and the churches; flat on modern blocks and temples
@@ -410,8 +413,8 @@ export function buildBuildings(d: PanjimData, g: Ground, segs: { ax: number; az:
     jobsFor(geos).push(() => {
       const geos = into;
     const shape = new THREE.Shape(p.map(([x, z]) => new THREE.Vector2(x, -z)));
-      const geo = new THREE.ExtrudeGeometry(shape, { depth: h + 1.5, bevelEnabled: false });   // 1.5 m below the plot so slopes never show a gap
-      geo.rotateX(-Math.PI / 2); geo.translate(0, base - 1.5, 0);
+      const geo = new THREE.ExtrudeGeometry(shape, { depth: h + (base - lo) + 1.5, bevelEnabled: false });   // down to 1.5 m below the lowest corner, so slopes never show a gap
+      geo.rotateX(-Math.PI / 2); geo.translate(0, lo - 1.5, 0);
       wallUV(geo, base, modern);
       if (cls === 'church' || cls === 'chapel' || cls === 'temple' || cls === 'mosque' || cls === 'market') { const uv = geo.attributes.uv as THREE.BufferAttribute; for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.01, 0.6); }   // no house windows on these
       colorGeo(geo, wall, tiled ? (NEW_LOOK ? roofTile.clone().offsetHSL(((idx * 37) % 11 - 5) * 0.004, 0, ((idx * 53) % 9 - 4) * 0.02) : roofTile) : style === 'modern' ? new THREE.Color(0x9a9c9e) : kind === 1 ? white : roofFlat);

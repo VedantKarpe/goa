@@ -135,7 +135,11 @@ export class Ground {
     // the houses stood in ponds
     if (d.wl === undefined && PONDS) for (const [f] of d.b) {
       const p = pts(f); let cx = 0, cy = 0; for (const [x, y] of p) { cx += x; cy += y; } cx /= p.length; cy /= p.length;
-      const i = Math.floor(cy) * W + Math.floor(cx); if (cx >= 0 && cy >= 0 && cx < W && cy < H && this.wet[i] && this.rawHeight(Math.floor(cx) + 0.5, Math.floor(cy) + 0.5) > 4) this.wet[i] = 0;
+      const tx = Math.floor(cx), ty = Math.floor(cy), i = ty * W + tx; if (cx < 0 || cy < 0 || cx >= W || cy >= H || !this.wet[i]) continue;
+      // low down too, where the water is a speckle among dry land (salt pans, wet paddy, a fish pond): the house stands on
+      // the bund; in open water (the river, the sea: a casino boat, a jetty) it stays on the water
+      let dry = 0; for (let b2 = -1; b2 <= 1; b2++) for (let a2 = -1; a2 <= 1; a2++) { const x2 = tx + a2, y2 = ty + b2; if ((a2 || b2) && x2 >= 0 && y2 >= 0 && x2 < W && y2 < H && !this.wet[y2 * W + x2]) dry++; }
+      if (this.rawHeight(tx + 0.5, ty + 0.5) > 4 || dry >= 3) this.wet[i] = 0;
     }
     const body = new Int32Array(W * H).fill(-1), level: number[] = [];   // level: an inland body's height (null-ish -1e9: the sea's)
     if (d.wl === undefined && PONDS) for (let i0 = 0; i0 < W * H; i0++) {
@@ -150,7 +154,7 @@ export class Ground {
     // and a stretch of a stream high up on the land is at its own height too, even where it runs down to the river (it
     // was cut down to sea level through land 15 m up); the low reaches of the rivers (heights a few metres off) stay the sea's
     const own = new Float32Array(W * H).fill(-1e9);
-    if (d.wl === undefined && PONDS) for (let i = 0; i < W * H; i++) if (this.wet[i]) { const r = body[i] >= 0 && level[body[i]] > -1e9 ? level[body[i]] : this.rawHeight(i % W + 0.5, ((i / W) | 0) + 0.5); if (r > 8 || (body[i] >= 0 && level[body[i]] > -1e9)) own[i] = r; }
+    if (d.wl === undefined && PONDS) for (let i = 0; i < W * H; i++) if (this.wet[i]) { const r = this.rawHeight(i % W + 0.5, ((i / W) | 0) + 0.5); if (r > 8 || (body[i] >= 0 && level[body[i]] > -1e9)) own[i] = r; }   // (each tile at its own height: a stream runs downhill; the whole of one at its lowest point cut a 60 m trench down a hillside)
     const inland = (i: number) => own[i] > -1e9;
     // (kept in `wet` as 2: water for what may stand there, land for the shape of the ground and the sea's shore)
     // how far each land tile is from the sea's water, so the ground eases down to the shore (not to a pond up a hill)
