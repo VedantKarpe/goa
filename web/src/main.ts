@@ -90,7 +90,10 @@ async function start() {
   const pixelPR = () => Math.min(1, 360 / Math.max(1, app.clientHeight));   // about 360 pixels from top to bottom, whatever the screen
   renderer.toneMapping = THREE.NoToneMapping;   // flat, bold cartoon colour (no film grading)
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = LIGHT ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
-  if (LIGHT) renderer.shadowMap.autoUpdate = false;   // phones: the shadows are redrawn a few times a second, not every frame (the sun moves slowly)
+  // phones (full quality, but paced: they got hot drawing every frame they could): 30 frames a second, 15 when nothing
+  // moves, the shadows redrawn a few times a second (the sun moves slowly). The look itself is the same as a computer's.
+  const PACE = LIGHT || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+  if (PACE) renderer.shadowMap.autoUpdate = false;
   app.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
@@ -296,6 +299,14 @@ async function start() {
   const spray = new FallSpray(g); scene.add(spray.group);   // the mist off each waterfall's pool (its white water is on the ground)
   disc.loadAll().then(ths => {   // the Goa trail: each theme's places here are stamps, and pins on the big map
     for (const th of ths) for (const p of th.places) if (p.here && p.kind === 'fall') spray.add(p.x, p.z);
+    // every other named church, chapel, temple and mosque here, on the maps (those already in the trail are shown as such)
+    fetch(`${import.meta.env.BASE_URL}data/worship.json`).then(r => r.ok ? r.json() : null).then((wj: { places: [string, string, number, number][] } | null) => {
+      if (!wj) return;
+      const [clat, clon] = d.centre, kx = 111320 * Math.cos((d.kxLat ?? clat) * Math.PI / 180), ky = 110540, known = map.activities;
+      const ICON: Record<string, string> = { c: '⛪', h: '🛕', m: '🕌', o: '🙏' };
+      map.worship = wj.places.map(([name, rel, la, lo]) => ({ name, icon: ICON[rel] ?? '🙏', x: (lo - clon) * kx + d.W * T / 2, z: (clat - la) * ky + d.H * T / 2 }))
+        .filter(w => w.x > 0 && w.z > 0 && w.x < d.W * T && w.z < d.H * T && !known.some(a => Math.hypot(a.x - w.x, a.z - w.z) < 80));
+    }).catch(() => { /* no list: the trail's places only */ });
     spray.clearTrees(treeGroup); if (treeGroup.userData.far) spray.clearTrees(treeGroup.userData.far as THREE.Object3D);   // bare rock down the big falls
     for (const th of ths) { const here = th.places.filter(p => p.here); passport.addTheme(th.title, here.map(p => ({ id: disc.stampId(p), name: p.name, icon: th.icon }))); map.activities = [...map.activities, ...here.map(p => ({ x: p.x, z: p.z, icon: th.icon, name: p.name }))]; }
     if (saved) { for (const id of saved.finds) disc.restore(id); for (const id of saved.stamps) passport.restore(id); }
@@ -999,16 +1010,16 @@ async function start() {
   let acc = 0, still = 0, shadowT = 0, lastPx = 0, lastPz = 0;
   for (const ev of ['pointerdown', 'pointermove', 'keydown', 'wheel']) addEventListener(ev, () => { still = 0; }, { passive: true });
   renderer.setAnimationLoop(() => {
-    if (LIGHT) {
+    if (PACE) {
       acc += clock.getDelta();
       const idle = still > 3 && !plane.flying && !drive.riding && !traffic.riding;   // nothing going on: 15 frames a second
       if (acc < (idle ? 1 / 15.5 : 1 / 31)) return;
       still += acc; if (Math.hypot(px - lastPx, pz - lastPz) > 0.05) still = 0; lastPx = px; lastPz = pz;
       shadowT -= acc; if (shadowT <= 0) { shadowT = 0.25; renderer.shadowMap.needsUpdate = true; }
     }
-    const dt = LIGHT ? acc : clock.getDelta(); acc = 0;
+    const dt = PACE ? acc : clock.getDelta(); acc = 0;
     frame(Math.min(0.05, dt));
-    if (dt > (LIGHT ? 1 / 22 : 1 / 28)) { slow++; fast = 0; } else if (dt < (LIGHT ? 1 / 29 : 1 / 57)) { fast++; slow = 0; }
+    if (dt > (PACE ? 1 / 22 : 1 / 28)) { slow++; fast = 0; } else if (dt < (PACE ? 1 / 29 : 1 / 57)) { fast++; slow = 0; }
     if (slow > 60 && look.degrade()) slow = 0;   // too slow: first drop an effect, then draw fewer pixels
     if (pixelMode) { slow = fast = 0; return; }   // pixel-art mode has its own fixed resolution
     if (slow > 60 && pr > minPR) { pr = Math.max(minPR, pr - 0.25); renderer.setPixelRatio(pr); resize(); slow = 0; }

@@ -195,9 +195,11 @@ export class Minimap {
    *  piece's tiles; rank 0 city ... 4 hamlet. Drawn by how far the map is zoomed: the big places first. */
   names: [string, number, number, number][] = [];
   /** Names on the map: the biggest places first, none overlapping another, fewer as the map pulls out. */
+  /** The labels drawn this frame (screen boxes), so no two overlap: the places' names, then the churches' and temples'. */
+  private boxes: [number, number, number, number][] = [];
   private drawNames(c: CanvasRenderingContext2D, ox: number, oy: number, k: number, W: number, H: number) {
     if (!this.names.length) return;
-    const maxRank = k >= 4 ? 4 : k >= 1.6 ? 3 : k >= 0.6 ? 2 : 1, boxes: [number, number, number, number][] = [];
+    const maxRank = k >= 2.2 ? 4 : k >= 0.9 ? 3 : k >= 0.5 ? 2 : 1, boxes = this.boxes;   // (villages from a moderate zoom: it was hard to tell where you were)
     const sc = this.cv.width / Math.max(1, this.cv.clientWidth);   // (sizes in screen pixels: the small map's canvas has about two to each)
     c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round';
     for (const [n, rank, x, y] of this.names) {   // (sorted biggest first)
@@ -214,10 +216,51 @@ export class Minimap {
     }
     c.textAlign = 'start'; c.textBaseline = 'alphabetic';
   }
+  /** A small label at (x, y) if it overlaps no label already drawn this frame. */
+  private label(c: CanvasRenderingContext2D, t: string, x: number, y: number, size: number, col: string) {
+    const sc = this.big ? 1 : this.cv.width / Math.max(1, this.cv.clientWidth) / Math.min(2, window.devicePixelRatio || 1);
+    const fs = size * sc, txt = t.length > 26 ? t.slice(0, 24) + '…' : t;
+    c.font = `700 ${fs}px Mukta, sans-serif`;
+    const w = c.measureText(txt).width + 6, cw = this.cv.clientWidth || 9999;
+    x = Math.max(w / 2 + 2, Math.min(cw - w / 2 - 2, x));   // whole on the map
+    const b: [number, number, number, number] = [x - w / 2, y - fs / 2 - 1, x + w / 2, y + fs / 2 + 1];
+    if (this.boxes.some(q => b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1])) return false;
+    this.boxes.push(b);
+    c.save(); c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round';
+    c.lineWidth = 3; c.strokeStyle = 'rgba(10,16,32,.85)'; c.strokeText(txt, x, y); c.fillStyle = col; c.fillText(txt, x, y);
+    c.restore(); return true;
+  }
+  /** The small map: the churches, temples and other places round you as little icons, named where there is room. */
+  private drawSmallMarks(c: CanvasRenderingContext2D, ox: number, oy: number, k: number, W: number, H: number) {
+    const R = Math.min(W, H) / 2 - 4;
+    c.save(); c.textAlign = 'center'; c.textBaseline = 'middle';
+    const near = [...this.activities, ...this.worship].map(a => ({ a, x: ox + (a.x / T) * k, y: oy + (a.z / T) * k })).filter(q => Math.hypot(q.x - W / 2, q.y - H / 2) < R - 6)
+      .sort((p, q) => Math.hypot(p.x - W / 2, p.y - H / 2) - Math.hypot(q.x - W / 2, q.y - H / 2)).slice(0, 8);
+    for (const q of near) {
+      c.fillStyle = 'rgba(255,248,232,.92)'; c.beginPath(); c.arc(q.x, q.y, 7, 0, Math.PI * 2); c.fill(); c.strokeStyle = '#0a1020'; c.lineWidth = 1; c.stroke();
+      c.font = '9px sans-serif'; c.fillStyle = '#000'; c.fillText(q.a.icon, q.x, q.y + 0.5);
+    }
+    c.restore();
+    for (const q of near) this.label(c, q.a.name, q.x, q.y + 13, 10, '#fff4d8');
+    if (near.length >= 2) return;
+    // none close by: the nearest named places past the edge, as pointers on the rim with the name and how far
+    const cx = W / 2, cy = H / 2, me = { x: (cx - ox) / k * T, z: (cy - oy) / k * T };
+    const far = [...this.activities, ...this.worship].map(a => ({ a, d: Math.hypot(a.x - me.x, a.z - me.z) })).filter(q => q.d < 3000)
+      .sort((p, q) => p.d - q.d).slice(0, 2 - near.length);
+    for (const q of far) {
+      const ang = Math.atan2(q.a.z - me.z, q.a.x - me.x), x = cx + Math.cos(ang) * (R - 8), y = cy + Math.sin(ang) * (R - 8);
+      c.save(); c.fillStyle = 'rgba(255,248,232,.92)'; c.beginPath(); c.arc(x, y, 7, 0, Math.PI * 2); c.fill(); c.strokeStyle = '#0a1020'; c.lineWidth = 1; c.stroke();
+      c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = '9px sans-serif'; c.fillStyle = '#000'; c.fillText(q.a.icon, x, y + 0.5); c.restore();
+      const lx = cx + Math.cos(ang) * (R - 30), ly = cy + Math.sin(ang) * (R - 30) + (Math.sin(ang) > 0 ? -2 : 4);
+      this.label(c, `${q.a.name} · ${q.d < 1000 ? Math.round(q.d / 10) * 10 + ' m' : (q.d / 1000).toFixed(1) + ' km'}`, lx, ly, 9, '#fff4d8');
+    }
+  }
   /** The guide's way to its target (world points), drawn as a line. */
   route: [number, number][] = [];
   /** Things to do, as icons on the big map (the jet ski, stuck cars on the beach, the churches...). */
   activities: { x: number; z: number; icon: string; name: string }[] = [];
+  /** Every other named church, chapel, temple and mosque (OpenStreetMap): small marks, named where there is room. */
+  worship: { x: number; z: number; icon: string; name: string }[] = [];
   /** While What's on is open, a tap on empty map does not close it. */
   stayOpen = false;
   onClose: () => void = () => {};
@@ -307,7 +350,9 @@ export class Minimap {
       c.font = '600 11px Mukta, sans-serif'; c.fillStyle = '#ece4cf'; c.textAlign = 'center';
       if (k > 1.6) for (const [n, x, y] of this.d.places) if (this.fog[Math.floor(y) * this.d.W + Math.floor(x)]) c.fillText(n, ox + x * k, oy + y * k);
     }
+    this.boxes = [];
     this.drawNames(c, ox, oy, k, W, H);   // the towns and villages, on the minimap and the big map
+    if (!this.big) this.drawSmallMarks(c, ox, oy, k, W, H);   // and the churches and temples near you on the small map
     // what's on: pins grouped when they sit close together on screen
     this.hits = [];
     const wide = this.big && k < 0.6;   // pulled out over all of Goa: this piece's pins would be one blot
@@ -362,7 +407,14 @@ export class Minimap {
         const ar = k > 1.2 ? 13 : 9;   // smaller on the whole map, where they crowd
         c.fillStyle = 'rgba(255,248,232,.92)'; c.beginPath(); c.arc(x, y, ar, 0, Math.PI * 2); c.fill(); c.strokeStyle = '#0a1020'; c.lineWidth = 1.5; c.stroke();
         c.font = `${ar + 2}px sans-serif`; c.fillStyle = '#000'; c.fillText(a.icon, x, y + 1);
-        if (k > 1.6) { c.font = '700 11px Mukta, sans-serif'; c.fillStyle = '#fff4d8'; c.strokeStyle = 'rgba(10,16,32,.85)'; c.lineWidth = 3; c.strokeText(a.name, x, y + 22); c.fillText(a.name, x, y + 22); }
+        if (k > 0.9) this.label(c, a.name, x, y + ar + 9, 11, '#fff4d8');   // its name under it (where it fits)
+      }
+      if (k > 1.1) for (const a of this.worship) {   // the smaller churches, chapels and temples, once zoomed in a little
+        const x = ox + (a.x / T) * k, y = oy + (a.z / T) * k; if (x < -10 || y < -10 || x > W + 10 || y > H + 10) continue;
+        const ar = k > 2.5 ? 8 : 6;
+        c.fillStyle = 'rgba(255,248,232,.85)'; c.beginPath(); c.arc(x, y, ar, 0, Math.PI * 2); c.fill(); c.strokeStyle = 'rgba(10,16,32,.8)'; c.lineWidth = 1; c.stroke();
+        c.font = `${ar + 1}px sans-serif`; c.fillStyle = '#000'; c.fillText(a.icon, x, y + 0.5);
+        if (k > 1.8) this.label(c, a.name, x, y + ar + 7, 10, '#ece4cf');
       }
       c.textBaseline = 'alphabetic';
     }
