@@ -14,6 +14,7 @@ function tint(geo: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
   g.setAttribute('color', new THREE.BufferAttribute(a, 3)); if (g.attributes.uv) g.deleteAttribute('uv'); return g;
 }
 
+const TARP = [0x2f6fb8, 0x3a8a4a, 0xe07a30, 0xc8343a, 0x2a9ab0];
 const BAMBOO = 0xc8a060, THATCH = 0x8a6a3a, DECK = 0xa07a50, CLOTH = [0xd8443a, 0x2f7fc0, 0xf2c230, 0x3a9a5a, 0xe07a30, 0xc2267a];
 
 function board(text: string, sub: string): THREE.CanvasTexture {
@@ -31,7 +32,7 @@ export function build(ctx: AreaContext, which = 'Calangute'): AreaInstance {
   // which beach this is: the nearest to where the area was asked for (the registry makes one area per beach)
   const beaches = beachesOn(ctx.d); if (!beaches.length) return { group };
   const b = beaches.find(q => q.name === which) ?? beaches[0];
-  const shacks = shacksOf(ctx.d, b);
+  const shacks = shacksOf(ctx.d, b), south = b.style === 'south';
   let n = 0;
   const signs = new Map<number, THREE.Mesh>();
   for (const s of shacks) {
@@ -40,8 +41,14 @@ export function build(ctx: AreaContext, which = 'Calangute'): AreaInstance {
     // the deck and the shack: bamboo posts, a sloping thatched roof, a bar counter at the back
     put(new THREE.BoxGeometry(12, 0.5, 14), 0, 0, 0.25, DECK);
     for (const f of [-5.5, 0, 5.5]) for (const side of [-6.5, 0, 6.5]) put(new THREE.CylinderGeometry(0.14, 0.16, 3.6, 6).translate(0, 1.8, 0), f, side, 0.5, BAMBOO);
-    put(new THREE.BoxGeometry(13.5, 0.35, 15.5).rotateZ(-0.12), 0, 0, 4.15, THATCH);                                    // the roof, sloping down to the sea
-    put(new THREE.BoxGeometry(13.6, 0.25, 15.6).rotateZ(-0.12), 0, 0, 3.95, 0x6a4e2a);
+    if (south) {   // the south's shacks: a tarpaulin stretched over the frame (blue, green, orange, red), palm-leaf matting under it
+      put(new THREE.BoxGeometry(13.6, 0.12, 15.6).rotateZ(-0.16), 0, 0, 4.15, TARP[n % TARP.length]);
+      put(new THREE.BoxGeometry(13.4, 0.2, 15.4).rotateZ(-0.16), 0, 0, 3.95, 0x9a7a48);
+      put(new THREE.BoxGeometry(0.15, 2.4, 14).translate(0, 1.2, 0), -6.4, 0, 0.5, 0xb89a62);   // the woven back wall
+    } else {
+      put(new THREE.BoxGeometry(13.5, 0.35, 15.5).rotateZ(-0.12), 0, 0, 4.15, THATCH);                                    // the roof, sloping down to the sea
+      put(new THREE.BoxGeometry(13.6, 0.25, 15.6).rotateZ(-0.12), 0, 0, 3.95, 0x6a4e2a);
+    }
     put(new THREE.BoxGeometry(1.2, 1.2, 9), -5, 0, 1.1, 0x7a5a3a); put(new THREE.BoxGeometry(1.4, 0.12, 9.4), -5, 0, 1.75, 0xe8d8b0);   // the bar
     for (const f of [-1.5, 2.5]) for (const side of [-4, 0, 4]) { put(new THREE.CylinderGeometry(0.5, 0.5, 0.06, 10).translate(0, 0.78, 0), f, side, 0.5, 0xf6f2e8); put(new THREE.CylinderGeometry(0.05, 0.05, 0.75, 5).translate(0, 0.38, 0), f, side, 0.5, 0xd8d2c4); }   // tables
     // fairy lights along the front of the roof
@@ -50,7 +57,15 @@ export function build(ctx: AreaContext, which = 'Calangute'): AreaInstance {
     for (let r = 0; r < 2; r++) for (let c = -2; c <= 2; c++) {
       const f = 11 + r * 6, side = c * 3.2, col = CLOTH[(n + c + r) % CLOTH.length];
       put(new THREE.BoxGeometry(2, 0.12, 0.8).rotateZ(-0.1), f, side, 0.45, 0xf6f2e8); put(new THREE.BoxGeometry(0.7, 0.12, 0.8).rotateZ(0.7), f - 1.1, side, 0.75, 0xf6f2e8);
-      if (c % 2 === 0) { put(new THREE.CylinderGeometry(0.05, 0.05, 2.6, 5).translate(0, 1.3, 0), f - 0.4, side + 1.6, 0, 0xe8e2d0); put(new THREE.ConeGeometry(1.6, 0.6, 8).translate(0, 2.7, 0), f - 0.4, side + 1.6, 0, col); }
+      if (c % 2 === 0) {
+        put(new THREE.CylinderGeometry(0.05, 0.05, 2.6, 5).translate(0, 1.3, 0), f - 0.4, side + 1.6, 0, 0xe8e2d0);
+        if (south) {   // blue and white panels, as along Palolem
+          const cone = new THREE.ConeGeometry(1.6, 0.6, 8).translate(0, 2.7, 0).toNonIndexed(), pa = cone.attributes.position, ca = new Float32Array(pa.count * 3);
+          for (let t = 0; t < pa.count; t += 3) { const ang = Math.atan2(pa.getZ(t) + pa.getZ(t + 1) + pa.getZ(t + 2), pa.getX(t) + pa.getX(t + 1) + pa.getX(t + 2)); const blue = Math.floor((ang + Math.PI) / (Math.PI / 4)) % 2 === 0; for (let q = 0; q < 3; q++) ca.set(blue ? [0.16, 0.36, 0.72] : [0.95, 0.95, 0.93], (t + q) * 3); }
+          cone.setAttribute('color', new THREE.BufferAttribute(ca, 3)); cone.deleteAttribute('uv'); cone.deleteAttribute('normal'); cone.computeVertexNormals();
+          parts.push(cone.rotateY(rot).translate(s.x + fx * (f - 0.4) + sx * (side + 1.6), base, s.z + fz * (f - 0.4) + sz * (side + 1.6)));
+        } else put(new THREE.ConeGeometry(1.6, 0.6, 8).translate(0, 2.7, 0), f - 0.4, side + 1.6, 0, col);
+      }
     }
     // the name board on two poles at the back, facing the beach path
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(6, 1.9), new THREE.MeshBasicMaterial({ map: board(`Shack ${s.n}`, 'Your shack here · DM @goabuilder'), side: THREE.DoubleSide }));
@@ -65,6 +80,23 @@ export function build(ctx: AreaContext, which = 'Calangute'): AreaInstance {
     for (const [a, c] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) parts.push(tint(new THREE.CylinderGeometry(0.1, 0.12, 4, 5).translate(x + a, y + 2, z + c), 0xe8e2d0));
     parts.push(tint(new THREE.BoxGeometry(2.6, 1.1, 2.6).translate(x, y + 4.4, z), 0xd8302a), tint(new THREE.ConeGeometry(2.2, 1, 4).rotateY(Math.PI / 4).translate(x, y + 5.5, z), 0xf2c230));
   }
+  // the south's fishing canoes: dark wooden hulls with an outrigger, drawn up above the waterline in a row, bows to the
+  // sea (as at Palolem, Colva and Benaulim)
+  if (south && shacks.length) {
+    const m = shacks[Math.floor(shacks.length / 2)], fx = Math.cos(m.face), fz = Math.sin(m.face), sx = -fz, sz = fx, rot = -m.face;
+    for (let k = -5; k <= 5; k++) {
+      let f = 34, x = 0, z = 0;
+      for (; f > 14; f -= 2) { x = m.x + fx * f + sx * (k * 7 + 30); z = m.z + fz * f + sz * (k * 7 + 30); if (ctx.g.landAt(x, z) > 0.6) break; }   // up the sand, clear of the water
+      if (ctx.g.landAt(x, z) <= 0.6) continue;
+      const y = gy(x, z), tw = (k % 3) * 0.06;
+      const hull = new THREE.CylinderGeometry(0.55, 0.3, 8.5, 8, 1).scale(1, 1, 0.75).rotateZ(Math.PI / 2).translate(0, 0.45, 0);
+      const add = (g: THREE.BufferGeometry, col: number) => parts.push(tint(g.rotateY(rot + tw).translate(x, y, z), col));
+      add(hull, [0x3a2a1e, 0x4a3222, 0x2e3a4a][(k + 6) % 3]);
+      add(new THREE.BoxGeometry(8.2, 0.08, 0.9).translate(0, 0.86, 0), 0x6a4a2e);                     // the gunwale planks
+      add(new THREE.BoxGeometry(6, 0.18, 0.22).translate(0, 0.2, 2.1), 0x5a4030);                    // the outrigger float
+      for (const a of [-1.6, 1.6]) add(new THREE.BoxGeometry(0.12, 0.12, 2.3).translate(a, 0.8, 1.1), 0x7a5a3a);   // its booms
+    }
+  }
   if (parts.length) { const mesh = new THREE.Mesh(mergeGeometries(parts)!, new THREE.MeshLambertMaterial({ vertexColors: true })); mesh.castShadow = mesh.receiveShadow = true; group.add(mesh); }
   const bulb = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
   if (lights.length) group.add(new THREE.Mesh(mergeGeometries(lights)!, bulb));
@@ -74,7 +106,12 @@ export function build(ctx: AreaContext, which = 'Calangute'): AreaInstance {
   const at = (s: { x: number; z: number; face: number }, f: number, side = 0) => ({ x: s.x + Math.cos(s.face) * f - Math.sin(s.face) * side, z: s.z + Math.sin(s.face) * f + Math.cos(s.face) * side });
   const B = b.name;
   // each beach has its own people (the town knows everyone by name)
-  const NAMES: Record<string, string[]> = { Candolim: ['Joaquim', 'Ravi', 'Saraswati', 'Agnelo', 'Aunty Mary'], Calangute: ['Francis', 'Deepak', 'Lakshmi', 'Savio', 'Aunty Rita'], Baga: ['Anthony', 'Suresh', 'Kamla', 'Pedro', 'Aunty Fatima'] };
+  const NAMES: Record<string, string[]> = { Candolim: ['Joaquim', 'Ravi', 'Saraswati', 'Agnelo', 'Aunty Mary'], Calangute: ['Francis', 'Deepak', 'Lakshmi', 'Savio', 'Aunty Rita'], Baga: ['Anthony', 'Suresh', 'Kamla', 'Pedro', 'Aunty Fatima'],
+    Anjuna: ['Clifford', 'Nitin', 'Gulabi', 'Rosario', 'Aunty Carmen'], Morjim: ['Vishnu', 'Prakash', 'Shobha', 'Damodar', 'Aunty Sunita'], Ashvem: ['Elvis', 'Ganesh', 'Radha', 'Mahesh', 'Aunty Anita'],
+    Mandrem: ['Gauresh', 'Sandesh', 'Yamuna', 'Anil', 'Aunty Vimal'], Arambol: ['Dattaram', 'Sagar', 'Parvati', 'Narayan', 'Aunty Leela'], Bogmalo: ['Menino', 'Ajay', 'Sushila', 'Domnic', 'Aunty Lourdes'],
+    Majorda: ['Cajetan', 'Ramesh', 'Geeta', 'Bosco', 'Aunty Philomena'], Betalbatim: ['Inacio', 'Santosh', 'Meena', 'Camilo', 'Aunty Severina'], Colva: ['Peter', 'Rajesh', 'Savitri', 'Caitan', 'Aunty Joaquina'],
+    Benaulim: ['Simon', 'Vinod', 'Asha', 'Felix', 'Aunty Conceicao'], Varca: ['Remy', 'Naresh', 'Kusum', 'Valentine', 'Aunty Ermelinda'], Cavelossim: ['Jude', 'Mohan', 'Durga', 'Nelson', 'Aunty Esperanca'],
+    Agonda: ['Shailesh', 'Uday', 'Sharada', 'Krishna', 'Aunty Kamaxi'], Palolem: ['Raju', 'Suraj', 'Hema', 'Shankar', 'Aunty Gauri'], Patnem: ['Vasant', 'Kiran', 'Vaishali', 'Rohidas', 'Aunty Shalini'] };
   const N = NAMES[B] ?? NAMES.Calangute;
   const cast: Cast[] = [
     { name: N[0], job: `waiter at a ${B} shack`, outfit: 'shirt', top: 0xf6f2e8, bottom: 0x2b2b33, hair: 'black', skin: 2, prop: 'none', hint: 'chatty', workAt: at(s0, 4, 2),

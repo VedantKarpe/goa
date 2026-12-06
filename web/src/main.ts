@@ -73,6 +73,7 @@ import { loadTalukas, talukaTown } from './ui/taluka';
 import { closeTop, backCloses } from './ui/closers';
 import { SkyRings } from './ui/skyRings';
 import { FallSpray } from './world/falls';
+import { Railways } from './world/railways';
 
 async function start() {
   showLoader();
@@ -291,9 +292,11 @@ async function start() {
   disc.onGuide = p => { places2.target = { name: p.name, x: p.x, z: p.z, note: '', seen: false }; hud.whisper(`Okay, ${p.name}. Follow the green light, patrao.`, 6); };
   disc.onGo = p => places2.onTravel({ name: p.name, x: p.x, z: p.z, note: '', seen: false });
   disc.onFound = p => { st.points += 10; passport.give(disc.stampId(p)); };
+  const rail = new Railways(d, g); scene.add(rail.group); void rail.load(); rail.outside = (x, z) => nbrs?.groundAt(x, z) ?? null;   // the Konkan and the ghat line, and their trains
   const spray = new FallSpray(g); scene.add(spray.group);   // the mist off each waterfall's pool (its white water is on the ground)
   disc.loadAll().then(ths => {   // the Goa trail: each theme's places here are stamps, and pins on the big map
     for (const th of ths) for (const p of th.places) if (p.here && p.kind === 'fall') spray.add(p.x, p.z);
+    spray.clearTrees(treeGroup); if (treeGroup.userData.far) spray.clearTrees(treeGroup.userData.far as THREE.Object3D);   // bare rock down the big falls
     for (const th of ths) { const here = th.places.filter(p => p.here); passport.addTheme(th.title, here.map(p => ({ id: disc.stampId(p), name: p.name, icon: th.icon }))); map.activities = [...map.activities, ...here.map(p => ({ x: p.x, z: p.z, icon: th.icon, name: p.name }))]; }
     if (saved) { for (const id of saved.finds) disc.restore(id); for (const id of saved.stamps) passport.restore(id); }
   });
@@ -540,7 +543,7 @@ async function start() {
   const smallStuff = [bikes.group, cows.group, pumps.group, traffic.group, drive.group, pets.group];   // (people show and hide themselves)
   const shopTag = document.createElement('div'); shopTag.id = 'shopTag'; document.body.appendChild(shopTag);
   shopTag.style.cssText = 'position:fixed;left:50%;top:14px;transform:translateX(-50%);background:#7a1e1ee6;color:#fff4d8;font:600 14px Georgia,serif;padding:4px 12px;border-radius:6px;border:2px solid #f2c230;display:none;pointer-events:none;z-index:5';
-  (window as unknown as { rk: unknown }).rk = { spray, disc, blist: blds.list, segs: roads.segs, farTrees, treeGroup, places2, nbrs, nbStats, plane, ferries, bubbles, guide, passport, get walkTo() { return walkTo; }, look, rentals, areaMgr, cows, THREE, d, g, si, bi, signals, scene, renderer, rig, child, day, traffic, people, quests, st, move, get drive() { return drive; }, carStep: (x: number, z: number, dx: number, dz: number) => carStep(x, z, dx, dz), get pos() { return [px, pz]; }, set pos(v: number[]) { px = v[0]; pz = v[1]; } };
+  (window as unknown as { rk: unknown }).rk = { rail, spray, disc, blist: blds.list, segs: roads.segs, farTrees, treeGroup, places2, nbrs, nbStats, plane, ferries, bubbles, guide, passport, get walkTo() { return walkTo; }, look, rentals, areaMgr, cows, THREE, d, g, si, bi, signals, scene, renderer, rig, child, day, traffic, people, quests, st, move, get drive() { return drive; }, carStep: (x: number, z: number, dx: number, dz: number) => carStep(x, z, dx, dz), get pos() { return [px, pz]; }, set pos(v: number[]) { px = v[0]; pz = v[1]; } };
   // (development only: ?audit=r0c0,r1c0,...: run the roads/buildings/ground audit on each piece in turn, results to the local receiver)
   if (import.meta.env.DEV && location.search.includes('audit=')) setTimeout(async () => {
     const list = (new URLSearchParams(location.search).get('audit') ?? '').split(',').filter(Boolean), src = localStorage.getItem('goaAuditSrc');
@@ -787,7 +790,7 @@ async function start() {
     windowsLit.value = Math.max(0, day.dark * 1.6 - 0.6);
     atalGlow.color.setHSL(0.78 + Math.sin(performance.now() / 4000) * 0.05, day.dark > 0.5 ? 0.8 : 0, day.dark > 0.5 ? 0.7 : 0.85);
     signals.update(dt);
-    waterTime.value += dt; spray.update(waterTime.value, px, pz);
+    waterTime.value += dt; spray.update(waterTime.value, px, pz); rail.update(dt, px, pz);
     const hit = traffic.update(dt, px, pz, night);
     if (hit && !traffic.riding && !drive.riding && !plane.flying) { knockX = hit.kx; knockZ = hit.kz; hurtT = 0.6; }
     people.update(dt, day.min, px, pz);

@@ -12,6 +12,15 @@ const TILE_COL: Record<string, [number, number, number]> = {
 
 const SUB = 4;
 
+/** A beach's sand by its latitude, from photographs: Calangute and Baga golden-orange, Miramar beige-tan with a grey
+ *  cast, Colva, Palolem and the south pale cream. */
+function sandAt(lat: number): [number, number, number] {
+  const N: [number, number, number] = [0.92, 0.64, 0.32], MID: [number, number, number] = [0.80, 0.69, 0.52], S: [number, number, number] = [0.94, 0.87, 0.70];
+  const mix = (a: [number, number, number], b: [number, number, number], t: number): [number, number, number] => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  const k = (x: number, e0: number, e1: number) => Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
+  return lat >= 15.46 ? mix(MID, N, k(lat, 15.48, 15.51)) : mix(S, MID, k(lat, 15.33, 15.43));
+}
+
 /** Soft, irregular patches of red laterite earth: smooth value noise (no repeating bands). */
 function hash(x: number, y: number) { const h = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return h - Math.floor(h); }
 function vnoise(x: number, y: number) {
@@ -83,7 +92,7 @@ export function buildTerrain(d: PanjimData, g: Ground, solidAt: (X: number, Z: n
   const geo = new THREE.PlaneGeometry(cw * T, chh * T, cw * SUB, chh * SUB);
   geo.rotateX(-Math.PI / 2);                     // lie flat: the plane's rows run along +Z (south)
   geo.translate((i0 + cw / 2) * T, 0, (j0 + chh / 2) * T);
-  const pos = geo.attributes.position as THREE.BufferAttribute, col = new Float32Array(pos.count * 3), aoc = new Float32Array(pos.count), wpk = new Float32Array(pos.count), wfl = new Float32Array(pos.count * 2);
+  const pos = geo.attributes.position as THREE.BufferAttribute, col = new Float32Array(pos.count * 3), aoc = new Float32Array(pos.count), wpk = new Float32Array(pos.count), wfl = new Float32Array(pos.count * 2), sdw = new Float32Array(pos.count * 2);
   const SAND: [number, number, number] = [0.80, 0.70, 0.48];
   for (let v = 0; v < pos.count; v++) {
     if (v % 300 === 299) yield;
@@ -113,8 +122,18 @@ export function buildTerrain(d: PanjimData, g: Ground, solidAt: (X: number, Z: n
     // the new look: sand only where the map has a beach; elsewhere the shore is dark laterite rock
     let sandy = !NEW_LOOK;
     if (!sandy) for (let dj = -2; dj <= 2 && !sandy; dj++) for (let di = -2; di <= 2; di++) { const ch = d.rows[Math.max(0, Math.min(H - 1, j + dj))][Math.max(0, Math.min(W - 1, i + di))]; if (ch === 'B' || ch === 'S') { sandy = true; break; } }
-    const SH = sandy ? SAND : [0.40, 0.29, 0.23];
+    // each beach's own sand, as in the photographs: golden-orange and coarse in the north (Calangute, Baga), beige-tan
+    // at Miramar, pale cream in the south (Colva, Palolem)
+    const sandHere = NEW_LOOK ? sandAt(d.centre[0] - (Z - H * T / 2) / 110540) : SAND;
+    const SH = sandy ? sandHere : [0.40, 0.29, 0.23];
     r0 += (SH[0] - r0) * beach; g0 += (SH[1] - g0) * beach; b0 += (SH[2] - b0) * beach;
+    if (NEW_LOOK) {   // the map's sand tiles themselves, in that sand; and for the shader, how sandy and how wet it is here
+      const ps = (a: number, b2: number) => { const ch = d.rows[bj + b2][bi + a]; return ch === 'S' || ch === 'B' ? 1 : 0; };
+      const sa = (ps(0, 0) * (1 - u2) + ps(1, 0) * u2) * (1 - v2) + (ps(0, 1) * (1 - u2) + ps(1, 1) * u2) * v2;
+      r0 += (sandHere[0] - r0) * sa; g0 += (sandHere[1] - g0) * sa; b0 += (sandHere[2] - b0) * sa;
+      const s2 = Math.max(sa, sandy ? beach / 0.85 : 0);
+      sdw[v * 2] = s2; sdw[v * 2 + 1] = sandy ? 1 - smooth(0.52, 0.8, land) : 0;   // the strip the waves wash over: dark, wet, shining
+    }
     { // a pond or tank up on the land: its water drawn on the ground (the sea's water sheet lies far below it)
       const pw = (a: number, b2: number) => g.wet[(bj + b2) * W + bi + a] === 2 ? 1 : 0, pk = (pw(0, 0) * (1 - u2) + pw(1, 0) * u2) * (1 - v2) + (pw(0, 1) * (1 - u2) + pw(1, 1) * u2) * v2;
       if (pk > 0) { const k3 = pk * 0.85; r0 += (0.2 - r0) * k3; g0 += (0.36 - g0) * k3; b0 += (0.36 - b0) * k3; }   // (a calm, green-tinged pond or wet field)
@@ -129,7 +148,7 @@ export function buildTerrain(d: PanjimData, g: Ground, solidAt: (X: number, Z: n
     aoc[v] = groundShade.at(X, Z);   // soft shadow pooling at the foot of walls (applied last, in the shader)
     col[v * 3] = r0 * hk * jit; col[v * 3 + 1] = g0 * hk * jit; col[v * 3 + 2] = b0 * hk * jit;
   }
-  geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.setAttribute('aoc', new THREE.BufferAttribute(aoc, 1)); geo.setAttribute('wpk', new THREE.BufferAttribute(wpk, 1)); geo.setAttribute('wfl', new THREE.BufferAttribute(wfl, 2));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.setAttribute('aoc', new THREE.BufferAttribute(aoc, 1)); geo.setAttribute('wpk', new THREE.BufferAttribute(wpk, 1)); geo.setAttribute('wfl', new THREE.BufferAttribute(wfl, 2)); geo.setAttribute('sdw', new THREE.BufferAttribute(sdw, 2));
   geo.computeVertexNormals();
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
@@ -184,8 +203,8 @@ float wn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
 function groundDetail(mat: THREE.MeshLambertMaterial) {
   mat.onBeforeCompile = sh => {
     sh.uniforms.uTime = waterTime;
-    sh.vertexShader = 'attribute float aoc; attribute float wpk; attribute vec2 wfl; varying float vAo; varying float vWp; varying vec2 vFl; varying vec3 vGW; varying vec3 vGN;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vAo = aoc; vWp = wpk; vFl = wfl; vGW = (modelMatrix * vec4(position, 1.0)).xyz; vGN = normalize(mat3(modelMatrix) * normal);');
-    sh.fragmentShader = `varying float vAo; varying float vWp; varying vec2 vFl; varying vec3 vGW; varying vec3 vGN; uniform float uTime;
+    sh.vertexShader = 'attribute float aoc; attribute float wpk; attribute vec2 wfl; attribute vec2 sdw; varying vec2 vSd; varying float vAo; varying float vWp; varying vec2 vFl; varying vec3 vGW; varying vec3 vGN;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vAo = aoc; vWp = wpk; vFl = wfl; vSd = sdw; vGW = (modelMatrix * vec4(position, 1.0)).xyz; vGN = normalize(mat3(modelMatrix) * normal);');
+    sh.fragmentShader = `varying vec2 vSd; varying float vAo; varying float vWp; varying vec2 vFl; varying vec3 vGW; varying vec3 vGN; uniform float uTime;
 float gh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float gn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(gh(i), gh(i + vec2(1, 0)), f.x), mix(gh(i + vec2(0, 1)), gh(i + vec2(1, 1)), f.x), f.y); }
@@ -213,6 +232,21 @@ float gfbm(vec2 p) { return gn(p) * 0.5 + gn(p * 2.03) * 0.25 + gn(p * 4.01) * 0
       float steep = smoothstep(0.86, 0.62, vGN.y);
       vec3 rock = mix(vec3(0.42, 0.30, 0.24), vec3(0.30, 0.27, 0.26), gn(vGW.xz * 0.25 + vGW.y * 0.3)) * (0.8 + 0.4 * fine);
       col = mix(col, rock, steep);
+      // the beach: grains and wind ripples in the dry sand, the tracks of feet and tyres; down by the sea the strip the
+      // waves wash over, darker and shining with the sky (Miramar, Calangute, Palolem in photographs)
+      if (vSd.x > 0.01) {
+        float s = smoothstep(0.0, 0.6, vSd.x);
+        float grain = gn(vGW.xz * 2.7), rip = sin(dot(vGW.xz, vec2(0.83, 0.55)) * 1.9 + gn(vGW.xz * 0.15) * 7.0) * 0.5 + 0.5;
+        float track = smoothstep(0.82, 0.95, gn(vec2(vGW.x * 0.08 + vGW.z * 0.02, vGW.z * 0.9 - vGW.x * 0.3)));   // trodden lines along the beach
+        vec3 sand = base * (0.9 + 0.12 * grain) * (0.97 + 0.05 * rip) * (1.0 - 0.07 * track) * (0.95 + 0.1 * mid);
+        vec3 vd2 = normalize(cameraPosition - vGW);
+        float fr2 = pow(1.0 - clamp(vd2.y, 0.0, 1.0), 3.0);
+        vec3 wet = base * vec3(0.6, 0.6, 0.64) * (0.94 + 0.08 * grain);
+        wet = mix(wet, vec3(0.72, 0.8, 0.86), 0.18 + fr2 * 0.45);                   // the film of water mirrors the sky
+        float wetK = smoothstep(0.05, 0.7, vSd.y + (gn(vGW.xz * 0.06 + uTime * 0.05) - 0.5) * 0.25);   // its edge creeps as the waves come and go
+        sand = mix(sand, wet, wetK);
+        col = mix(col, sand, s);
+      }
       col *= mix(vec3(0.45, 0.47, 0.56), vec3(1.0), vAo);   // soft contact shadow by the walls, a little cool
       // rivers, tanks and lakes up on the land (the sea's sheet lies far below them): their water on the ground. Calm
       // where it is level (ripples drifting, darker in the middle, the sky's sheen at a low angle); where the river runs
@@ -268,11 +302,22 @@ function newWater(d: PanjimData, g: Ground): THREE.MeshPhongMaterial {
   // exactly which tiles are water (for a lake map, where the land below the lake must stay dry)
   const soft = landField(g), wd = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) wd[i] = Math.round((1 - soft[i]) * 255);   // the same smoothed shore as the ground's
   const wetTex = new THREE.DataTexture(wd, W, H, THREE.RedFormat); wetTex.magFilter = wetTex.minFilter = THREE.LinearFilter; wetTex.needsUpdate = true;
+  // the sea off a sandy beach (a few hundred metres out): where the waves come in in lines and break white, not along
+  // the rivers' banks or under the rocky headlands
+  let bf = new Float32Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const ch = d.rows[y][x]; bf[y * W + x] = ch === 'S' || ch === 'B' ? 1 : 0; }
+  for (let pass = 0; pass < 2; pass++) {   // spread out to sea: a box blur 7 tiles wide, twice
+    const o = new Float32Array(W * H), R = 3;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let m = 0; for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx += 2) { const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < W && yy < H) m = Math.max(m, bf[yy * W + xx]); } o[y * W + x] = m * 0.85 + bf[y * W + x] * 0.15; }
+    bf = o;
+  }
+  const bd = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) bd[i] = Math.round(Math.min(1, bf[i]) * 255);
+  const beachTex = new THREE.DataTexture(bd, W, H, THREE.RedFormat); beachTex.magFilter = beachTex.minFilter = THREE.LinearFilter; beachTex.needsUpdate = true;
   const mat = new THREE.MeshPhongMaterial({ color: 0x1f6a86, specular: 0x4a5c66, shininess: 140 });
   mat.onBeforeCompile = sh => {
-    sh.uniforms.uTime = waterTime; sh.uniforms.uLand = { value: tex }; sh.uniforms.uSize = { value: new THREE.Vector2(d.W * T, d.H * T) }; sh.uniforms.uLake = { value: d.wl !== undefined ? 1 : 0 }; sh.uniforms.uWet = { value: wetTex }; sh.uniforms.uDry = { value: HORIZON ? 1 : 0 };
+    sh.uniforms.uTime = waterTime; sh.uniforms.uLand = { value: tex }; sh.uniforms.uSize = { value: new THREE.Vector2(d.W * T, d.H * T) }; sh.uniforms.uLake = { value: d.wl !== undefined ? 1 : 0 }; sh.uniforms.uWet = { value: wetTex }; sh.uniforms.uDry = { value: HORIZON ? 1 : 0 }; sh.uniforms.uBeach = { value: beachTex };
     sh.vertexShader = 'varying vec3 vW; varying vec2 vL;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vW = (modelMatrix * vec4(position, 1.0)).xyz; vL = position.xz;');   // vL: on the map itself (a block of the rest of Goa is moved into place)
-    sh.fragmentShader = `uniform float uTime; uniform sampler2D uLand; uniform vec2 uSize; uniform float uLake; uniform sampler2D uWet; uniform float uDry;
+    sh.fragmentShader = `uniform float uTime; uniform sampler2D uLand; uniform vec2 uSize; uniform float uLake; uniform sampler2D uWet; uniform float uDry; uniform sampler2D uBeach;
 varying vec3 vW; varying vec2 vL;
 float wh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float wn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -293,6 +338,20 @@ float waves(vec2 p) { return wn(p * 0.09 + vec2(uTime * 0.05, uTime * 0.02)) * 0
       float roll = sin(near * 40.0 - uTime * 1.6 + wn(vW.xz * 0.15) * 6.0) * 0.5 + 0.5;
       float foam = band * smoothstep(0.55, 0.95, roll * (0.6 + 0.6 * wn(vW.xz * 0.4 + uTime * 0.3)));
       col = mix(col, vec3(0.90, 0.95, 0.94), clamp(foam * 0.75 + smoothstep(0.68, 0.8, near) * 0.5, 0.0, 0.85));
+      // off a sandy beach: the surf, lines of waves breaking white one behind another, rolling in to the shore (as at
+      // Calangute), and the sea there a little greener and paler with the churned-up sand
+      float bch = (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) ? 0.0 : texture2D(uBeach, uv).r;
+      if (bch > 0.02) {
+        float zone = smoothstep(0.06, 0.22, near) * (1.0 - smoothstep(0.6, 0.72, near));
+        float ph = near * 11.0 - uTime * 0.2 + (wn(vW.xz * 0.012) - 0.5) * 2.2 + (wn(vW.xz * 0.05) - 0.5) * 0.4;
+        float f = fract(ph);
+        float crestL = smoothstep(0.66, 0.88, f) * (1.0 - smoothstep(0.94, 1.0, f));          // the breaking lip
+        float trail = smoothstep(0.25, 0.7, f) * (1.0 - smoothstep(0.7, 0.9, f)) * smoothstep(0.45, 0.8, wn(vW.xz * 0.35 + uTime * 0.2));   // the lace of foam it leaves
+        float broken = smoothstep(0.25, 0.55, wn(vW.xz * 0.04 + vec2(floor(ph) * 3.1, uTime * 0.05)));
+        float surf = max(crestL, trail * 0.45) * broken * zone * bch;
+        col = mix(col, mix(col, vec3(0.34, 0.6, 0.56), 0.4), zone * bch * 0.6);
+        col = mix(col, vec3(0.93, 0.96, 0.95), clamp(surf * 1.1, 0.0, 0.9));
+      }
       diffuseColor.rgb = col;`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       { float e = 0.6; float h0 = waves(vW.xz), hx = waves(vW.xz + vec2(e, 0.0)), hz = waves(vW.xz + vec2(0.0, e));

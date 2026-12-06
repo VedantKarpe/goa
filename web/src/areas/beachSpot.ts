@@ -2,14 +2,25 @@
 // back of the real sand from OpenStreetMap (the sand tiles next to land), spaced out along the beach, each facing the sea.
 import { T, type PanjimData } from '../world/data';
 
-export interface Beach { name: string; x: number; z: number }
+/** north: thatched shacks and bright umbrellas (Calangute, Baga); south: shacks under coloured tarps, white sunbeds
+ *  with blue-and-white umbrellas, and the fishermen's wooden canoes drawn up in a line (Palolem, Colva, Benaulim) */
+export type BeachStyle = 'north' | 'south';
+export interface Beach { name: string; x: number; z: number; style: BeachStyle }
 export interface ShackSpot { x: number; z: number; face: number; beach: string; n: number }
 
-const BEACHES: [string, number, number][] = [['Candolim', 15.5175, 73.7618], ['Calangute', 15.5440, 73.7553], ['Baga', 15.5565, 73.7512]];
+const BEACHES: [string, number, number, BeachStyle][] = [
+  ['Candolim', 15.5175, 73.7618, 'north'], ['Calangute', 15.5440, 73.7553, 'north'], ['Baga', 15.5565, 73.7512, 'north'],
+  ['Anjuna', 15.5763, 73.7398, 'north'], ['Morjim', 15.6209, 73.7320, 'north'], ['Ashvem', 15.6500, 73.7160, 'north'],
+  ['Mandrem', 15.6591, 73.7136, 'north'], ['Arambol', 15.6813, 73.7050, 'north'],
+  ['Bogmalo', 15.3704, 73.8320, 'south'], ['Majorda', 15.3210, 73.8982, 'south'], ['Betalbatim', 15.2932, 73.9077, 'south'],
+  ['Colva', 15.2757, 73.9137, 'south'], ['Benaulim', 15.2573, 73.9190, 'south'], ['Varca', 15.2321, 73.9259, 'south'],
+  ['Cavelossim', 15.1682, 73.9428, 'south'], ['Agonda', 15.0452, 73.9847, 'south'], ['Palolem', 15.0087, 74.0203, 'south'],
+  ['Patnem', 14.9975, 74.0325, 'south'],
+];
 
 export function beachesOn(d: PanjimData): Beach[] {
   const [lat, lon] = d.centre, kx = 111320 * Math.cos((d.kxLat ?? lat) * Math.PI / 180) / T, ky = 110540 / T;
-  return BEACHES.map(([name, la, lo]) => ({ name, x: ((lo - lon) * kx + d.W / 2) * T, z: ((lat - la) * ky + d.H / 2) * T }))
+  return BEACHES.map(([name, la, lo, style]) => ({ name, style, x: ((lo - lon) * kx + d.W / 2) * T, z: ((lat - la) * ky + d.H / 2) * T }))
     .filter(b => b.x > 0 && b.z > 0 && b.x < d.W * T && b.z < d.H * T);
 }
 
