@@ -5,7 +5,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { Ground, T, type PanjimData } from './data';
 import type { BuildingIndex, Building } from './buildings';
 import type { StreetIndex } from './roads';
-import { NEW_LOOK, REAL, LIGHT } from './look';
+import { NEW_LOOK, REAL } from './look';
 
 function tinted(geo: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
   const c = new THREE.Color(hex), n = geo.attributes.position.count, a = new Float32Array(n * 3);
@@ -41,8 +41,17 @@ function palmGeo(): THREE.BufferGeometry {
 /** The new look's broadleaf tree (mango, jackfruit, the woods on the Dona Paula hill): a forked trunk under a full,
  *  rounded crown of several soft clumps. */
 /** A round crown clump, shaded light on top and darker underneath like a painted tree. */
+/** How finely the leaf clumps are made: 1 (eighty faces) or 0 (twenty, for the trees some way off on a phone). */
+let DET = 1;
+/** A kind of tree made both ways, coarse for further off and fine for close by (one set of instances: the square of
+ *  trees changes which it draws as you come near, main.ts; a computer keeps the fine one out further than a phone). */
+function both(make: () => THREE.BufferGeometry): THREE.BufferGeometry {
+  DET = 1; const hi = make();
+  DET = 0; const lo = make(); DET = 1; lo.userData.hi = hi; return lo;
+}
+
 function clump(r: number, x: number, y: number, z: number, hex: number, sy = 0.94): THREE.BufferGeometry {
-  const g = new THREE.IcosahedronGeometry(r, 1).scale(1.08, sy, 1.08).toNonIndexed(), p = g.attributes.position, c = new THREE.Color(hex), a = new Float32Array(p.count * 3);
+  const g = new THREE.IcosahedronGeometry(r, DET).scale(1.08, sy, 1.08).toNonIndexed(), p = g.attributes.position, c = new THREE.Color(hex), a = new Float32Array(p.count * 3);   // (phones: twenty faces a clump, not eighty: a whole wood in view from the plane)
   if (REAL) for (let i = 0; i < p.count; i++) {   // a rough, leafy outline: each point pushed in or out (the same amount wherever faces share it)
     const h = Math.abs(Math.sin(Math.round(p.getX(i) * 7 + x * 3) * 12.9898 + Math.round(p.getY(i) * 7 + y * 3) * 78.233 + Math.round(p.getZ(i) * 7 + z * 3) * 37.719) * 43758.5453) % 1;
     const k = 0.72 + 0.5 * h; p.setXYZ(i, p.getX(i) * k, p.getY(i) * k, p.getZ(i) * k);
@@ -193,26 +202,65 @@ export function buildTrees(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
 /** Trees far away: one rounded canopy (20 faces) each, in the tree's own colour, all the kinds in a map square in one
  *  draw call. They stand out to the edge of the haze, so the hills are wooded from the plane instead of bare until the
  *  full trees come in a few hundred metres off. */
-/** A far-off canopy: a rough ball whose shading leans up towards the sky (smooth, tipped-up normals), so from the air it
- *  reads as a sunlit crown like the full trees nearer by, not a dark faceted stone (the plain twenty-sided ball did). */
+/** A far-off tree: a picture of a leafy crown on a card that always faces the camera (an impostor), two triangles. A ball
+ *  of twenty faces showed as a pale hexagon at the distance the plane sees the woods from; a crown painted once (many
+ *  overlapping leaf clusters, lit from above, darker underneath) reads as a tree there, and costs a tenth as much. */
 const FAR_GEO = (() => {
-  const g = new THREE.IcosahedronGeometry(1, LIGHT ? 0 : 1), p = g.attributes.position, n = g.attributes.normal;
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), h = Math.abs(Math.sin(Math.round(x * 9) * 12.9898 + Math.round(y * 9) * 78.233 + Math.round(z * 9) * 37.719) * 43758.5453) % 1, k = 0.86 + 0.24 * h;
-    p.setXYZ(i, x * k, y * k, z * k);
-    const nx = x, ny = y + 0.45, nz = z, L = Math.hypot(nx, ny, nz) || 1; n.setXYZ(i, nx / L, ny / L, nz / L);   // (tipped up only a little: a lit side and a shaded one, as on the full trees)
-  }
+  const g = new THREE.PlaneGeometry(2, 2), n = g.attributes.normal;
+  for (let i = 0; i < n.count; i++) n.setXYZ(i, 0, 1, 0);   // lit like a crown seen from above (the sun and the sky on it, not on its edge)
   return g;
 })();
-const farMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+function crownTexture(): THREE.Texture {
+  const S = 128, c = document.createElement('canvas'); c.width = c.height = S;
+  const x = c.getContext('2d')!; let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  // leaf clusters over a rounded crown: light towards the top (the sun), darker below and at the edge
+  for (let k = 0; k < 46; k++) {
+    const a = rnd() * Math.PI * 2, d = Math.sqrt(rnd()) * 0.36, cx = 0.5 + Math.cos(a) * d, cy = 0.53 + Math.sin(a) * d * 0.9, r = 0.09 + rnd() * 0.07;
+    const lit = Math.max(0, Math.min(1, 0.95 - (cy - 0.25) * 1.25 - d * 0.35)), v = Math.round(185 + lit * 70);
+    const gr = x.createRadialGradient(cx * S - r * S * 0.3, cy * S - r * S * 0.35, r * S * 0.1, cx * S, cy * S, r * S);
+    gr.addColorStop(0, `rgb(${v},${v},${v})`); gr.addColorStop(1, `rgb(${Math.round(v * 0.78)},${Math.round(v * 0.78)},${Math.round(v * 0.78)})`);
+    x.fillStyle = gr; x.beginPath(); x.arc(cx * S, cy * S, r * S, 0, Math.PI * 2); x.fill();
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.NoColorSpace;   // (light and shade only: the tree's own colour comes from the instance)
+  t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
+  return t;
+}
+const farMat = new THREE.MeshLambertMaterial({ color: 0xffffff, map: typeof document === 'undefined' ? null : crownTexture(), alphaTest: 0.5, side: THREE.DoubleSide });
 /** Where the child is and how far out the full trees reach (set by main.ts): nearer than that, the far canopies fold
  *  away on the graphics card, so a big square of them can be drawn in one go without doubling the full trees. */
-export const farTrees = { eye: { value: new THREE.Vector2() }, near: { value: 0 } };
+export const farTrees = { eye: { value: new THREE.Vector2() }, near: { value: 0 }, band: { value: 110 } };
+/** The hand-over between the full trees and the far canopies: over `band` metres before `near`, each full tree dissolves
+ *  out pixel by pixel as its canopy dissolves in (a fine stipple, the same pattern for both, so together they stay whole):
+ *  no line where one kind ends and the other starts, and nothing pops. Shared by both materials. */
+const FADE_V = 'uniform vec2 uEye; uniform float uNear; uniform float uBand; varying float vFade;\n';
+const fadeAt = (near: boolean) => `
+    vec4 fadeAt = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+    float fadeD = distance(fadeAt.xz, uEye);
+    vFade = ${near ? '1.0 - smoothstep(uNear - uBand, uNear, fadeD)' : 'smoothstep(uNear - uBand, uNear, fadeD)'};
+    if (vFade <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);   // wholly the other kind here: nothing to draw`;
+const FADE_F = 'varying float vFade;\n';
+const fadeOut = `
+    if (vFade < 1.0 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) > vFade) discard;`;
+/** The full trees' material: fades out towards the far canopies. */
+function nearTreeMaterial(m: THREE.MeshLambertMaterial) {
+  m.onBeforeCompile = sh => {
+    sh.uniforms.uEye = farTrees.eye; sh.uniforms.uNear = farTrees.near; sh.uniforms.uBand = farTrees.band;
+    sh.vertexShader = FADE_V + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>' + fadeAt(true));
+    sh.fragmentShader = FADE_F + sh.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + fadeOut);
+  };
+  m.customProgramCacheKey = () => 'near-trees';
+  return m;
+}
 farMat.onBeforeCompile = sh => {
-  sh.uniforms.uEye = farTrees.eye; sh.uniforms.uNear = farTrees.near;
-  sh.vertexShader = 'uniform vec2 uEye; uniform float uNear;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
-    vec4 farAt = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-    if (distance(farAt.xz, uEye) < uNear) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);`);
+  sh.uniforms.uEye = farTrees.eye; sh.uniforms.uNear = farTrees.near; sh.uniforms.uBand = farTrees.band;
+  sh.vertexShader = FADE_V + sh.vertexShader.replace('#include <project_vertex>', `
+    // the card faces the camera, centred on the crown, its size the canopy's (the instance's x and y scale)
+    vec4 bc = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+    float br = length(vec3(instanceMatrix[0])), bh = max(length(vec3(instanceMatrix[1])), br * 0.8);
+    vec3 camR = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]), camU = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+    vec4 mvPosition = viewMatrix * vec4(bc.xyz + camR * position.x * br * 1.2 + camU * position.y * bh * 1.2, 1.0);
+    gl_Position = projectionMatrix * mvPosition;` + fadeAt(false));
+  sh.fragmentShader = FADE_F + sh.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + fadeOut);
 };
 farMat.customProgramCacheKey = () => 'far-trees';
 /** A kind of tree's canopy: its middle's height, its radius and half-height (at scale 1), and its colour. */
@@ -261,7 +309,7 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
   };
   // trees are grouped into map squares 240 m across, one instanced mesh each, so the squares off-screen or far away are
   // skipped entirely (a single mesh for the whole town meant every tree was drawn every frame)
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: !NEW_LOOK });   // the new look: soft rounded shading
+  const mat = nearTreeMaterial(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: !NEW_LOOK }));   // the new look: soft rounded shading; fades into the far canopies
   const farCells = new Map<number, [number, number, number, number, number, THREE.Color][]>();   // far canopies, by map square
   const place = function* (geo: THREE.BufferGeometry, list: ([number, number] | [number, number, number])[], scale: [number, number], shade = true) {   // a map square at a time
     const C = 240, cells = new Map<number, [number, number][]>();   // (squares of all Goa, so a block and a whole piece group them alike)
@@ -270,6 +318,7 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
     const cp = shade ? canopyOf(geo) : null;
     for (const [k, items] of cells) {
       const mesh = new THREE.InstancedMesh(geo, mat, items.length);
+      if (geo.userData.hi) mesh.userData.lod = [geo, geo.userData.hi];   // (phones: coarse here, fine when close: main.ts swaps them)
       // (no far canopy over a street or a house: from high up they covered them)
       const thin = items.length > 150 ? 3 : items.length > 60 ? 2 : 1;   // far off, a dense wood needs fewer, bigger canopies (big enough to read as one canopy)
 
@@ -288,16 +337,16 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
   };
   if (NEW_LOOK) {
     // woods: dense mixed canopy (the Raj Bhavan hill at Dona Paula, Altinho's slopes), with coconut palms through it
-    if (REAL) { yield* place(leafyGeo(0x4e8034), (yield* spots('F', 1.6)), [0.8, 1.35]); yield* place(mangoGeo(), (yield* spots('F', 1.0)), [0.8, 1.2]); yield* place(leafyGeo(0x669a3e), (yield* spots('F', 1.2)), [0.7, 1.2]); }
-    else { yield* place(leafyGeo(0x5e963c), (yield* spots('F', 2.6)), [0.8, 1.35]); yield* place(leafyGeo(0x76aa45), (yield* spots('F', 1.2)), [0.7, 1.2]); } yield* place(palm2Geo(), (yield* spots('F', 0.5)), [0.95, 1.3]); yield;
+    if (REAL) { yield* place(both(() => leafyGeo(0x4e8034)), (yield* spots('F', 1.6)), [0.8, 1.35]); yield* place(both(() => mangoGeo()), (yield* spots('F', 1.0)), [0.8, 1.2]); yield* place(both(() => leafyGeo(0x669a3e)), (yield* spots('F', 1.2)), [0.7, 1.2]); }
+    else { yield* place(both(() => leafyGeo(0x5e963c)), (yield* spots('F', 2.6)), [0.8, 1.35]); yield* place(both(() => leafyGeo(0x76aa45)), (yield* spots('F', 1.2)), [0.7, 1.2]); } yield* place(palm2Geo(), (yield* spots('F', 0.5)), [0.95, 1.3]); yield;
   } else yield* place(treeGeo(3.5, 3.4, 0x467a3a), (yield* spots('F', 2)), [0.8, 1.4]); yield;
-  yield* place(REAL ? mangroveGeo() : treeGeo(1.2, 2.4, 0x2a4a30), (yield* spots('M', 1)), [0.7, 1.1]); yield;   // the mangroves along the creeks
+  yield* place(REAL ? both(() => mangroveGeo()) : treeGeo(1.2, 2.4, 0x2a4a30), (yield* spots('M', 1)), [0.7, 1.1]); yield;   // the mangroves along the creeks
   // coconut palms over the open ground and along the sand, flowering bushes in the gardens
   yield* place(NEW_LOOK ? palm2Geo() : palmGeo(), [...(yield* spots('G', 0.35)), ...(yield* spots('S', 0.06)), ...(yield* spots('B', 0.06))], [0.9, 1.25]); yield;   // a few palms on the sand: Miramar is open beach, casuarinas behind it
   yield* place(bushGeo(), (yield* spots('G', 0.9)), [0.8, 1.2]); yield;
   // shade trees in the gardens and open plots, and tufts of tall grass everywhere green
   if (REAL) {   // shade trees: mangoes and other broadleaves in the yards, and now and then a great banyan
-    yield* place(leafyGeo(0x5c9038), (yield* spots('G', 0.18)), [0.6, 1.0]); yield* place(mangoGeo(), (yield* spots('G', 0.15)), [0.6, 0.95]); yield* place(banyanGeo(), (yield* spots('G', 0.012)), [0.8, 1.1]); yield;
+    yield* place(both(() => leafyGeo(0x5c9038)), (yield* spots('G', 0.18)), [0.6, 1.0]); yield* place(both(() => mangoGeo()), (yield* spots('G', 0.15)), [0.6, 0.95]); yield* place(both(() => banyanGeo()), (yield* spots('G', 0.012)), [0.8, 1.1]); yield;
   } else { yield* place(NEW_LOOK ? leafyGeo(0x6ea442) : treeGeo(3.2, 3.0, 0x4f8a3c), (yield* spots('G', 0.35)), [0.6, 1.0]); yield; }
   const tuft = mergeGeometries([0, 1, 2].map(k => tinted(new THREE.ConeGeometry(0.35, 1.4, 4).rotateZ((k - 1) * 0.35).translate((k - 1) * 0.3, 0.6, 0), k === 1 ? 0x5f9a3e : 0x4a8434).toNonIndexed()))!;
   // grass: no outline and no shadow (there are tens of thousands), in its own group
@@ -323,8 +372,8 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
       }
     }
   } yield;
-  yield* place(rainTreeGeo(0x3c6a2e, 0x4c7a34), ave, [0.75, 1.05]); yield;
-  yield* place(rainTreeGeo(0x3c6a2e, 0xe0482a), ave2, [0.7, 0.95]); yield;
+  yield* place(both(() => rainTreeGeo(0x3c6a2e, 0x4c7a34)), ave, [0.75, 1.05]); yield;
+  yield* place(both(() => rainTreeGeo(0x3c6a2e, 0xe0482a)), ave2, [0.7, 0.95]); yield;
   // the yards: around every ordinary house a coconut palm or two, flowering bushes, now and then a tulsi vrindavan in
   // front, and a scooter parked by the wall (each spot clear of every house and street)
   const yp: [number, number][] = [], yb: [number, number][] = [], yt: [number, number][] = [], ys: [number, number, number][][] = [[], [], [], []];
@@ -371,7 +420,7 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
     for (const [k, list] of farCells) {
       if (!list.length) continue;
       const mesh = new THREE.InstancedMesh(FAR_GEO, farMat, list.length);
-      list.forEach(([X, Y, Z, r, h, col], i) => { m.compose(p.set(X, Y, Z), q, s.set(r, h, r)); mesh.setMatrixAt(i, m); mesh.setColorAt(i, tint.copy(col).multiplyScalar(0.88 + H(X, Z, 10) * 0.26)); });   // (the same greens as the full trees: brighter ones read as a pale, thinner wood)
+      list.forEach(([X, Y, Z, r, h, col], i) => { m.compose(p.set(X, Y, Z), q, s.set(r, h, r)); mesh.setMatrixAt(i, m); mesh.setColorAt(i, tint.copy(col).multiplyScalar(1.22 + H(X, Z, 10) * 0.3)); });   // (the same greens as the full trees: brighter ones read as a pale, thinner wood)
       mesh.computeBoundingSphere(); mesh.userData.cell = [(Math.floor(k / 4096) + 0.5) * C - ox, ((k % 4096) + 0.5) * C - oz]; mesh.visible = false;
       farG.add(mesh); yield;
     } }

@@ -93,6 +93,14 @@ export class Neighbours {
     return out;
   }
 
+  /** Phones: each block's squares of trees in their fine make where `fine` (world metres, the game's frame) says so. */
+  treeDetail(fine: (x: number, z: number) => boolean) {
+    for (const n of this.live.values()) for (const m of n.trees.children) {
+      const c = m.userData.cell as [number, number] | undefined, lod = m.userData.lod as THREE.BufferGeometry[] | undefined;
+      if (c && lod && m.visible) { const f = fine(c[0] + n.ox, c[1] + n.oz); (m as THREE.Mesh).geometry = f ? lod[1] : lod[0]; m.castShadow = f; }
+    }
+  }
+
   /** The loaded blocks' map pictures, for the minimap (in the piece-being-played's tiles). */
   pictures() { return [...this.live.values()].map(b => ({ pic: b.pic, lx: b.ox / T, ly: b.oz / T, w: b.w / T, h: b.h / T })); }
 
@@ -124,7 +132,7 @@ export class Neighbours {
       near.push({ n, x, z, d: dd, r: far + 300 });
       cullChunks(n.blds.group, x, z, far); for (const sq of n.roads.children) cullChunks(sq, x, z, far + 250); cullChunks(n.terrain, x, z, far + 100);
       { const tx = tc[0] - n.ox, tz = tc[1] - n.oz; for (const m of n.trees.children) { const c = m.userData.cell as [number, number] | undefined; if (c) m.visible = Math.hypot(c[0] - tx, c[1] - tz) < treeFar; } }
-      for (const m of (n.trees.userData.far as THREE.Group).children) { const c = m.userData.cell as [number, number]; m.visible = Math.hypot(c[0] - x, c[1] - z) < farTree + 680; }   // far canopies (the near ones fold away on the graphics card)
+      for (const m of (n.trees.userData.far as THREE.Group).children) { const c = m.userData.cell as [number, number]; m.visible = farTree > 0 && Math.hypot(c[0] - x, c[1] - z) < farTree + 680; }   // far canopies (the near ones fold away on the graphics card)
     }
     this.near = near.sort((a, b) => a.d - b.d);
   }

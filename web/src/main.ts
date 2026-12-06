@@ -10,6 +10,7 @@ import { buildHorizon, lightHorizon, buildOverview } from './world/horizon';
 import { buildBuildings, BuildingIndex, windowsLit, cullChunks } from './world/buildings';
 import type { LazyChunks } from './world/lazy';
 import { buildTrees, farTrees } from './world/trees';
+import { canopyAmount } from './world/canopy';
 import { Child } from './entities/child';
 import { Input } from './systems/input';
 import { CameraRig } from './systems/cameraRig';
@@ -529,12 +530,13 @@ async function start() {
   showAudio();
   let helped = 0, stepT = 0, waveT = 0, bubT = 0, lastPts = 0;
   let mapT = 0, shopT = 0, cowSaid = false, cullT = 0;
-  let highUp = false;   // flying high (the full trees give way to the simple canopies)
+  let highUp = false;
+  const bottomRay = new THREE.Vector3();   // flying high (the full trees give way to the simple canopies)
   let lazyFar = 900;   // how far out the squares are built (set with the culling)
   const smallStuff = [bikes.group, cows.group, pumps.group, traffic.group, drive.group, pets.group];   // (people show and hide themselves)
   const shopTag = document.createElement('div'); shopTag.id = 'shopTag'; document.body.appendChild(shopTag);
   shopTag.style.cssText = 'position:fixed;left:50%;top:14px;transform:translateX(-50%);background:#7a1e1ee6;color:#fff4d8;font:600 14px Georgia,serif;padding:4px 12px;border-radius:6px;border:2px solid #f2c230;display:none;pointer-events:none;z-index:5';
-  (window as unknown as { rk: unknown }).rk = { places2, nbrs, nbStats, plane, ferries, bubbles, guide, passport, get walkTo() { return walkTo; }, look, rentals, areaMgr, cows, THREE, d, g, si, bi, signals, scene, renderer, rig, child, day, traffic, people, quests, st, move, get drive() { return drive; }, carStep: (x: number, z: number, dx: number, dz: number) => carStep(x, z, dx, dz), get pos() { return [px, pz]; }, set pos(v: number[]) { px = v[0]; pz = v[1]; } };
+  (window as unknown as { rk: unknown }).rk = { farTrees, treeGroup, places2, nbrs, nbStats, plane, ferries, bubbles, guide, passport, get walkTo() { return walkTo; }, look, rentals, areaMgr, cows, THREE, d, g, si, bi, signals, scene, renderer, rig, child, day, traffic, people, quests, st, move, get drive() { return drive; }, carStep: (x: number, z: number, dx: number, dz: number) => carStep(x, z, dx, dz), get pos() { return [px, pz]; }, set pos(v: number[]) { px = v[0]; pz = v[1]; } };
   // the sun's disc (a soft glowing sprite, not fogged)
   const sunDisc = (() => {
     const cv = document.createElement('canvas'); cv.width = cv.height = 128; const c = cv.getContext('2d')!;
@@ -886,25 +888,37 @@ async function start() {
       const far = cullFar, near = 320;
       cullInstances(LIGHT ? 380 : 520); map.loadedR = far;
       lazyFar = far;   // the squares coming into view are built a few at a time, every frame (below)
-      cullChunks(blds.group, px, pz, far); for (const sq of roads.group.children) cullChunks(sq, px, pz, far + 250);   // the streets, square by square
+      cullChunks(blds.group, px, pz, far); for (const sq of roads.group.children) cullChunks(sq, px, pz, far + 250);
+      { const overview = plane.flying && plane.above > 500; terrain.visible = blds.group.visible = roads.group.visible = !overview; }
+      canopyAmount.value = plane.flying ? 1 - Math.max(0, Math.min(1, (plane.above - 450) / 70)) : 1;   // the woods' crowns on the flat land, gone in the overview   // over 500 m the map below, not a little disc of 3D ground under the plane   // the streets, square by square
       if (starGroup) cullChunks(starGroup, px, pz, Math.min(far, 900));   // Christmas stars near the child
       cullChunks(streetLife.group, px, pz, Math.min(far, NEW_LOOK ? 600 : far)); cullChunks(terrain, px, pz, far + 100);   // building squares beyond the haze
       highUp = plane.flying && plane.above > (highUp ? 320 : 380);   // (a margin: hovering round one height switched the trees back and forth)
       const high = highUp;   // high up: the overview shows the green, and cars are specks
       // the full trees: out to where the haze takes them; flying high, still in a ring below the plane, so the woods under you
       // never turn into the simple canopies (they changed shape all at once as you climbed) and the swap happens far out
-      const treeFar = high ? (LIGHT ? 300 : 450) : NEW_LOOK ? Math.min(far + 170, LIGHT ? 420 : 700) : far + 170;
+      const treeFar = plane.flying && plane.above > 500 ? 0 : high ? (LIGHT ? 300 : 450) : NEW_LOOK ? Math.min(far + 170, LIGHT ? 420 : 700) : far + 170;   // (over 500 m the overview: no trees left in a little patch under the plane)
       traffic.group.visible = !high;
       // the full trees' ring: the same size, but centred from the camera two fifths of the way to the child (the camera trails
       // far behind the plane: centred on the child alone, the ground nearest the camera, biggest on screen, got the simple
       // canopies, flat blobs up close). A wider ring took a phone's frame past eleven million triangles
-      const cam = rig.camera.position, tcx = cam.x + (px - cam.x) * 0.4, tcz = cam.z + (pz - cam.z) * 0.4, treeR = treeFar;
-      for (const m of treeGroup.children) { const c = m.userData.cell as [number, number] | undefined; if (c) m.visible = Math.hypot(c[0] - tcx, c[1] - tcz) < treeR; }
+      const cam = rig.camera.position;
+      // where the bottom of the screen meets the ground (the nearest ground in view): the ring runs from there to the child
+      // and on past it (in flight the camera trails hundreds of metres behind and above the plane, looking down at it)
+      bottomRay.set(0, -0.9, 0.5).unproject(rig.camera).sub(cam).normalize();
+      const gyc = g.groundAt(px, pz), tb = bottomRay.y < -0.03 ? Math.min(3000, (cam.y - gyc) / -bottomRay.y) : 0;
+      const bx = cam.x + bottomRay.x * tb, bz = cam.z + bottomRay.z * tb, half = Math.hypot(px - bx, pz - bz) / 2;
+      const tcx = (bx + px) / 2, tcz = (bz + pz) / 2, treeR = treeFar ? Math.min(treeFar * (LIGHT ? 1.6 : 1.15), Math.max(treeFar, half + 220)) : 0;   // (the far canopies start past the plane, small on screen)
+      // (each 240 m square is drawn while any of it is inside the ring: its trees fade out tree by tree on the graphics card)
+      // the squares of trees close to the camera's nearest ground or to the child in their fine make, the rest coarse
+      const fine = (x: number, z: number) => Math.hypot(x - bx, z - bz) < (LIGHT ? 240 : 320) || Math.hypot(x - px, z - pz) < (LIGHT ? 180 : 260);
+      for (const m of treeGroup.children) { const c = m.userData.cell as [number, number] | undefined; if (!c) continue; m.visible = Math.hypot(c[0] - tcx, c[1] - tcz) < treeR + 170; const lod = m.userData.lod as THREE.BufferGeometry[] | undefined; if (lod && m.visible) { const f = fine(c[0], c[1]); (m as THREE.Mesh).geometry = f ? lod[1] : lod[0]; m.castShadow = f; } }   // (only the near trees cast shadows: the rest were half the frame's triangles again in the shadow pass)
       // far off, the simple canopies: from just inside where the full trees end, out to the haze (none above 500 m: the overview)
       const farTree = plane.flying && plane.above > 500 ? 0 : far;
-      farTrees.eye.value.set(tcx, tcz); farTrees.near.value = treeR - 40;   // the graphics card folds away the canopies nearer than this
-      for (const m of (treeGroup.userData.far as THREE.Group).children) { const c = m.userData.cell as [number, number]; m.visible = Math.hypot(c[0] - px, c[1] - pz) < farTree + 680; }
-      nbrs?.update(px, pz, far, treeR, far + 400, plane.flying && plane.above > 500 ? 0 : far, [tcx, tcz]);
+      farTrees.eye.value.set(tcx, tcz); farTrees.near.value = treeR; farTrees.band.value = LIGHT ? 90 : 130;   // the graphics card folds away the canopies nearer than this
+      for (const m of (treeGroup.userData.far as THREE.Group).children) { const c = m.userData.cell as [number, number]; m.visible = farTree > 0 && Math.hypot(c[0] - px, c[1] - pz) < farTree + 680; }   // (none at all over 500 m)
+      nbrs?.update(px, pz, far, treeR + 170, far + 400, plane.flying && plane.above > 500 ? 0 : far, [tcx, tcz]);
+      nbrs?.treeDetail(fine);
       sharp?.update(px, pz, plane.flying && plane.above > 350);
       for (const gr of smallStuff) for (const o of gr.children) o.visible = Math.hypot(o.position.x - px, o.position.z - pz) < near || o.position.lengthSq() === 0;
     }

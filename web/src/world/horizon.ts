@@ -3,6 +3,7 @@
 // the sky, and the game is drawn over it: wherever the game has nothing (past the haze, past the map's edge) the
 // far hills and the sea show through, in the same haze.
 import * as THREE from 'three';
+import { withCanopy } from './canopy';
 import { T, type PanjimData } from './data';
 import { LIGHT } from './look';
 
@@ -55,6 +56,7 @@ export async function buildHorizon(d: PanjimData): Promise<THREE.Group | null> {
         vec4 goaC = texture2D(map, vMapUv);
         float inGoa = step(0.0, vMapUv.x) * step(vMapUv.x, 1.0) * step(0.0, vMapUv.y) * step(vMapUv.y, 1.0) * step(0.18, goaC.r + goaC.g + goaC.b);
         diffuseColor.rgb *= mix(vColor, goaC.rgb * vLit, inGoa);`);
+      withCanopy(sh, 'diffuseColor.rgb *= mix(vColor, goaC.rgb * vLit, inGoa);', 'goaC.rgb * inGoa');   // the woods with their crowns, matching the 3D trees where they meet
     };
     mat.customProgramCacheKey = () => 'horizon-goa';
   }
@@ -106,12 +108,14 @@ export function buildOverview(d: PanjimData, g: { groundAt(x: number, z: number)
   const S = 5, nx = Math.floor(d.W / S) + 1, ny = Math.floor(d.H / S) + 1, pos = new Float32Array(nx * ny * 3), uv = new Float32Array(nx * ny * 2), idx: number[] = [];
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     const x = Math.min(d.W, i * S) * T, z = Math.min(d.H, j * S) * T, k2 = j * nx + i;
-    pos[k2 * 3] = x; pos[k2 * 3 + 1] = g.isWet(x, z) ? -0.5 : g.groundAt(x, z) + 1; pos[k2 * 3 + 2] = z;
+    pos[k2 * 3] = x; pos[k2 * 3 + 1] = g.isWet(x, z) && g.groundAt(x, z) < 1.5 ? -0.5 : g.groundAt(x, z) + 1; pos[k2 * 3 + 2] = z;   // (down to the sea only where it is the sea's water: a pond up on the land lies at its own height)
     uv[k2 * 2] = x / (d.W * T); uv[k2 * 2 + 1] = 1 - z / (d.H * T);
   }
   for (let j = 0; j + 1 < ny; j++) for (let i = 0; i + 1 < nx; i++) { const a = j * nx + i; idx.push(a, a + nx, a + 1, a + 1, a + nx, a + nx + 1); }
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); geo.setIndex(idx);
-  const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 })); m.name = 'overview'; m.frustumCulled = false; m.renderOrder = 1;
+  const om = new THREE.MeshBasicMaterial({ map: tex, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+  om.onBeforeCompile = sh => withCanopy(sh); om.customProgramCacheKey = () => 'overview-canopy';   // the woods with their crowns
+  const m = new THREE.Mesh(geo, om); m.name = 'overview'; m.frustumCulled = false; m.renderOrder = 1;
   return m;
 }
 
