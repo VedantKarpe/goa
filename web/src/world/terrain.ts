@@ -54,7 +54,25 @@ export function landField(g: Ground): Float32Array {
 /** Ground darkening near buildings (soft contact shadows), 1 = none: set by main once the buildings are indexed. */
 export const groundShade: { at: (X: number, Z: number) => number } = { at: () => 1 };
 
-export function buildTerrain(d: PanjimData, g: Ground, solidAt: (X: number, Z: number) => boolean = () => false, roadAt: (X: number, Z: number) => number | null = () => null): THREE.Group {
+/** Which piece's satellite picture lies under this ground, and where this map sits in it (metres): a neighbouring
+ *  block is a crop of its piece. */
+export interface SatRef { key: string; ox: number; oz: number; w: number; h: number }
+
+// the satellite pictures of the ground (Copernicus Sentinel-2, 7 February 2026, 10 m a pixel: public/data/sat), one per
+// piece, loaded once and shared by every square of ground on it
+const satCache = new Map<string, { tex: THREE.Texture; on: { value: number } }>();
+function satTexture(key: string) {
+  let s = satCache.get(key);
+  if (!s) {
+    const on = { value: 0 };
+    const tex = new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}data/sat/${key}.jpg`, () => { on.value = 1; }, undefined, () => { on.value = 0; });
+    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+    satCache.set(key, s = { tex, on });
+  }
+  return s;
+}
+
+export function buildTerrain(d: PanjimData, g: Ground, solidAt: (X: number, Z: number) => boolean = () => false, roadAt: (X: number, Z: number) => number | null = () => null, sat: SatRef | null = null): THREE.Group {
   const { W, H } = d, field = landField(g);
   const landAt = (tx: number, ty: number) => {   // bilinear, tx/ty in tiles, sampled at tile centres
     const x = Math.max(0, Math.min(W - 1.001, tx - 0.5)), y = Math.max(0, Math.min(H - 1.001, ty - 0.5)), i = x | 0, j = y | 0, u = x - i, v = y - j;
@@ -65,7 +83,7 @@ export function buildTerrain(d: PanjimData, g: Ground, solidAt: (X: number, Z: n
   // the ground in squares of C tiles (300 m), one mesh each, so the camera skips the squares it cannot see
   const C = 15, group = new THREE.Group(); group.name = 'terrain';
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
-  if (NEW_LOOK) groundDetail(mat);
+  if (NEW_LOOK) groundDetail(mat, sat);
   const lazy = new LazyChunks();
   // which squares are made: the trees on a square wait for its ground (flying fast, a whole block's trees were up while
   // its ground was still coming, a slice a frame on a phone, and they stood on tall bare trunks over the far land below)
@@ -200,11 +218,14 @@ float wn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
 
 /** The new look's ground: grass that changes shade across the land (lush, dry, yellowed), small tufts and dapples up
  *  close, and bare laterite and dark rock where the ground is steep (cliffs, the Dona Paula headland). All in the shader. */
-function groundDetail(mat: THREE.MeshLambertMaterial) {
+function groundDetail(mat: THREE.MeshLambertMaterial, sat: SatRef | null) {
+  const st = sat ? satTexture(sat.key) : null;
   mat.onBeforeCompile = sh => {
     sh.uniforms.uTime = waterTime;
-    sh.vertexShader = 'attribute float aoc; attribute float wpk; attribute vec2 wfl; attribute vec2 sdw; varying vec2 vSd; varying float vAo; varying float vWp; varying vec2 vFl; varying vec3 vGW; varying vec3 vGN;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vAo = aoc; vWp = wpk; vFl = wfl; vSd = sdw; vGW = (modelMatrix * vec4(position, 1.0)).xyz; vGN = normalize(mat3(modelMatrix) * normal);');
-    sh.fragmentShader = `varying vec2 vSd; varying float vAo; varying float vWp; varying vec2 vFl; varying vec3 vGW; varying vec3 vGN; uniform float uTime;
+    sh.uniforms.uSat = { value: st?.tex ?? null }; sh.uniforms.uSatOn = st?.on ?? { value: 0 };
+    sh.uniforms.uSatXf = { value: new THREE.Vector4(sat?.ox ?? 0, sat?.oz ?? 0, sat?.w ?? 1, sat?.h ?? 1) };
+    sh.vertexShader = 'attribute float aoc; attribute float wpk; uniform vec4 uSatXf; varying vec2 vSatUv; attribute vec2 wfl; attribute vec2 sdw; varying vec2 vSd; varying float vAo; varying float vWp; varying vec2 vFl; varying vec3 vGW; varying vec3 vGN;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vAo = aoc; vWp = wpk; vFl = wfl; vSd = sdw; vSatUv = (position.xz + uSatXf.xy) / uSatXf.zw; vGW = (modelMatrix * vec4(position, 1.0)).xyz; vGN = normalize(mat3(modelMatrix) * normal);');
+    sh.fragmentShader = `uniform sampler2D uSat; uniform float uSatOn; varying vec2 vSatUv; varying vec2 vSd; varying float vAo; varying float vWp; varying vec2 vFl; varying vec3 vGW; varying vec3 vGN; uniform float uTime;
 float gh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float gn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(gh(i), gh(i + vec2(1, 0)), f.x), mix(gh(i + vec2(0, 1)), gh(i + vec2(1, 1)), f.x), f.y); }
@@ -232,6 +253,18 @@ float gfbm(vec2 p) { return gn(p) * 0.5 + gn(p * 2.03) * 0.25 + gn(p * 4.01) * 0
       float steep = smoothstep(0.86, 0.62, vGN.y);
       vec3 rock = mix(vec3(0.42, 0.30, 0.24), vec3(0.30, 0.27, 0.26), gn(vGW.xz * 0.25 + vGW.y * 0.3)) * (0.8 + 0.4 * fine);
       col = mix(col, rock, steep);
+      // the land's own colours, from the satellite: the hue of each 10 m of Goa (forest, dry grass, red laterite
+      // earth, paddy, the grey of a town) on the game's own brightness and fine detail
+      if (uSatOn > 0.5) {
+        vec3 sat = texture2D(uSat, vSatUv).rgb;
+        float sl = dot(sat, vec3(0.3, 0.55, 0.15)), cl = dot(col, vec3(0.3, 0.55, 0.15));
+        vec3 hue = sat / max(sl, 1e-4);
+        float roof = smoothstep(0.25, 0.6, hue.r - hue.g) * smoothstep(0.03, 0.08, sl);   // bright orange-red from space is a roof, not the earth under it
+        hue = mix(vec3(1.0), hue, 0.75 - 0.45 * roof);
+        vec3 satCol = hue * cl * mix(1.0, clamp(sl / 0.045, 0.7, 1.4), 0.35);   // a little of its light and dark too
+        float k = 0.58 * (1.0 - steep * 0.6);
+        col = mix(col, satCol, k);
+      }
       // the beach: grains and wind ripples in the dry sand, the tracks of feet and tyres; down by the sea the strip the
       // waves wash over, darker and shining with the sky (Miramar, Calangute, Palolem in photographs)
       if (vSd.x > 0.01) {

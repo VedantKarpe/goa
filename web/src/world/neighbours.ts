@@ -153,7 +153,7 @@ export class Neighbours {
       const solid = (X: number, Z: number) => { const s = si.at(X, Z); return (!!s && s.deck === null) || bi.solid(X, Z, 9); };
       const shade = (X: number, Z: number) => bi.solid(X, Z, 3) ? 0.35 : bi.solid(X, Z, 6) ? 0.6 : bi.solid(X, Z, 10) ? 0.84 : 1;
       t = performance.now(); const prev = groundShade.at; groundShade.at = shade;
-      const terrain = buildTerrain(d, g, solid, (X, Z) => si.surface(X, Z, g));
+      const terrain = buildTerrain(d, g, solid, (X, Z) => si.surface(X, Z, g), { key: p.key, ox: i * BX * T, oz: j * BY * T, w: p.W * T, h: p.H * T });
       groundShade.at = prev; note('terrain', t); await later();
       const water = buildWater(d, g, 0); water.position.y = -0.05;   // just under this piece's own sea where the two overlap
       const trees = await run(treeSteps(d, g, bi, si, blds.list, [p.c * PW + i * BX * T, -p.r * PH + j * BY * T]), budget, 'trees');   // (placed by where they are in Goa: the same trees as when you play that piece)

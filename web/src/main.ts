@@ -140,7 +140,7 @@ async function start() {
   const drawnLand = (X: number, Z: number) => (solidGround(X, Z) ? 1 : g.landAt(X, Z));
   // soft contact shadows: the ground darkens close to every wall, most in the first metres (baked into the ground's colours)
   groundShade.at = (X, Z) => bi.solid(X, Z, 3) ? 0.35 : bi.solid(X, Z, 6) ? 0.6 : bi.solid(X, Z, 10) ? 0.84 : 1;
-  const terrain = buildTerrain(d, g, solidGround, (X, Z) => si.surface(X, Z, g)); scene.add(terrain, buildWater(d, g)); if (d.streams) scene.add(buildStreams(d, g));
+  const terrain = buildTerrain(d, g, solidGround, (X, Z) => si.surface(X, Z, g), (d as { away?: string }).away ? null : { key: d.piece ? `r${d.piece.r}c${d.piece.c}` : 'r0c0', ox: 0, oz: 0, w: d.W * T, h: d.H * T }); scene.add(terrain, buildWater(d, g)); if (d.streams) scene.add(buildStreams(d, g));
   const atalGlow = new THREE.MeshBasicMaterial({ color: 0xd8d6d0 });
   scene.add(buildBridges(d, g, atalGlow));   // girders, piers and parapets under every bridge; Atal Setu's pylons and cables
   for (const l of d.lm) for (const [x, y] of l.at) {
