@@ -69,9 +69,8 @@ export const NEW_LOOK = !q.includes('look=old');   // the new look is the game's
 /** The solid, realistic city-builder look (warm sun, cool sky light, corner shadows, no ink lines); ?look=paint shows the painted one. */
 export const REAL = NEW_LOOK && !q.includes('look=paint');
 /** Phones and weak GPUs: the look without the costly occlusion pass. */
-/** The quality the player chose (⋯ More → Quality, kept on this device): 'auto' (phones light, computers full), 'high', 'low'. */
-export const QUALITY: 'auto' | 'high' | 'low' = (() => { try { const v = localStorage.getItem('goa.quality'); return v === 'high' || v === 'low' ? v : 'auto'; } catch { return 'auto'; } })();
-export const LIGHT = q.includes('lite') || (QUALITY === 'auto' ? /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) : QUALITY === 'low');
+/** The light look: only when asked for in the link (?lite). The game always draws at full quality, phones too. */
+export const LIGHT = q.includes('lite');
 
 export class Look {
   sky: Sky | null = null;
