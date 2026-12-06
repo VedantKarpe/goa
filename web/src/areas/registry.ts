@@ -10,6 +10,8 @@ import { oldGoaAt } from './oldgoaSpot';
 import { beachesOn } from './beachSpot';
 import { titosAt } from './titosSpot';
 import { damAt } from './selaulimSpot';
+import { stationsOn } from './stations';
+import { dudhsagarAt } from './dudhsagar';
 
 /** Miramar's sand (world tile centres): the base game uses it for the place pin and the beach cows. */
 export function beachSand(d: PanjimData): [number, number][] {
@@ -35,6 +37,8 @@ export function areas(d: PanjimData): AreaEntry[] {
     const og2 = oldGoaAt(d); if (og2) out.push({ name: 'Old Goa', ...og2.centre, r: 450, load: () => import('./oldgoa') });
     for (const b of beachesOn(d)) out.push({ name: b.name + ' beach', x: b.x, z: b.z, r: 1500, load: () => import('./beach').then(m => ({ build: (ctx: Parameters<typeof m.build>[0]) => m.build(ctx, b.name) })) });
     const tl2 = titosAt(d); if (tl2) out.push({ name: "Tito's Lane", ...tl2, r: 450, load: () => import('./titos') });
+    for (const st of stationsOn(d)) out.push({ name: st.name + ' station', x: st.x, z: st.z, r: 600, load: () => import('./stations').then(m => ({ build: (ctx: Parameters<typeof m.build>[0]) => m.build(ctx, st.name) })) });
+    const ds = dudhsagarAt(d); if (ds) out.push({ name: 'Dudhsagar Falls', ...ds, r: 900, load: () => import('./dudhsagar') });
     return out;
   }
   const fq = place('Fontainhas');
@@ -51,6 +55,8 @@ export function areas(d: PanjimData): AreaEntry[] {
   for (const b of beachesOn(d)) out.push({ name: b.name + ' beach', x: b.x, z: b.z, r: 1500, load: () => import('./beach').then(m => ({ build: (ctx: Parameters<typeof m.build>[0]) => m.build(ctx, b.name) })) });
   const tl = titosAt(d);   // Tito's Lane, Baga: the party lane
   if (tl) out.push({ name: "Tito's Lane", ...tl, r: 450, load: () => import('./titos') });
+  for (const st of stationsOn(d)) out.push({ name: st.name + ' station', x: st.x, z: st.z, r: 600, load: () => import('./stations').then(m => ({ build: (ctx: Parameters<typeof m.build>[0]) => m.build(ctx, st.name) })) });
+  const ds = dudhsagarAt(d); if (ds) out.push({ name: 'Dudhsagar Falls', ...ds, r: 900, load: () => import('./dudhsagar') });
   out.push({ name: 'Dona Paula', x: (DP.circle.x + DP.beach.x) / 2, z: (DP.circle.z + DP.view.z) / 2, r: 550, load: () => import('./donapaula') });
   return out;
 }

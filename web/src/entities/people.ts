@@ -11,6 +11,8 @@ type Phase = 'home' | 'toWork' | 'work' | 'toHome' | 'stroll';
 interface Person {
   c: Cast; said: number;
   home: number; work: number;                 // network nodes
+  /** Works somewhere no street reaches (the foot of a waterfall, a ghat station): there all day, no walk to work. */
+  fixed?: { x: number; z: number } | null;
   leave: number; back: number; night: boolean; // schedule (game minutes)
   phase: Phase; path: number[]; pi: number; s: number; v: number; side: number;
   x: number; z: number; hx: number; hz: number; t: number;
@@ -61,8 +63,9 @@ export class People {
       const night = c.shift === 'night' || NIGHT_SHIFT.test(c.job), evening = c.shift === 'evening';
       const leave = evening ? 900 + this.rnd() * 60 : night ? 1080 + this.rnd() * 60 : c.kid ? 440 + this.rnd() * 30 : 410 + this.rnd() * 130;   // 7-9 am (school 7:20); night shift from 6 pm
       const back = evening ? 1250 + this.rnd() * 70 : night ? 330 + this.rnd() * 60 : c.kid ? 780 + this.rnd() * 40 : 1010 + this.rnd() * 100;   // 5-6:40 pm (school 1 pm); night shift till dawn
-      const n = this.net.nodes[home];
-      this.list.push({ c, said: 0, home, work, leave, back, night, phase: 'home', path: [], pi: 0, s: 0, v: (c.old ? 2.6 : c.kid ? 4.5 : 3.6) + this.rnd() * 0.8, side: this.rnd() < 0.5 ? 1 : -1, x: n.x, z: n.z, hx: 1, hz: 0, t: this.rnd() * 6, obj: null, legs: [], spots: null, tx: n.x, tz: n.z, wait: 0, strolling: false });
+      const n = this.net.nodes[home], wn = this.net.nodes[work];
+      const fixed = c.workAt && Math.hypot(wn.x - c.workAt.x, wn.z - c.workAt.z) > 120 ? { x: c.workAt.x, z: c.workAt.z } : null;   // far from any street
+      this.list.push({ c, said: 0, home, work, fixed, leave, back, night, phase: 'home', path: [], pi: 0, s: 0, v: (c.old ? 2.6 : c.kid ? 4.5 : 3.6) + this.rnd() * 0.8, side: this.rnd() < 0.5 ? 1 : -1, x: fixed?.x ?? n.x, z: fixed?.z ?? n.z, hx: 1, hz: 0, t: this.rnd() * 6, obj: null, legs: [], spots: null, tx: n.x, tz: n.z, wait: 0, strolling: false });
     }
   }
 
@@ -78,7 +81,7 @@ export class People {
   /** Three spots of a person's own near their workplace: open ground or pavement, never the road. */
   private workSpots(p: Person): { x: number; z: number }[] {
     // the first open spot near the workplace, then two more close beside it (on the same side: no strolling across the road)
-    const n = this.net.nodes[p.work], seed = [...p.c.name].reduce((a, ch) => a * 31 + ch.charCodeAt(0), 7) >>> 0;
+    const n = p.fixed ?? this.net.nodes[p.work], seed = [...p.c.name].reduce((a, ch) => a * 31 + ch.charCodeAt(0), 7) >>> 0;
     let first: { x: number; z: number } | null = null;
     for (let r = 7; r < 60 && !first; r += 2.5) for (let k = 0; k < 12 && !first; k++) {
       const a = ((seed % 628) / 100) + k * 0.53, x = n.x + Math.cos(a) * r, z = n.z + Math.sin(a) * r;
@@ -104,9 +107,13 @@ export class People {
     if (!this.started) { this.started = true; for (const p of this.list) if (this.wants(p, min) === 'work') { p.phase = 'work'; p.spots = this.workSpots(p); const s = p.spots[Math.floor(this.rnd() * p.spots.length)]; p.x = s.x; p.z = s.z; p.wait = this.rnd() * 6; } }
     for (const p of this.list) {
       const want = this.wants(p, min);
+      if (p.fixed) {   // no street there: at their spot through the working day, gone (home) outside it
+        if (want === 'work' && p.phase !== 'work') { p.phase = 'work'; p.spots = null; p.x = p.fixed.x; p.z = p.fixed.z; p.strolling = false; p.wait = 0; }
+        if (want === 'home') { p.phase = 'home'; continue; }
+      }
       // start the walk to work or home when it is time (and pick up from wherever they are)
-      if (want === 'work' && (p.phase === 'home' || p.phase === 'toHome')) this.go(p, p.phase === 'home' ? p.home : this.net.nearestNode(p.x, p.z), p.work, 'toWork');
-      if (want === 'home' && (p.phase === 'work' || p.phase === 'toWork')) this.go(p, p.phase === 'work' ? p.work : this.net.nearestNode(p.x, p.z), p.home, 'toHome');
+      if (!p.fixed && want === 'work' && (p.phase === 'home' || p.phase === 'toHome')) this.go(p, p.phase === 'home' ? p.home : this.net.nearestNode(p.x, p.z), p.work, 'toWork');
+      if (!p.fixed && want === 'home' && (p.phase === 'work' || p.phase === 'toWork')) this.go(p, p.phase === 'work' ? p.work : this.net.nearestNode(p.x, p.z), p.home, 'toHome');
       if (p.phase === 'toWork' || p.phase === 'toHome') {
         // walk along the pavement of each street in turn
         // out of sight they hurry (the game's clock runs fast; at a real walking pace no one would get to work by noon)
