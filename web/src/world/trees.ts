@@ -331,6 +331,7 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
       });
       mesh.computeBoundingSphere();
       mesh.userData.cell = [(Math.floor(k / 4096) + 0.5) * C - ox, ((k % 4096) + 0.5) * C - oz];   // for hiding far squares (this map's own metres)
+      mesh.visible = false;   // shown by the game's next look round, once the ground under it is made
       mesh.castShadow = true; mesh.receiveShadow = true;
       group.add(mesh); yield;
     }

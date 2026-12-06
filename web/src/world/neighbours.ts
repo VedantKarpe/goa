@@ -131,7 +131,7 @@ export class Neighbours {
       if (!n.group.visible) continue;
       near.push({ n, x, z, d: dd, r: far + 300 });
       cullChunks(n.blds.group, x, z, far); for (const sq of n.roads.children) cullChunks(sq, x, z, far + 250); cullChunks(n.terrain, x, z, far + 100);
-      { const tx = tc[0] - n.ox, tz = tc[1] - n.oz; for (const m of n.trees.children) { const c = m.userData.cell as [number, number] | undefined; if (c) m.visible = Math.hypot(c[0] - tx, c[1] - tz) < treeFar; } }
+      { const tx = tc[0] - n.ox, tz = tc[1] - n.oz, ready = n.terrain.userData.ready as (x: number, z: number, half: number) => boolean; for (const m of n.trees.children) { const c = m.userData.cell as [number, number] | undefined; if (c) m.visible = Math.hypot(c[0] - tx, c[1] - tz) < treeFar && ready(c[0], c[1], 119); } }   // (not before the ground under them is made)
       for (const m of (n.trees.userData.far as THREE.Group).children) { const c = m.userData.cell as [number, number]; m.visible = farTree > 0 && Math.hypot(c[0] - x, c[1] - z) < farTree + 680; }   // far canopies (the near ones fold away on the graphics card)
     }
     this.near = near.sort((a, b) => a.d - b.d);
@@ -153,7 +153,7 @@ export class Neighbours {
       const solid = (X: number, Z: number) => { const s = si.at(X, Z); return (!!s && s.deck === null) || bi.solid(X, Z, 9); };
       const shade = (X: number, Z: number) => bi.solid(X, Z, 3) ? 0.35 : bi.solid(X, Z, 6) ? 0.6 : bi.solid(X, Z, 10) ? 0.84 : 1;
       t = performance.now(); const prev = groundShade.at; groundShade.at = shade;
-      const terrain = buildTerrain(d, g, solid);
+      const terrain = buildTerrain(d, g, solid, (X, Z) => si.surface(X, Z, g));
       groundShade.at = prev; note('terrain', t); await later();
       const water = buildWater(d, g, 0); water.position.y = -0.05;   // just under this piece's own sea where the two overlap
       const trees = await run(treeSteps(d, g, bi, si, blds.list, [p.c * PW + i * BX * T, -p.r * PH + j * BY * T]), budget, 'trees');   // (placed by where they are in Goa: the same trees as when you play that piece)

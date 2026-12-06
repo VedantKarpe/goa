@@ -269,6 +269,21 @@ export class StreetIndex {
     }
   }
   /** The street segment under (X, Z), if any. */
+  /** The street surface's height at (X, Z), on a street or its pavement (`pave` metres past its edge), else null:
+   *  the ground there is laid just under it, so a road never floats over a slope with a gap under its edge. */
+  surface(X: number, Z: number, g: { groundAt(x: number, z: number): number }, pave = 2.6): number | null {
+    const a = this.cells.get(Math.floor(X / StreetIndex.C) * 65536 + Math.floor(Z / StreetIndex.C));
+    if (!a) return null;
+    let best: number | null = null, bd = 1e9;
+    for (const s of a) {
+      if (s.deck !== null) continue;
+      const ex = s.bx - s.ax, ez = s.bz - s.az, L2 = ex * ex + ez * ez || 1e-9, t = Math.max(0, Math.min(1, ((X - s.ax) * ex + (Z - s.az) * ez) / L2));
+      const cx = s.ax + ex * t, cz = s.az + ez * t, dd = Math.hypot(X - cx, Z - cz);
+      if (dd < s.half + pave && dd < bd) { bd = dd; best = g.groundAt(cx, cz) + 0.12; }   // (the pavement's height: the road is level side to side at its middle's)
+    }
+    return best;
+  }
+
   at(X: number, Z: number): Seg | null {
     const a = this.cells.get(Math.floor(X / StreetIndex.C) * 65536 + Math.floor(Z / StreetIndex.C));
     if (!a) return null;

@@ -45,7 +45,7 @@ export function landField(g: Ground): Float32Array {
 /** Ground darkening near buildings (soft contact shadows), 1 = none: set by main once the buildings are indexed. */
 export const groundShade: { at: (X: number, Z: number) => number } = { at: () => 1 };
 
-export function buildTerrain(d: PanjimData, g: Ground, solidAt: (X: number, Z: number) => boolean = () => false): THREE.Group {
+export function buildTerrain(d: PanjimData, g: Ground, solidAt: (X: number, Z: number) => boolean = () => false, roadAt: (X: number, Z: number) => number | null = () => null): THREE.Group {
   const { W, H } = d, field = landField(g);
   const landAt = (tx: number, ty: number) => {   // bilinear, tx/ty in tiles, sampled at tile centres
     const x = Math.max(0, Math.min(W - 1.001, tx - 0.5)), y = Math.max(0, Math.min(H - 1.001, ty - 0.5)), i = x | 0, j = y | 0, u = x - i, v = y - j;
@@ -58,13 +58,32 @@ export function buildTerrain(d: PanjimData, g: Ground, solidAt: (X: number, Z: n
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
   if (NEW_LOOK) groundDetail(mat);
   const lazy = new LazyChunks();
+  // which squares are made: the trees on a square wait for its ground (flying fast, a whole block's trees were up while
+  // its ground was still coming, a slice a frame on a phone, and they stood on tall bare trunks over the far land below)
+  const SW = Math.ceil(W / C), SH = Math.ceil(H / C), made = new Uint8Array(SW * SH);
+  // which way each river tile runs, and how steeply (for the water drawn on it): from the heights of the river's own
+  // tiles round it only, so a stream in a steep-sided valley runs down the valley, not across it towards its banks
+  const isRiv = (i: number, j: number) => i >= 0 && j >= 0 && i < W && j < H && g.wet[j * W + i] === 2;
+  const rivH = new Float32Array(W * H).fill(NaN), flow = new Float32Array(W * H * 2).fill(NaN);
+  const riverH = (i: number, j: number) => {
+    const k = j * W + i; if (!Number.isNaN(rivH[k])) return rivH[k];
+    let s = 0, w = 0; for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) if (isRiv(i + a, j + b)) { const wt = 1 / (1 + a * a + b * b); s += g.heightAt((i + a + 0.5) * T, (j + b + 0.5) * T) * wt; w += wt; }
+    return (rivH[k] = w ? s / w : 0);
+  };
+  const flowAt = (i: number, j: number): [number, number] => {   // the river's rise per metre (east, south)
+    const k = (j * W + i) * 2; if (!Number.isNaN(flow[k])) return [flow[k], flow[k + 1]];
+    const c = riverH(i, j), d1 = (a: number, b: number) => isRiv(i + a, j + b) ? riverH(i + a, j + b) : NaN;
+    const one = (p: number, m: number) => !Number.isNaN(p) && !Number.isNaN(m) ? (p - m) / (2 * T) : !Number.isNaN(p) ? (p - c) / T : !Number.isNaN(m) ? (c - m) / T : 0;
+    flow[k] = one(d1(1, 0), d1(-1, 0)); flow[k + 1] = one(d1(0, 1), d1(0, -1));
+    return [flow[k], flow[k + 1]];
+  };
   for (let j0 = 0; j0 < H; j0 += C) for (let i0 = 0; i0 < W; i0 += C) lazy.add(j0 * 4096 + i0, (i0 + C / 2) * T, (j0 + C / 2) * T, function* () {   // a few hundred points at a time
   const cw = Math.min(C, W - i0), chh = Math.min(C, H - j0);
-  { let land = false; for (let j = Math.max(0, j0 - 1); j < Math.min(H, j0 + chh + 1) && !land; j++) for (let i = Math.max(0, i0 - 1); i < Math.min(W, i0 + cw + 1); i++) if (g.wet[j * W + i] !== 1) { land = true; break; } if (!land) return; }   // all sea: no ground to draw
+  { let land = false; for (let j = Math.max(0, j0 - 1); j < Math.min(H, j0 + chh + 1) && !land; j++) for (let i = Math.max(0, i0 - 1); i < Math.min(W, i0 + cw + 1); i++) if (g.wet[j * W + i] !== 1) { land = true; break; } if (!land) { made[(j0 / C) * SW + i0 / C] = 1; return; } }   // all sea: no ground to draw
   const geo = new THREE.PlaneGeometry(cw * T, chh * T, cw * SUB, chh * SUB);
   geo.rotateX(-Math.PI / 2);                     // lie flat: the plane's rows run along +Z (south)
   geo.translate((i0 + cw / 2) * T, 0, (j0 + chh / 2) * T);
-  const pos = geo.attributes.position as THREE.BufferAttribute, col = new Float32Array(pos.count * 3), aoc = new Float32Array(pos.count);
+  const pos = geo.attributes.position as THREE.BufferAttribute, col = new Float32Array(pos.count * 3), aoc = new Float32Array(pos.count), wpk = new Float32Array(pos.count), wfl = new Float32Array(pos.count * 2);
   const SAND: [number, number, number] = [0.80, 0.70, 0.48];
   for (let v = 0; v < pos.count; v++) {
     if (v % 300 === 299) yield;
@@ -72,7 +91,10 @@ export function buildTerrain(d: PanjimData, g: Ground, solidAt: (X: number, Z: n
     const land = solidAt(X, Z) ? 1 : landAt(tx, ty), k = smooth(0.42, 0.58, land);   // the bank is built up under riverside streets
     const hl = g.groundAt(X, Z);
     // under a street the ground sits a little lower than the road surface, so grass never pokes through it
-    pos.setY(v, -2.2 + (hl + 2.2) * k - (solidAt(X, Z) ? 0.35 : 0));
+    // under a street the ground lies just under its surface (it was dropped 0.35 m everywhere, and a wide road, level
+    // from side to side over a slope, hung in the air at its edges: it read as a raised road with walls)
+    const rs = roadAt(X, Z);
+    pos.setY(v, rs !== null ? rs - 0.04 : -2.2 + (hl + 2.2) * k - (solidAt(X, Z) ? 0.35 : 0));
     const i = Math.min(W - 1, Math.floor(tx)), j = Math.min(H - 1, Math.floor(ty));
     const c = TILE_COL[d.rows[j][i]] || TILE_COL.G;
     const hk = 1 + Math.min(0.12, g.rawHeight(tx, ty) / 400);
@@ -96,18 +118,32 @@ export function buildTerrain(d: PanjimData, g: Ground, solidAt: (X: number, Z: n
     { // a pond or tank up on the land: its water drawn on the ground (the sea's water sheet lies far below it)
       const pw = (a: number, b2: number) => g.wet[(bj + b2) * W + bi + a] === 2 ? 1 : 0, pk = (pw(0, 0) * (1 - u2) + pw(1, 0) * u2) * (1 - v2) + (pw(0, 1) * (1 - u2) + pw(1, 1) * u2) * v2;
       if (pk > 0) { const k3 = pk * 0.85; r0 += (0.2 - r0) * k3; g0 += (0.36 - g0) * k3; b0 += (0.36 - b0) * k3; }   // (a calm, green-tinged pond or wet field)
+      // the new look draws the water itself over it (in the ground's shader): not under a bridge, a street or a house
+      wpk[v] = rs !== null || solidAt(X, Z) ? 0 : pk;
+      if (wpk[v] > 0.3) {   // the way it runs here: the river tiles' own slopes, blended like the water's outline
+        let fx = 0, fz = 0, fw = 0;
+        for (const [a, b2, wt] of [[0, 0, (1 - u2) * (1 - v2)], [1, 0, u2 * (1 - v2)], [0, 1, (1 - u2) * v2], [1, 1, u2 * v2]] as [number, number, number][]) if (pw(a, b2) && wt > 0) { const f = flowAt(bi + a, bj + b2); fx += f[0] * wt; fz += f[1] * wt; fw += wt; }
+        if (fw > 0) { wfl[v * 2] = fx / fw; wfl[v * 2 + 1] = fz / fw; }
+      }
     }
     aoc[v] = groundShade.at(X, Z);   // soft shadow pooling at the foot of walls (applied last, in the shader)
     col[v * 3] = r0 * hk * jit; col[v * 3 + 1] = g0 * hk * jit; col[v * 3 + 2] = b0 * hk * jit;
   }
-  geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.setAttribute('aoc', new THREE.BufferAttribute(aoc, 1));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.setAttribute('aoc', new THREE.BufferAttribute(aoc, 1)); geo.setAttribute('wpk', new THREE.BufferAttribute(wpk, 1)); geo.setAttribute('wfl', new THREE.BufferAttribute(wfl, 2));
   geo.computeVertexNormals();
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
   mesh.userData.cx = (i0 + cw / 2) * T; mesh.userData.cz = (j0 + chh / 2) * T;
-  group.add(mesh);
+  group.add(mesh); made[(j0 / C) * SW + i0 / C] = 1;
   });
   group.userData.lazy = lazy;   // the ground's squares are made as the child comes near (main asks for them)
+  /** Is the ground made all over the square of `half` metres round (x, z)? (this map's own metres; off the map: yes) */
+  group.userData.ready = (x: number, z: number, half = 0): boolean => {
+    const a = Math.max(0, Math.floor((x - half) / (C * T))), b = Math.min(SW - 1, Math.floor((x + half) / (C * T)));
+    const c = Math.max(0, Math.floor((z - half) / (C * T))), e = Math.min(SH - 1, Math.floor((z + half) / (C * T)));
+    for (let j = c; j <= e; j++) for (let i = a; i <= b; i++) if (!made[j * SW + i]) return false;
+    return true;
+  };
   return group;
 }
 
@@ -147,8 +183,9 @@ float wn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
  *  close, and bare laterite and dark rock where the ground is steep (cliffs, the Dona Paula headland). All in the shader. */
 function groundDetail(mat: THREE.MeshLambertMaterial) {
   mat.onBeforeCompile = sh => {
-    sh.vertexShader = 'attribute float aoc; varying float vAo; varying vec3 vGW; varying vec3 vGN;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vAo = aoc; vGW = (modelMatrix * vec4(position, 1.0)).xyz; vGN = normalize(mat3(modelMatrix) * normal);');
-    sh.fragmentShader = `varying float vAo; varying vec3 vGW; varying vec3 vGN;
+    sh.uniforms.uTime = waterTime;
+    sh.vertexShader = 'attribute float aoc; attribute float wpk; attribute vec2 wfl; varying float vAo; varying float vWp; varying vec2 vFl; varying vec3 vGW; varying vec3 vGN;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vAo = aoc; vWp = wpk; vFl = wfl; vGW = (modelMatrix * vec4(position, 1.0)).xyz; vGN = normalize(mat3(modelMatrix) * normal);');
+    sh.fragmentShader = `varying float vAo; varying float vWp; varying vec2 vFl; varying vec3 vGW; varying vec3 vGN; uniform float uTime;
 float gh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float gn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(gh(i), gh(i + vec2(1, 0)), f.x), mix(gh(i + vec2(0, 1)), gh(i + vec2(1, 1)), f.x), f.y); }
@@ -177,6 +214,35 @@ float gfbm(vec2 p) { return gn(p) * 0.5 + gn(p * 2.03) * 0.25 + gn(p * 4.01) * 0
       vec3 rock = mix(vec3(0.42, 0.30, 0.24), vec3(0.30, 0.27, 0.26), gn(vGW.xz * 0.25 + vGW.y * 0.3)) * (0.8 + 0.4 * fine);
       col = mix(col, rock, steep);
       col *= mix(vec3(0.45, 0.47, 0.56), vec3(1.0), vAo);   // soft contact shadow by the walls, a little cool
+      // rivers, tanks and lakes up on the land (the sea's sheet lies far below them): their water on the ground. Calm
+      // where it is level (ripples drifting, darker in the middle, the sky's sheen at a low angle); where the river runs
+      // steep it breaks white, streaks of foam pouring downhill: rapids, and over a fall the whole face of it white
+      float wat = smoothstep(0.46, 0.54, vWp);
+      if (wat > 0.0) {
+        float grade = length(vFl);   // the river's own fall per metre, and which way it runs (vFl: its rise east and south)
+        vec2 down = grade > 1e-4 ? -vFl / grade : vec2(0.0, 1.0), side = vec2(-down.y, down.x);
+        float al = dot(vGW.xz, down), ac = dot(vGW.xz, side);
+        float rip = gn(vGW.xz * 0.11 + uTime * vec2(0.05, 0.02)) * 0.6 + gn(vGW.xz * 0.37 - uTime * vec2(0.07, 0.03)) * 0.4;
+        vec3 wcol = mix(vec3(0.24, 0.38, 0.33), vec3(0.08, 0.22, 0.24), smoothstep(0.55, 0.9, vWp));   // muddy-green shallows, the deep middle
+        wcol *= 0.9 + 0.22 * rip;
+        float crest = clamp(1.0 - abs(rip - 0.62) * 20.0, 0.0, 1.0);
+        wcol = mix(wcol, vec3(0.62, 0.74, 0.74), crest * 0.25);
+        vec3 vd = normalize(cameraPosition - vGW);
+        float fres = pow(1.0 - clamp(vd.y, 0.0, 1.0), 4.0);
+        wcol = mix(wcol, vec3(0.66, 0.76, 0.82), fres * 0.55);
+        float run = smoothstep(0.06, 0.16, grade), fall = smoothstep(0.3, 0.5, grade);   // rapids from about 1 in 10; over 1 in 3, a fall
+        float spd = 3.0 + 14.0 * fall;
+        float st = gn(vec2(ac * 0.45, (al - uTime * spd) * 0.09)) * 0.65 + gn(vec2(ac * 1.3 + 5.0, (al - uTime * spd * 1.3) * 0.25)) * 0.35;
+        float foam = run * smoothstep(0.62 - 0.1 * run, 0.85, st) * (1.0 - 0.6 * fall);   // rapids: whitecaps over the rocks, not a white sheet
+        // over a fall: ropes of white water pouring down (fine streaks racing down the face), thinner at the sides
+        float ropes = gn(vec2(ac * 0.9, (al - uTime * spd * 1.6) * 0.05)) * 0.5 + gn(vec2(ac * 2.6 + 9.0, (al - uTime * spd * 2.0) * 0.12)) * 0.5;
+        wcol = mix(wcol, mix(vec3(0.3, 0.31, 0.29), vec3(0.42, 0.55, 0.57), smoothstep(0.55, 0.8, vWp)) * (0.85 + 0.3 * ropes), fall * 0.85);   // between the ropes: thin water over dark wet rock
+        foam = max(foam, fall * smoothstep(0.4, 0.62, ropes) * smoothstep(0.6, 0.85, vWp));   // the white mostly down its middle
+        vec3 white = mix(vec3(0.72, 0.8, 0.83), vec3(0.97, 0.98, 0.98), smoothstep(0.45, 0.8, max(st, ropes)));
+        wcol = mix(wcol, white, clamp(foam, 0.0, 1.0));
+        wcol = mix(wcol, vec3(0.6, 0.66, 0.62), (1.0 - smoothstep(0.5, 0.6, vWp)) * 0.4);   // wet stones where it laps the bank
+        col = mix(col, wcol * mix(vec3(0.7), vec3(1.0), vAo), wat);
+      }
       diffuseColor.rgb = col;`);
   };
   mat.customProgramCacheKey = () => 'ground-new';
