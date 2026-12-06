@@ -390,7 +390,12 @@ export function buildBuildings(d: PanjimData, g: Ground, segs: { ax: number; az:
     if (style === 'temple') storeys = Math.max(1, Math.min(2, lv));
     if (!cls && rec?.[1]) storeys = rec[1];                        // the map's own levels
     if (look) storeys = look.storeys;
-    const h = look ? look.h : !cls && rec?.[2] ? rec[2] : storeys * STOREY * (kind === 1 || style === 'church' ? 1.6 : kind === 2 ? 1.2 : small ? 0.9 : 1);
+    // its height as measured from space (Google Open Buildings 2.5D, tools/building_heights.py), for every ordinary
+    // building, small or large: the town's real skyline. Churches, temples and the hand-made ones keep their own forms.
+    const measured = (e as unknown[])[6] as number | null | undefined;
+    const useMeasured = !!measured && !look && !kind && style !== 'church' && style !== 'temple' && !ov?.storeys && !rec?.[2];
+    if (useMeasured) storeys = Math.max(1, Math.round(measured! / STOREY));
+    const h = useMeasured ? Math.max(2.6, measured!) : look ? look.h : !cls && rec?.[2] ? rec[2] : storeys * STOREY * (kind === 1 || style === 'church' ? 1.6 : kind === 2 ? 1.2 : small ? 0.9 : 1);
     // on a slope a house stood at its lowest corner and the hill rose through it (a church on its hillock sank 50 m into
     // it): now it stands halfway up its plot (on a steep one no more than 4 m below its top corner, as on a platform cut
     // into the hill), and its walls go on down to the lowest corner, a plinth or a lower storey on the downhill side
@@ -404,7 +409,10 @@ export function buildBuildings(d: PanjimData, g: Ground, segs: { ax: number; az:
     // storeys or more; else, house by house, mostly flat in a town and mostly tiled in a village (the same every visit:
     // decided by where the house stands)
     const btype = rec?.[6] ?? '', pick = (((Math.round(mx) * 73856093) ^ (Math.round(mz) * 19349663)) >>> 0) % 1000 / 1000;
+    // the roof as seen from space (Sentinel-2, on buildings big enough to make out): red tiles, grey concrete, a blue tarp
+    const satRoof = (e as unknown[])[7] as 'tile' | 'flat' | 'tarp' | null | undefined;
     const tiled = look ? look.roof === 'tile' : roofShape ? /gabled|hipped|pyramidal|half-hipped|mansard|gambrel|skillion/.test(roofShape)
+      : satRoof === 'tile' || satRoof === 'tarp' ? true : satRoof === 'flat' ? false
       : quarter || style === 'pub' || style === 'church' ? true : kind || style || btype || storeys >= 3 || area >= 1400 ? false : pick >= flatShare(mx, mz);
     // a modern block (flat roof, three storeys or more, or a big flat-roofed block): rows of windows, a block's colours
     const modern = REAL && !tiled && !kind && !quarter && !cls && style !== 'pub' && style !== 'temple' && style !== 'church' && (style === 'modern' || storeys >= 3 || area > 400 || !!btype);
@@ -421,7 +429,7 @@ export function buildBuildings(d: PanjimData, g: Ground, segs: { ax: number; az:
       geos.push(geo);
       // which side faces the street, and how much room there is before the road's edge
       let front = 0, fd = 1e9; for (let i = 0; i < p.length; i++) { const a = p[i], b2 = p[(i + 1) % p.length]; const dd = streetDist((a[0] + b2[0]) / 2, (a[1] + b2[1]) / 2); if (dd < fd) { fd = dd; front = i; } }
-      const roofCol = NEW_LOOK ? roofTile.clone().offsetHSL(((idx * 37) % 11 - 5) * 0.003, 0, ((idx * 53) % 9 - 4) * 0.012) : roofTile;
+      const roofCol = satRoof === 'tarp' && !look ? new THREE.Color(0x2f62a8) : NEW_LOOK ? roofTile.clone().offsetHSL(((idx * 37) % 11 - 5) * 0.003, 0, ((idx * 53) % 9 - 4) * 0.012) : roofTile;   // (a monsoon tarpaulin left on)
       if (tiled) {
         // an ordinary house that is (nearly) a rectangle gets a real Goan roof: a hip roof with its ridge, or a gable
         // roof, the gable end on the street dressed as a frontão; other shapes keep the hip/skirt roofs below
