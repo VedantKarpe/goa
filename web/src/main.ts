@@ -74,6 +74,7 @@ import { closeTop, backCloses } from './ui/closers';
 import { SkyRings } from './ui/skyRings';
 import { FallSpray } from './world/falls';
 import { Railways } from './world/railways';
+import { freeze } from './world/freeze';
 import { Weather, goaMinutes } from './systems/weather';
 import { Clouds } from './world/clouds';
 import { Birds } from './entities/birds';
@@ -164,8 +165,11 @@ async function start() {
     }
   }
   const treeGroup = buildTrees(d, g, bi, si, blds.list, d.piece ? [d.piece.c * d.W * T, -d.piece.r * d.H * T] : [0, 0]); scene.add(treeGroup);   // (where this piece lies in Goa: its trees match the neighbours' view of them)
+  // the scenery that never moves, placed once instead of every frame (world/freeze.ts): the stutter flying over towns
+  scene.matrixAutoUpdate = false; scene.updateMatrix();   // (the scene itself never moves: else it forces all of the below to update every frame)
+  freeze(treeGroup); freeze(terrain); freeze(blds.group); freeze(roads.group);
   // the pieces of Goa round this one, drawn past its edges as the child comes near them (not on a day trip)
-  const nbrs = (d as { away?: string }).away ? null : new Neighbours(d.piece ?? { r: 0, c: 0 }, d.W, d.H, LIGHT); if (nbrs) scene.add(nbrs.group);
+  const nbrs = (d as { away?: string }).away ? null : new Neighbours(d.piece ?? { r: 0, c: 0 }, d.W, d.H, LIGHT); if (nbrs) { scene.add(nbrs.group); freeze(nbrs.group); }   // (its blocks never move once placed)
   const inPiece = (x: number, z: number) => x >= 0 && z >= 0 && x < d.W * T && z < d.H * T;
   await loaderStep(88, 'Parking the cars, waking up the people…');
 
@@ -904,7 +908,7 @@ async function start() {
     for (const p of places) { const dd = Math.hypot(p.X - px, p.Z - pz); if (dd < nd) { nd = dd; near = p.n; } }
     map.reveal(px, pz, plane.flying ? 30 : 12); map.route = places2.target ? places2.path : [];
     mapT -= dt;
-    if (mapT <= 0) { mapT = map.busy ? 0 : LIGHT ? 0.25 : 0.1; map.wp = places2.target?.name === 'Waypoint' ? [places2.target.x, places2.target.z] : null; map.draw(px, pz, rig.yaw, [...quests.pins, ...(places2.target ? [{ x: places2.target.x, z: places2.target.z, name: places2.target.name, done: false }] : [])], night); }
+    if (mapT <= 0) { mapT = map.busy ? 0 : PACE ? 0.25 : 0.1; map.wp = places2.target?.name === 'Waypoint' ? [places2.target.x, places2.target.z] : null; map.draw(px, pz, rig.yaw, [...quests.pins, ...(places2.target ? [{ x: places2.target.x, z: places2.target.z, name: places2.target.name, done: false }] : [])], night); }
     // vehicles, people and quest markers come and go: give the new ones the cartoon look too
     inkT -= dt;
     if (inkT <= 0) { inkT = 0.5; for (const gr of [traffic.group, people.group, quests.group]) toonify(gr, [gr], () => false); }
@@ -964,7 +968,7 @@ async function start() {
     }
     // the squares of houses and ground coming into view: one at a time, nearest first, while the frame has time (phones:
     // one a frame; a burst of them every few frames, tens of milliseconds each on a phone, was the lag)
-    { const t0 = performance.now(), budget = LIGHT ? 0 : 4, slice = LIGHT ? 3 : 4;   // (a square is built a slice of a few ms at a time)
+    { const t0 = performance.now(), budget = PACE ? 0 : 4, slice = PACE ? 3 : 4;   // (a square is built a slice of a few ms at a time; phones one slice a frame: several were the stutter flying over a town)
       // whichever square is nearest the child, here or past this piece's edge (the ground a little ahead of the houses)
       const list = [{ lz: terrain.userData.lazy as LazyChunks, x: px, z: pz, r: lazyFar + 600, bias: 150, shade: groundShade.at }, { lz: blds.lazy, x: px, z: pz, r: lazyFar + 300, bias: 0, shade: groundShade.at }, ...(nbrs?.waiting() ?? [])];
       for (;;) {
