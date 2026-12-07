@@ -24,14 +24,16 @@ def lin(h):
 
 
 BARK = lin('#5a4c42'); BARK2 = lin('#4a3e36')
-NEEDLES = [lin('#7f8d5c'), lin('#8a9766'), lin('#717f52')]   # grey-olive, as the photos (not leaf green)
+NEEDLES = [lin('#8a9866'), lin('#95a271'), lin('#7c8a5c')]   # grey-olive, as the photos (not leaf green)
 
 
 class Mesh:
     """Vertices, faces and a colour per face, gathered for one tree."""
-    def __init__(self): self.v, self.f, self.c = [], [], []
-    def add(self, verts, faces, col):
-        o = len(self.v); self.v += verts
+    def __init__(self): self.v, self.f, self.c, self.n = [], [], [], []
+    def add(self, verts, faces, col, normals=None):
+        """normals: one per vertex (foliage: pointing out from the clump's centre, so it shades soft and round
+        instead of showing every facet); None = Blender's own smooth normals (the bark)."""
+        o = len(self.v); self.v += verts; self.n += normals or [(0.0, 0.0, 0.0)] * len(verts)
         for fc in faces:
             self.f.append(tuple(i + o for i in fc))
             self.c.append(col(fc, verts) if callable(col) else col)
@@ -53,29 +55,47 @@ def tube(m, pts, radii, sides, col):
     m.add(verts, faces, lambda fc, vs: BARK if (fc[0] // sides) % 2 else BARK2)
 
 
+def soft_normal(p, c, r):
+    """The normal of a foliage point: away from the clump's centre (squashed, so tops face up), as if it were a ball."""
+    d = Vector(((p[0] - c.x) / 1.2, (p[1] - c.y) / 1.2, (p[2] - c.z) / 0.5 + r * 0.25))
+    return tuple(d.normalized()) if d.length > 1e-6 else (0.0, 0.0, 1.0)
+
+
 def pad(m, c, r, lod, rnd):
-    """A pad of needles: a flattened, ragged sphere, its underside pulled down into hanging wisps."""
+    """A clump of needles: a soft flattened dome, lobed at the edge, with fine strands of needles hanging from its rim
+    and underside (the casuarina's drooping branchlets). Shaded as a ball, so it reads soft, not faceted."""
     bm = bmesh.new()
-    bmesh.ops.create_icosphere(bm, subdivisions=2 if lod == 2 else 1, radius=1.0)
+    bmesh.ops.create_icosphere(bm, subdivisions=1, radius=1.0)
     seed = Vector((rnd.random() * 50, rnd.random() * 50, rnd.random() * 50))
     out = []
     for v in bm.verts:
         p = v.co.copy()
-        n = noise.noise(p * 2.6 + seed) + 0.5 * noise.noise(p * 5.3 + seed * 3)   # ragged, lobed outline
-        k = max(0.35, 1.0 + 0.75 * n)
-        x, y, z = p.x * k * r * 1.2, p.y * k * r * 1.2, p.z * k * r * 0.45
-        if p.z < -0.1:                                          # wisps hanging under the pad
-            z -= r * 1.1 * max(0.0, noise.noise(p * 4.1 + seed * 2) + 0.15) * (1 if lod == 2 else 0.7)
+        k = 1.0 + 0.32 * noise.noise(p * 1.6 + seed)          # gently lobed, no spikes
+        x, y, z = p.x * k * r * 1.2, p.y * k * r * 1.2, p.z * k * r * 0.42
+        if p.z < 0: z *= 0.6 + 0.8 * max(0.0, noise.noise(p * 2.2 + seed * 2) + 0.3)   # an uneven, hanging underside
         out.append((c.x + x, c.y + y, c.z + z))
     faces = [tuple(v.index for v in f.verts) for f in bm.faces]
     bm.free()
     shade = rnd.choice(NEEDLES)
     def col(fc, vs):
         zc = sum(vs[i][2] for i in fc) / len(fc) - c.z
-        t = 0.78 + 0.3 * max(-1, min(1, zc / (r * 0.4)))            # lighter on top, darker beneath
-        j = 0.92 + 0.16 * rnd.random()
+        t = 0.8 + 0.28 * max(-1, min(1, zc / (r * 0.4)))            # lighter on top, darker beneath
+        j = 0.94 + 0.12 * rnd.random()
         return [shade[0] * t * j, shade[1] * t * j, shade[2] * t * j]
-    m.add(out, faces, col)
+    m.add(out, faces, col, [soft_normal(q, c, r) for q in out])
+    # the strands: thin three-sided spindles hanging from the rim and the underside, a little splayed
+    ns = {2: int(15 * r), 1: int(5 * r), 0: 0}[lod]
+    for _ in range(ns):
+        a = rnd.random() * math.tau; e = 0.55 + 0.5 * rnd.random()           # how far out under the clump
+        top = Vector((c.x + math.cos(a) * r * 1.15 * e, c.y + math.sin(a) * r * 1.15 * e, c.z - r * 0.1))
+        L = (0.5 + 0.7 * rnd.random()) * (0.7 + 0.5 * r); w = 0.07 + 0.06 * rnd.random()
+        tip = top + Vector((math.cos(a) * L * 0.3 + 0.15, math.sin(a) * L * 0.3, -L))
+        mid = top.lerp(tip, 0.35)
+        ring = [mid + Vector((math.cos(a + q) * w, math.sin(a + q) * w, 0)) for q in (0, 2.094, 4.189)]
+        vs = [tuple(top)] + [tuple(v) for v in ring] + [tuple(tip)]
+        fs = [(0, 2, 1), (0, 3, 2), (0, 1, 3), (1, 2, 4), (2, 3, 4), (3, 1, 4)]
+        dark = [shade[0] * 0.78, shade[1] * 0.78, shade[2] * 0.78]
+        m.add(vs, fs, dark, [soft_normal(q, c, r) for q in vs])
 
 
 def tree(variant, lod):
@@ -124,7 +144,9 @@ def to_object(m, name):
     for poly in me.polygons:
         c = m.c[poly.index]
         for li in poly.loop_indices: ca.data[li].color = (c[0], c[1], c[2], 1.0)
-    me.validate(); me.shade_smooth(); me.update()   # soft, like the game's other trees (not faceted)
+    me.validate(); me.shade_smooth()   # soft, like the game's other trees (not faceted)
+    me.normals_split_custom_set_from_vertices(m.n)   # the foliage shaded as round clumps (zero = Blender's own, the bark)
+    me.update()
     mat = bpy.data.materials.get('casuarina') or bpy.data.materials.new('casuarina'); mat.use_nodes = True
     b = next(n for n in mat.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
     vc = next((n for n in mat.node_tree.nodes if n.type == 'VERTEX_COLOR'), None) or mat.node_tree.nodes.new('ShaderNodeVertexColor')

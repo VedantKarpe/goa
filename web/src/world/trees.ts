@@ -214,9 +214,19 @@ function casuarinaModels(): THREE.BufferGeometry[] | null {
 
 /** The low dune behind the sand under the casuarinas, grown over with beach creeper: wide, flat green mounds. */
 function duneGeo(): THREE.BufferGeometry {
-  const det = DET; DET = 0;
-  const g = mergeGeometries([clump(1.6, 0, 0.2, 0, 0x4a7a30, 0.32), clump(1.2, 1.4, 0.1, 0.6, 0x568a36, 0.3), clump(1.1, -1.2, 0.1, -0.5, 0x3f6e2a, 0.3)])!;
-  DET = det; return g;
+  // soft, smooth-shaded mounds (the faceted clumps read as sharp green rocks on the sand)
+  const mound = (r: number, x: number, z: number, hex: number) => {
+    const g = new THREE.IcosahedronGeometry(r, 1); g.scale(1.1, 0.3, 1.1).translate(x, 0.05, z);
+    const p = g.attributes.position, n = g.attributes.normal, c = new THREE.Color(hex), a = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i++) {
+      const dx = p.getX(i) - x, dy = (p.getY(i) - 0.05) / 0.3, dz = p.getZ(i) - z, L = Math.hypot(dx, dy, dz) || 1;   // round normals: shaded as a cushion
+      n.setXYZ(i, dx / L, dy / L, dz / L);
+      const k = 0.85 + 0.25 * Math.min(1, Math.max(0, dy / r));
+      a[i * 3] = c.r * k; a[i * 3 + 1] = c.g * k; a[i * 3 + 2] = c.b * k;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(a, 3)); g.deleteAttribute('uv'); return g;
+  };
+  return mergeGeometries([mound(1.6, 0, 0, 0x55803a), mound(1.2, 1.4, 0.6, 0x5f8a40), mound(1.1, -1.2, -0.5, 0x4c7634)])!;
 }
 
 /** A flowering bush: bougainvillea pink or hibiscus red over green. */
