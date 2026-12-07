@@ -6,6 +6,7 @@ import { Ground, T, type PanjimData } from './data';
 import type { BuildingIndex, Building } from './buildings';
 import type { StreetIndex } from './roads';
 import { NEW_LOOK, REAL } from './look';
+import { modelGeo } from './models';
 
 function tinted(geo: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
   const c = new THREE.Color(hex), n = geo.attributes.position.count, a = new Float32Array(n * 3);
@@ -155,6 +156,68 @@ function palm2Geo(lv: 0 | 1 | 2 = 2): THREE.BufferGeometry {   // lv 2: up close
 
 /** The coconut palm in its three makes (as both() gives the other trees): it was a thousand faces wherever it stood. */
 function palmLevels(): THREE.BufferGeometry { const lo = palm2Geo(1); lo.userData.hi = palm2Geo(2); lo.userData.far = palm2Geo(0); return lo; }
+
+/** The casuarina of the South Goa beaches (Betalbatim, Colva, Majorda...): planted in belts along the back of the
+ *  sand, very tall and thin, every trunk bent inland by the sea wind and more at the top, a few short branches holding
+ *  sparse, flattened tufts of grey-green needles, so the sky shows through. Leans along +x (placed turned inland). */
+function casuarinaGeo(lv: 0 | 1 | 2 = 2): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [], pts: [number, number][] = [[0, 0]];
+  const segs = lv === 2 ? 7 : lv === 1 ? 4 : 2, sides = lv === 2 ? 6 : lv === 1 ? 5 : 4, Htot = 14;
+  let x = 0, y = 0;
+  for (let i = 0; i < segs; i++) {
+    const t = (i + 0.5) / segs, lean = 0.12 + 0.36 * t * t, h = Htot / segs;
+    parts.push(tinted(new THREE.CylinderGeometry(0.2 - 0.15 * (i + 1) / segs, 0.22 - 0.15 * i / segs, h, sides, 1, lv < 2).rotateZ(-lean).translate(x + Math.sin(lean) * h / 2, y + Math.cos(lean) * h / 2, 0), i % 2 ? 0x5e5046 : 0x54473d).toNonIndexed());
+    x += Math.sin(lean) * h; y += Math.cos(lean) * h; pts.push([x, y]);
+  }
+  const at = (t: number): [number, number] => { const f = t * segs, i = Math.min(segs - 1, Math.floor(f)), r = f - i; return [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * r, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * r]; };
+  const greens = [0x56693f, 0x627548, 0x4b5e38];   // grey-olive: the needles are fine and the light comes through
+  /** A pad of needles (the photos: uneven flat layers, wider than tall) with a few wispy strands hanging under it. */
+  const tufts = (cx: number, cy: number, cz: number, r: number, n: number, seed: number) => {
+    parts.push(clump(r * 1.35, cx, cy, cz, greens[seed % 3], 0.42));
+    if (lv === 0) return;
+    for (let j = 0; j < n - 2; j++) {
+      const a = j / (n - 2) * Math.PI * 2 + seed, d = r * 0.6, len = r * (0.7 + 0.4 * ((j + seed) % 3) / 2);
+      const cone = new THREE.ConeGeometry(r * 0.22, len, 4).rotateZ(Math.PI).translate(cx + Math.cos(a) * d, cy - r * 0.3 - len / 2, cz + Math.sin(a) * d);
+      parts.push(tinted(cone, greens[(j + seed + 1) % 3]).toNonIndexed());
+    }
+  };
+  const det = DET; DET = lv === 2 ? 1 : 0;
+  // the crown: bare trunk for more than half its height, then a ragged, drooping mass of tufts at the top, hung on
+  // short branches at uneven heights and sides (not tiers: the photos show no two alike)
+  const nb = lv === 2 ? 6 : lv === 1 ? 4 : 0, rr = (k: number, s: number) => Math.abs(Math.sin(k * 12.9898 + s * 78.233) * 43758.5453) % 1;
+  for (let k = 0; k < nb; k++) {
+    const t = 0.58 + 0.38 * rr(k, 1), [bx, by] = at(t), a = rr(k, 2) * Math.PI * 2, L = 0.7 + 1.5 * rr(k, 3), up = 0.25 + 0.4 * rr(k, 4);
+    const ex = bx + Math.cos(a) * Math.cos(up) * L + 0.3, ez = -Math.sin(a) * Math.cos(up) * L, ey = by + Math.sin(up) * L;
+    const mid = new THREE.Vector3((bx + ex) / 2, (by + ey) / 2, ez / 2), dir = new THREE.Vector3(ex - bx, ey - by, ez).normalize();
+    const br = new THREE.CylinderGeometry(0.03, 0.06, L, 4).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir)).translate(mid.x, mid.y, mid.z);
+    parts.push(tinted(br, 0x54473d).toNonIndexed());
+    tufts(ex, ey, ez, 0.9 + 0.6 * rr(k, 5), lv === 2 ? 4 : 3, k);
+  }
+  const [tx, ty] = at(1);   // the top, and (far off) a couple of big bunches standing for all of them
+  tufts(tx + 0.2, ty + 0.3, 0, lv === 0 ? 1.8 : 1.2, lv === 2 ? 5 : 3, 9);
+  if (lv === 0) { const [mx, my] = at(0.78); tufts(mx + 0.4, my, 0.3, 1.5, 3, 11); }
+  DET = det;
+  return mergeGeometries(parts)!;
+}
+function casuarinaLevels(): THREE.BufferGeometry { const lo = casuarinaGeo(1); lo.userData.hi = casuarinaGeo(2); lo.userData.far = casuarinaGeo(0); return lo; }
+/** The casuarinas modelled in Blender (assets/plants/casuarina): each variant at its three detail levels. Null if they
+ *  didn't load (then the drawn one above stands in). */
+function casuarinaModels(): THREE.BufferGeometry[] | null {
+  const out: THREE.BufferGeometry[] = [];
+  for (let v = 0; v < 3; v++) {
+    const [hi, lo, far] = [2, 1, 0].map(l => modelGeo(`casuarina_v${v}_l${l}`));
+    if (!hi || !lo || !far) return null;
+    lo.userData.hi = hi; lo.userData.far = far; out.push(lo);
+  }
+  return out;
+}
+
+/** The low dune behind the sand under the casuarinas, grown over with beach creeper: wide, flat green mounds. */
+function duneGeo(): THREE.BufferGeometry {
+  const det = DET; DET = 0;
+  const g = mergeGeometries([clump(1.6, 0, 0.2, 0, 0x4a7a30, 0.32), clump(1.2, 1.4, 0.1, 0.6, 0x568a36, 0.3), clump(1.1, -1.2, 0.1, -0.5, 0x3f6e2a, 0.3)])!;
+  DET = det; return g;
+}
 
 /** A flowering bush: bougainvillea pink or hibiscus red over green. */
 function bushGeo(): THREE.BufferGeometry {
@@ -364,6 +427,36 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
   // coconut palms over the open ground and along the sand, flowering bushes in the gardens
   yield* place(NEW_LOOK ? palmLevels() : palmGeo(), [...(yield* spots('G', 0.35)), ...(yield* spots('S', 0.06)), ...(yield* spots('B', 0.06))], [0.9, 1.25]); yield;   // a few palms on the sand: Miramar is open beach, casuarinas behind it
   yield* place(bushGeo(), (yield* spots('G', 0.9)), [0.8, 1.2]); yield;
+  // the casuarina belt along the back of every beach, leaning inland, and the creeper-covered dune in front of it
+  if (NEW_LOOK) {
+    const sandy = (c: string | undefined) => c === 'S' || c === 'B';
+    const belt: [number, number, number][] = [], dune: [number, number][] = [];
+    for (let y = 2; y < d.H - 2; y++) {
+      if (y % 24 === 23) yield;
+      for (let x = 2; x < d.W - 2; x++) {
+        const c = d.rows[y][x], land = c === 'G' || c === 'F';
+        if (!land && !sandy(c)) continue;
+        // which way is the sea from here: the sand and water close by, summed
+        let sx = 0, sz = 0, nSand = 0, nLand = 0;
+        for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) {
+          const o = d.rows[y + j][x + i];
+          if (sandy(o) || o === 'W') { sx -= i; sz -= j; if (sandy(o)) nSand++; } else if (o === 'G' || o === 'F') nLand++;
+        }
+        if (land ? nSand < 2 : nLand < 3) continue;   // land just behind the sand, or the sand's back edge
+        const rot = Math.atan2(-sz, sx) + (H(x * T, y * T, 9) - 0.5) * 0.6;   // turned so the lean (+x) points inland
+        const rnd = stream(hash3(x + tx0, y + tz0, 7177));
+        for (let k = 0, n = land ? 3 : rnd() < 0.4 ? 1 : 0; k < n; k++) {   // (on the sand's back edge only now and then: the sand stays open)
+          const X = (x + rnd()) * T, Z = (y + rnd()) * T;
+          if (!bi.solid(X, Z, 3) && !si.at(X, Z)) belt.push([X, Z, rot]);
+        }
+        if (sandy(c)) for (let k = 0; k < 3; k++) { const X = (x + rnd()) * T, Z = (y + rnd()) * T; if (!bi.solid(X, Z, 3) && !si.at(X, Z)) dune.push([X, Z]); }   // (three a tile: the dune runs unbroken)
+      }
+    }
+    const kinds = casuarinaModels();
+    if (kinds) for (let v = 0; v < kinds.length; v++) { yield* place(kinds[v], belt.filter(([X, Z]) => Math.floor(H(X, Z, 11) * kinds.length) === v), [0.9, 1.2]); yield; }   // (each tree one of the variants, by where it stands)
+    else { yield* place(casuarinaLevels(), belt, [0.95, 1.35]); yield; }
+    yield* place(duneGeo(), dune, [1.3, 2.0], false); yield;
+  }
   // shade trees in the gardens and open plots, and tufts of tall grass everywhere green
   if (REAL) {   // shade trees: mangoes and other broadleaves in the yards, and now and then a great banyan
     yield* place(both(() => leafyGeo(0x5c9038)), (yield* spots('G', 0.18)), [0.6, 1.0]); yield* place(both(() => mangoGeo()), (yield* spots('G', 0.15)), [0.6, 0.95]); yield* place(both(() => banyanGeo()), (yield* spots('G', 0.012)), [0.8, 1.1]); yield;

@@ -5,6 +5,8 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export type ModelName = string;
+/** Plants modelled in Blender (assets/plants/<name>/build.py): a few variants, each at three detail levels. */
+export const PLANTS = [0, 1, 2].flatMap(v => [2, 1, 0].map(l => `casuarina_v${v}_l${l}`));
 export const LANDMARKS = ['church', 'secretariat', 'mahalaxmi', 'atalsetu', 'imb', 'postoffice', 'maruti', 'sebastian', 'donbosco', 'kadamba'];
 const cache = new Map<ModelName, THREE.Group>();
 
@@ -49,7 +51,7 @@ async function loadOne(name: ModelName): Promise<THREE.Group> {
 }
 
 export async function loadModels(): Promise<void> {
-  await Promise.all(['pilot', 'bus', 'child', ...LANDMARKS].map(async n => { try { cache.set(n, await loadOne(n)); } catch (e) { console.warn('model', n, e); } }));
+  await Promise.all(['pilot', 'bus', 'child', ...LANDMARKS, ...PLANTS].map(async n => { try { cache.set(n, await loadOne(n)); } catch (e) { console.warn('model', n, e); } }));
 }
 
 /** A copy of a model, sized so it is `height` metres tall (or `length` long), standing on y = 0. */
@@ -66,6 +68,12 @@ export function model(name: ModelName, size: { height?: number; length?: number 
 export async function loadModel(name: ModelName): Promise<THREE.Group | null> {
   if (!cache.has(name)) cache.set(name, await loadOne(name));
   return cache.get(name)!.clone(true);
+}
+
+/** A model's one painted mesh as a bare geometry (for instancing, as the trees are), or null if it didn't load. */
+export function modelGeo(name: ModelName): THREE.BufferGeometry | null {
+  const t = cache.get(name), m = t?.children[0] as THREE.Mesh | undefined;
+  return m?.isMesh ? m.geometry : null;
 }
 
 /** A copy of a model as it was built: metres, its origin where the Blender script put it (for landmarks, their map point). */
