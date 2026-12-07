@@ -1,5 +1,6 @@
 // The land and the water: one mesh for the ground (a vertex at every tile corner, heights from the survey, coloured by
 // what the map says grows there) and one flat sheet for the river and the sea.
+import { blurWeighted, spreadMax } from './blur';
 import * as THREE from 'three';
 import { LazyChunks } from './lazy';
 import { Ground, T, WATER_Y, pts, inPoly, type PanjimData } from './data';
@@ -38,15 +39,7 @@ export function landField(g: Ground): Float32Array {
   const got = fields.get(g); if (got) return got;
   const { W, H } = g; let f = new Float32Array(W * H);
   for (let i = 0; i < W * H; i++) f[i] = g.wet[i] === 1 ? 0 : 1;   // (ponds up on the land keep the land's height)
-  for (let pass = 0; pass < 3; pass++) {   // a soft blur (1-2-1 each way)
-    const o = new Float32Array(W * H);
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      let sum = 0, n = 0;
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue; const w = (2 - Math.abs(dx)) * (2 - Math.abs(dy)); sum += f[yy * W + xx] * w; n += w; }
-      o[y * W + x] = sum / n;
-    }
-    f = o;
-  }
+  for (let pass = 0; pass < 3; pass++) f = blurWeighted(f, W, H, [1, 2, 1]);   // a soft blur (1-2-1 each way)
   for (let i = 0; i < W * H; i++) f[i] = g.wet[i] === 1 ? Math.min(f[i], 0.4) : Math.max(f[i], 0.6);   // each tile stays on its own side
   fields.set(g, f); return f;
 }
@@ -322,12 +315,8 @@ function newWater(d: PanjimData, g: Ground): THREE.MeshPhongMaterial {
   const { W, H } = g; let f = new Float32Array(W * H);
   for (let i = 0; i < W * H; i++) f[i] = g.wet[i] === 1 ? 0 : 1;
   for (let pass = 0; pass < 4; pass++) {
-    const o = new Float32Array(W * H);
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      let sum = 0, n = 0;
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue; sum += f[yy * W + xx]; n++; }
-      o[y * W + x] = Math.max(f[y * W + x] * (g.wet[y * W + x] === 1 ? 0 : 1), sum / n);
-    }
+    const o = blurWeighted(f, W, H, [1, 1, 1]);   // the mean of the 3 x 3 round each tile, kept up on the land
+    for (let i = 0; i < W * H; i++) o[i] = Math.max(f[i] * (g.wet[i] === 1 ? 0 : 1), o[i]);
     f = o;
   }
   const data = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) data[i] = Math.round(Math.min(1, f[i]) * 255);
@@ -340,8 +329,8 @@ function newWater(d: PanjimData, g: Ground): THREE.MeshPhongMaterial {
   let bf = new Float32Array(W * H);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const ch = d.rows[y][x]; bf[y * W + x] = ch === 'S' || ch === 'B' ? 1 : 0; }
   for (let pass = 0; pass < 2; pass++) {   // spread out to sea: a box blur 7 tiles wide, twice
-    const o = new Float32Array(W * H), R = 3;
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let m = 0; for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx += 2) { const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < W && yy < H) m = Math.max(m, bf[yy * W + xx]); } o[y * W + x] = m * 0.85 + bf[y * W + x] * 0.15; }
+    const m = spreadMax(bf, W, H, [-3, -1, 1, 3], [-3, -2, -1, 0, 1, 2, 3]), o = new Float32Array(W * H);   // the most beach 3 tiles round (every other column)
+    for (let k = 0; k < W * H; k++) o[k] = m[k] * 0.85 + bf[k] * 0.15;
     bf = o;
   }
   const bd = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) bd[i] = Math.round(Math.min(1, bf[i]) * 255);

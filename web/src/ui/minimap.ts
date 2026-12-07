@@ -12,7 +12,14 @@ const COL: Record<string, string> = { G: '#5c7a40', F: '#3d6b38', M: '#2a4a30', 
 export function paintMap(cv: HTMLCanvasElement, d: PanjimData, S: number) {
   cv.width = d.W * S; cv.height = d.H * S;
   const c = cv.getContext('2d')!;
-  for (let y = 0; y < d.H; y++) for (let x = 0; x < d.W; x++) { c.fillStyle = COL[d.rows[y][x]] ?? '#5c7a40'; c.fillRect(x * S, y * S, S, S); }
+  // the ground: one pixel a tile, then scaled up sharp (a fillRect per tile took half a second on a big piece)
+  const px = new ImageData(d.W, d.H), rgb = new Map<string, number[]>(), hex = (h: string) => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  for (let y = 0; y < d.H; y++) { const row = d.rows[y]; for (let x = 0; x < d.W; x++) {
+    const ch = row[x]; let v = rgb.get(ch); if (!v) rgb.set(ch, v = hex(COL[ch] ?? '#5c7a40'));
+    const o = (y * d.W + x) * 4; px.data[o] = v[0]; px.data[o + 1] = v[1]; px.data[o + 2] = v[2]; px.data[o + 3] = 255;
+  } }
+  const tiles = document.createElement('canvas'); tiles.width = d.W; tiles.height = d.H; tiles.getContext('2d')!.putImageData(px, 0, 0);
+  c.imageSmoothingEnabled = false; c.drawImage(tiles, 0, 0, d.W * S, d.H * S); c.imageSmoothingEnabled = true;
   c.fillStyle = '#2b6a8a'; for (const f of d.water) { c.beginPath(); pts(f).forEach(([x, y], i) => i ? c.lineTo(x * S, y * S) : c.moveTo(x * S, y * S)); c.fill(); }
   c.fillStyle = '#c9b89a'; for (const [f] of d.b) { c.beginPath(); pts(f).forEach(([x, y], i) => i ? c.lineTo(x * S, y * S) : c.moveTo(x * S, y * S)); c.fill(); }
   c.strokeStyle = '#ece4cf'; c.lineCap = 'round';
@@ -23,7 +30,18 @@ export class Minimap {
   /** The map as a picture (tiles, water, houses, roads): also the overview under the plane. */
   base: HTMLCanvasElement;
   // the same map as shapes (tile units), drawn crisp at any zoom on the big map
-  private vWater = new Path2D(); private vBld = new Path2D(); private vRoads: [number, Path2D][] = [];
+  private vec: { water: Path2D; bld: Path2D; roads: [number, Path2D][] } | null = null;
+  /** The shapes, made the first time the big map is zoomed in (not while the game loads: they take a while). */
+  private shapes() {
+    if (this.vec) return this.vec;
+    const d = this.d, water = new Path2D(), bld = new Path2D();
+    const path = (into: Path2D, f: Parameters<typeof pts>[0], close: boolean) => { pts(f).forEach(([x, y], i) => i ? into.lineTo(x, y) : into.moveTo(x, y)); if (close) into.closePath(); };
+    for (const f of d.water) path(water, f, true);
+    for (const [f] of d.b) path(bld, f, true);
+    const byW = new Map<number, Path2D>();
+    for (const [f, w] of d.r) { const lw = Math.round(w * 1.5 / T * 4) / 4; let p2 = byW.get(lw); if (!p2) byW.set(lw, p2 = new Path2D()); path(p2, f, false); }
+    return this.vec = { water, bld, roads: [...byW.entries()].sort((x, y) => y[0] - x[0]) };
+  }
   private fog: Uint8Array;
   private fogImg: ImageData;
   private fogCan: HTMLCanvasElement;
@@ -103,12 +121,6 @@ export class Minimap {
     const S = d.W * d.H > 800_000 ? 2 : 4; // pixels a tile on the base image (fewer on a bigger map: the zoomed map draws shapes anyway)
     this.base = document.createElement('canvas');
     paintMap(this.base, d, S);
-    const path = (into: Path2D, f: Parameters<typeof pts>[0], close: boolean) => { pts(f).forEach(([x, y], i) => i ? into.lineTo(x, y) : into.moveTo(x, y)); if (close) into.closePath(); };
-    for (const f of d.water) path(this.vWater, f, true);
-    for (const [f] of d.b) path(this.vBld, f, true);
-    const byW = new Map<number, Path2D>();
-    for (const [f, w] of d.r) { const lw = Math.round(w * 1.5 / T * 4) / 4; let p2 = byW.get(lw); if (!p2) byW.set(lw, p2 = new Path2D()); path(p2, f, false); }
-    this.vRoads = [...byW.entries()].sort((a, b) => b[0] - a[0]);
     this.fog = new Uint8Array(d.W * d.H);
     this.fogCan = document.createElement('canvas'); this.fogCan.width = d.W; this.fogCan.height = d.H;
     this.fogImg = this.fogCan.getContext('2d')!.createImageData(d.W, d.H);
@@ -327,11 +339,11 @@ export class Minimap {
     c.drawImage(this.base, ox, oy, this.d.W * k, this.d.H * k);
     if (this.big && k > 2.5) {   // zoomed in: water, houses and roads as shapes, crisp instead of the blocky picture
       c.save(); c.setTransform(dpr * k, 0, 0, dpr * k, dpr * ox, dpr * oy);
-      c.fillStyle = '#2b6a8a'; c.fill(this.vWater);
-      c.fillStyle = '#c9b89a'; c.fill(this.vBld); c.strokeStyle = 'rgba(90,70,50,.55)'; c.lineWidth = 1 / k; c.stroke(this.vBld);
+      const v = this.shapes(); c.fillStyle = '#2b6a8a'; c.fill(v.water);
+      c.fillStyle = '#c9b89a'; c.fill(v.bld); c.strokeStyle = 'rgba(90,70,50,.55)'; c.lineWidth = 1 / k; c.stroke(v.bld);
       c.lineCap = c.lineJoin = 'round';
-      c.strokeStyle = '#8a8478'; for (const [lw, p2] of this.vRoads) { c.lineWidth = lw + 2 / k; c.stroke(p2); }
-      c.strokeStyle = '#ece4cf'; for (const [lw, p2] of this.vRoads) { c.lineWidth = Math.max(lw, 1.2 / k); c.stroke(p2); }
+      c.strokeStyle = '#8a8478'; for (const [lw, p2] of v.roads) { c.lineWidth = lw + 2 / k; c.stroke(p2); }
+      c.strokeStyle = '#ece4cf'; for (const [lw, p2] of v.roads) { c.lineWidth = Math.max(lw, 1.2 / k); c.stroke(p2); }
       c.restore();
     }
     if (night) { c.fillStyle = 'rgba(10,16,40,.45)'; c.fillRect(0, 0, W, H); }

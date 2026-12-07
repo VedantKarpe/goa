@@ -1,7 +1,7 @@
 // Rakhondar in three.js: Panjim from the map data, the child, the turning view, and the game: traffic and lifts,
 // townspeople, the day and its street lights, tasks from people, the minimap with fog of war.
 import * as THREE from 'three';
-import { loadPanjim, Ground, T, pieceKey } from './world/data';
+import { loadPanjim, T, pieceKey } from './world/data';
 import { showLoader, loaderStep, loaderBar, hideLoader } from './ui/loader';
 import { buildTerrain, groundShade, buildWater, buildStreams, waterTime } from './world/terrain';
 import { buildRoads, StreetIndex } from './world/roads';
@@ -46,6 +46,7 @@ import { Music } from './systems/music';
 import { areas as areaList } from './areas/registry';
 import { sfx, unlockAudio, setSound, isSoundOn } from './systems/sfx';
 import { loadModels, loadLandmarks, rawModel } from './world/models';
+import { groundFor } from './world/groundCache';
 import { tambdiSurlaAt, clearCompound, walkOnly, forestAround } from './areas/tambdiSurlaSpot';
 import { widenBeaches } from './world/beachSand';
 import { Boats } from './entities/boats';
@@ -91,7 +92,7 @@ async function start() {
   await Promise.all([shared, loadLandmarks(d.lm.map(l => l.name))]);   // then only the landmarks this map has
   await loaderStep(58, 'Laying the roads…');
   if (d.piece) { const t0 = performance.now(); widenBeaches(d); console.info('beaches widened', Math.round(performance.now() - t0), 'ms'); }   // the sea beaches as wide as they really are (the map's sand is too thin)
-  const g = new Ground(d);
+  const g = await groundFor(d);   // (kept in the browser after the first visit: world/groundCache.ts)
 
   const app = document.getElementById('app')!;
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -705,7 +706,8 @@ async function start() {
     return null;
   };
   // the squares around where the child starts are built now; the rest of Goa as the child travels (or in idle moments)
-  blds.lazy.ensure(px, pz, 700); (terrain.userData.lazy as LazyChunks).ensure(px, pz, 1500);
+  blds.lazy.ensure(px, pz, 450); (terrain.userData.lazy as LazyChunks).ensure(px, pz, 1000);   // (out to 450 m and 1 km: the rest, in the haze, in the first second or two of play, below)
+  const startedAt = performance.now();
   // what you can bump into besides walls: trunks, posts, signals, bollards, the parked cars, traffic, taxis and cows
   {
     const obs = new Obstacles();
@@ -962,7 +964,7 @@ async function start() {
       { const overview = plane.flying && plane.above > 500; terrain.visible = blds.group.visible = roads.group.visible = !overview; }
       canopyAmount.value = plane.flying ? 1 - Math.max(0, Math.min(1, (plane.above - 450) / 70)) : 1;   // the woods' crowns on the flat land, gone in the overview   // over 500 m the map below, not a little disc of 3D ground under the plane   // the streets, square by square
       if (starGroup) cullChunks(starGroup, px, pz, Math.min(far, 900));   // Christmas stars near the child
-      cullChunks(streetLife.group, px, pz, Math.min(far, NEW_LOOK ? 600 : far)); cullChunks(terrain, px, pz, far + 100);   // building squares beyond the haze
+      cullChunks(streetLife.group, px, pz, Math.min(far, NEW_LOOK ? 600 : far)); streetLife.near(px, pz, Math.min(far, NEW_LOOK ? 600 : far)); cullChunks(terrain, px, pz, far + 100);   // building squares beyond the haze
       highUp = plane.flying && plane.above > (highUp ? 320 : 380);   // (a margin: hovering round one height switched the trees back and forth)
       const high = highUp;   // high up: the overview shows the green, and cars are specks
       // the full trees: out to where the haze takes them; flying high, still in a ring below the plane, so the woods under you
@@ -996,7 +998,7 @@ async function start() {
     }
     // the squares of houses and ground coming into view: one at a time, nearest first, while the frame has time (phones:
     // one a frame; a burst of them every few frames, tens of milliseconds each on a phone, was the lag)
-    { const t0 = performance.now(), budget = PACE ? 0 : 4, slice = PACE ? 3 : 4;   // (a square is built a slice of a few ms at a time; phones one slice a frame: several were the stutter flying over a town)
+    { const t0 = performance.now(), early = performance.now() - startedAt < 4000, budget = PACE ? (early ? 6 : 0) : early ? 14 : 4, slice = PACE ? 3 : 4;   // (a square is built a slice of a few ms at a time; phones one slice a frame: several were the stutter flying over a town; in the first seconds more, for the squares left out of the start)
       // whichever square is nearest the child, here or past this piece's edge (the ground a little ahead of the houses)
       const list = [{ lz: terrain.userData.lazy as LazyChunks, x: px, z: pz, r: lazyFar + 600, bias: 150, shade: groundShade.at }, { lz: blds.lazy, x: px, z: pz, r: lazyFar + 300, bias: 0, shade: groundShade.at }, ...(nbrs?.waiting() ?? [])];
       for (;;) {

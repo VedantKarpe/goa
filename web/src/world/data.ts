@@ -123,9 +123,20 @@ export class Ground {
     for (const f of d.water) {
       const p = pts(f); let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
       for (const [x, y] of p) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
-      for (let y = Math.max(0, Math.floor(y0)); y <= Math.min(H - 1, Math.floor(y1)); y++)
-        for (let x = Math.max(0, Math.floor(x0)); x <= Math.min(W - 1, Math.floor(x1)); x++)
-          if (inPoly(p, x + 0.5, y + 0.5)) this.wet[y * W + x] = 1;
+      // row by row: where the row's centre line crosses the outline, then the tiles between (the same test as inPoly at
+      // each tile's middle, without going round the whole outline for every tile: a river is a thousand points)
+      const xs: number[] = [];
+      for (let y = Math.max(0, Math.floor(y0)); y <= Math.min(H - 1, Math.floor(y1)); y++) {
+        const cy = y + 0.5; xs.length = 0;
+        for (let i = 0, j = p.length - 1; i < p.length; j = i++) if ((p[i][1] > cy) !== (p[j][1] > cy)) xs.push((p[j][0] - p[i][0]) * (cy - p[i][1]) / (p[j][1] - p[i][1] + 1e-12) + p[i][0]);
+        if (!xs.length) continue;
+        xs.sort((a, b) => a - b);
+        let k = 0;   // how many crossings are at or left of the tile's middle (inside: an odd number to its right)
+        for (let x = Math.max(0, Math.floor(x0)); x <= Math.min(W - 1, Math.floor(x1)); x++) {
+          const cx = x + 0.5; while (k < xs.length && xs[k] <= cx) k++;
+          if ((xs.length - k) % 2 === 1) this.wet[y * W + x] = 1;
+        }
+      }
     }
     // which water is the sea's (the sea, the rivers and creeks it reaches up) and which is inland, up on the land (a pond
     // or a tank on a hill, a stream): each body of water joined tile to tile, inland when even its lowest tile stands

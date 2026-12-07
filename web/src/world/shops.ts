@@ -13,14 +13,32 @@ export function buildShops(d: PanjimData, g: Ground, segs: Seg[]): { group: THRE
   const group = new THREE.Group(); group.name = 'shops';
   const list: Shop[] = (d.shops ?? []).map(([name, kind, x, y, f]) => ({ name, kind, x: x * T, z: y * T, famous: !!f }));
   const boards: THREE.Matrix4[] = [], cols: THREE.Color[] = [];
+  // the streets by squares of C metres, so each shop looks only at the streets round it (looking at every street for every
+  // shop took a second in Panjim)
+  const C = 50, grid = new Map<number, Seg[]>(), cell = (i: number, j: number) => i * 65536 + j;
+  let lo = 1e9, hi = -1e9;
+  for (const q of segs) {
+    if (q.half < 2.5) continue;
+    const i0 = Math.floor(Math.min(q.ax, q.bx) / C), i1 = Math.floor(Math.max(q.ax, q.bx) / C), j0 = Math.floor(Math.min(q.az, q.bz) / C), j1 = Math.floor(Math.max(q.az, q.bz) / C);
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { let a = grid.get(cell(i, j)); if (!a) grid.set(cell(i, j), a = []); a.push(q); }
+    lo = Math.min(lo, i0, j0); hi = Math.max(hi, i1, j1);
+  }
   for (const s of list) {
-    // face the nearest street, and hang the board on the frontage toward it
+    // face the nearest street, and hang the board on the frontage toward it: the squares round the shop, ring by ring, until
+    // the next ring is farther than the nearest street found
     let best = 1e9, fx = 0, fz = 1;
-    for (const q of segs) {
-      if (q.half < 2.5) continue;
-      const vx = q.bx - q.ax, vz = q.bz - q.az, L2 = vx * vx + vz * vz || 1, t = Math.max(0, Math.min(1, ((s.x - q.ax) * vx + (s.z - q.az) * vz) / L2));
-      const px = q.ax + vx * t, pz = q.az + vz * t, dd = Math.hypot(px - s.x, pz - s.z);
-      if (dd < best) { best = dd; fx = (px - s.x) / (dd || 1); fz = (pz - s.z) / (dd || 1); }
+    const ci = Math.floor(s.x / C), cj = Math.floor(s.z / C), seen = new Set<Seg>();
+    for (let r = 0; grid.size && r <= Math.max(Math.abs(ci - lo), Math.abs(ci - hi), Math.abs(cj - lo), Math.abs(cj - hi)) + 1; r++) {
+      for (let i = ci - r; i <= ci + r; i++) for (let j = cj - r; j <= cj + r; j++) {
+        if (Math.max(Math.abs(i - ci), Math.abs(j - cj)) !== r) continue;
+        for (const q of grid.get(cell(i, j)) ?? []) {
+          if (seen.has(q)) continue; seen.add(q);
+          const vx = q.bx - q.ax, vz = q.bz - q.az, L2 = vx * vx + vz * vz || 1, t = Math.max(0, Math.min(1, ((s.x - q.ax) * vx + (s.z - q.az) * vz) / L2));
+          const px = q.ax + vx * t, pz = q.az + vz * t, dd = Math.hypot(px - s.x, pz - s.z);
+          if (dd < best) { best = dd; fx = (px - s.x) / (dd || 1); fz = (pz - s.z) / (dd || 1); }
+        }
+      }
+      if (best <= r * C) break;
     }
     const k = Math.max(0, Math.min(best - q0(best), 14)), x = s.x + fx * k, z = s.z + fz * k, y = g.heightAt(x, z), ang = Math.atan2(fx, fz);
     s.x = x; s.z = z;

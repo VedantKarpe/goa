@@ -78,9 +78,7 @@ export class Drive {
 
   /** Take a kerbside car: it leaves the street scenery and becomes a car of its own you can drive. */
   private take(pc: ParkedCar): Car {
-    const pos = pc.mesh!.geometry.attributes.position as THREE.BufferAttribute;
-    for (let i = pc.start; i < pc.start + pc.count; i++) pos.setXYZ(i, pc.x, -60, pc.z);   // fold it away out of sight
-    pos.needsUpdate = true; pc.mesh = null;
+    pc.mesh!.setVisibleAt(pc.start, false); pc.mesh = null;   // its copy in the parked cars taken away
     const c = buildCar(pc.model, pc.col, 'private', { spinWheels: true }); c.obj.scale.setScalar(1.6);
     c.obj.position.set(pc.x, this.ground(pc.x, pc.z), pc.z); c.obj.rotation.y = -pc.h; this.group.add(c.obj);
     const car: Car = { obj: c.obj, wheels: c.wheels, x: pc.x, z: pc.z, h: pc.h, taxi: false }; this.list.push(car); return car;
