@@ -6,7 +6,7 @@ import { Ground, T, type PanjimData } from './data';
 import type { BuildingIndex, Building } from './buildings';
 import type { StreetIndex } from './roads';
 import { NEW_LOOK, REAL } from './look';
-import { modelGeo } from './models';
+import { modelGeo, modelCards } from './models';
 
 function tinted(geo: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
   const c = new THREE.Color(hex), n = geo.attributes.position.count, a = new Float32Array(n * 3);
@@ -200,16 +200,14 @@ function casuarinaGeo(lv: 0 | 1 | 2 = 2): THREE.BufferGeometry {
   return mergeGeometries(parts)!;
 }
 function casuarinaLevels(): THREE.BufferGeometry { const lo = casuarinaGeo(1); lo.userData.hi = casuarinaGeo(2); lo.userData.far = casuarinaGeo(0); return lo; }
-/** The casuarinas modelled in Blender (assets/plants/casuarina): each variant at its three detail levels. Null if they
- *  didn't load (then the drawn one above stands in). */
-function casuarinaModels(): THREE.BufferGeometry[] | null {
-  const out: THREE.BufferGeometry[] = [];
-  for (let v = 0; v < 3; v++) {
-    const [hi, lo, far] = [2, 1, 0].map(l => modelGeo(`casuarina_v${v}_l${l}`));
-    if (!hi || !lo || !far) return null;
-    lo.userData.hi = hi; lo.userData.far = far; out.push(lo);
-  }
-  return out;
+/** The casuarina modelled in Blender (assets/plants/casuarina) at its three detail levels: one tree for the whole belt
+ *  (one draw a map square). Null if it didn't load (then the drawn one above stands in). */
+function casuarinaModel(): { wood: THREE.BufferGeometry; cards: THREE.BufferGeometry; map: THREE.Texture } | null {
+  const [hi, lo, far] = [2, 1, 0].map(l => modelGeo(`casuarina_v0_l${l}`));
+  const [chi, clo, cfar] = [2, 1, 0].map(l => modelCards(`casuarina_v0_l${l}`));
+  if (!hi || !lo || !far || !chi || !clo || !cfar) return null;
+  lo.userData.hi = hi; lo.userData.far = far; clo.geo.userData.hi = chi.geo; clo.geo.userData.far = cfar.geo;
+  return { wood: lo, cards: clo.geo, map: clo.map };   // the wood (painted) and the needle cards (cut out of a texture)
 }
 
 /** The low dune behind the sand under the casuarinas, grown over with beach creeper: wide, flat green mounds. */
@@ -403,13 +401,13 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
   // skipped entirely (a single mesh for the whole town meant every tree was drawn every frame)
   const mat = nearTreeMaterial(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: !NEW_LOOK }));   // the new look: soft rounded shading; fades into the far canopies
   const farCells = new Map<number, [number, number, number, number, number, THREE.Color][]>();   // far canopies, by map square
-  const place = function* (geo: THREE.BufferGeometry, list: ([number, number] | [number, number, number])[], scale: [number, number], shade = true) {   // a map square at a time
+  const place = function* (geo: THREE.BufferGeometry, list: ([number, number] | [number, number, number])[], scale: [number, number], shade = true, material: THREE.Material = mat) {   // a map square at a time
     const C = 240, cells = new Map<number, [number, number][]>();   // (squares of all Goa, so a block and a whole piece group them alike)
     for (const q of list) { const k = Math.floor((q[0] + ox) / C) * 4096 + Math.floor((q[1] + oz) / C); let a = cells.get(k); if (!a) cells.set(k, a = []); a.push(q as [number, number]); }
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
     const cp = shade ? canopyOf(geo) : null;
     for (const [k, items] of cells) {
-      const mesh = new THREE.InstancedMesh(geo, mat, items.length);
+      const mesh = new THREE.InstancedMesh(geo, material, items.length);
       if (geo.userData.hi) mesh.userData.lod = [geo, geo.userData.hi, geo.userData.far ?? geo];   // (phones: coarse here, fine when close: main.ts swaps them)
       // (no far canopy over a street or a house: from high up they covered them)
       const thin = items.length > 150 ? 3 : items.length > 60 ? 2 : 1;   // far off, a dense wood needs fewer, bigger canopies (big enough to read as one canopy)
@@ -462,9 +460,11 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
         if (sandy(c)) for (let k = 0; k < 3; k++) { const X = (x + rnd()) * T, Z = (y + rnd()) * T; if (!bi.solid(X, Z, 3) && !si.at(X, Z)) dune.push([X, Z]); }   // (three a tile: the dune runs unbroken)
       }
     }
-    const kinds = casuarinaModels();
-    if (kinds) for (let v = 0; v < kinds.length; v++) { yield* place(kinds[v], belt.filter(([X, Z]) => Math.floor(H(X, Z, 11) * kinds.length) === v), [0.9, 1.2]); yield; }   // (each tree one of the variants, by where it stands)
-    else { yield* place(casuarinaLevels(), belt, [0.95, 1.35]); yield; }
+    const cas = casuarinaModel();
+    if (cas) {   // the same tree everywhere, each copy turned, sized and tinted its own way (the wood and the needles placed alike)
+      yield* place(cas.wood, belt, [0.9, 1.2], false); yield;
+      yield* place(cas.cards, belt, [0.9, 1.2], true, nearTreeMaterial(new THREE.MeshLambertMaterial({ vertexColors: true, map: cas.map, alphaTest: 0.5 }))); yield;
+    } else { yield* place(casuarinaLevels(), belt, [0.95, 1.35]); yield; }
     yield* place(duneGeo(), dune, [1.3, 2.0], false); yield;
   }
   // shade trees in the gardens and open plots, and tufts of tall grass everywhere green

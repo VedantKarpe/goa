@@ -3,19 +3,22 @@
     "C:\\Program Files\\Blender Foundation\\Blender 5.1\\blender.exe" -b --python assets/plants/casuarina/build.py -- --export
     (or in a live Blender: exec(open(path).read()) with TS_EXPORT = True)
 
-From the user's photos (refs in assets/structures/betalbatim-beach/refs): very tall and thin, 13-18 m; every trunk
-bent inland by the sea wind, more towards the top; bare for more than half its height; the crown uneven flat pads
-of fine grey-olive needles at different heights, ragged at the edges, with wisps hanging under them.
+One tree, used for every casuarina in the game (the game turns, sizes, tints and leans each copy, so the belt doesn't
+repeat). From the user's photos (Dec 2026; the beach refs in assets/structures/betalbatim-beach/refs, and a close
+view inside a belt): a tall, nearly straight trunk, pale grey-brown with peeling bark, bare for half its height; long
+thin branches angled up and out from the top half; from them soft drooping curtains of fine bright needles, which
+run together into one canopy overhead.
 
-Writes VARIANTS x 3 detail levels: web/public/models/casuarina_v<k>_l<lod>.glb (lod 2 up close, 1 some way off,
-0 far). Painted per vertex (no textures). Leans along +x; the game turns each one to lean inland.
+Writes 3 detail levels: web/public/models/casuarina_v0_l<lod>.glb (lod 2 up close, 1 some way off, 0 far). The wood is
+painted per vertex. The needles are cards cut out of needles.png (run needles.py first), exported without the image:
+the game loads it once as models/casuarina_needles.webp. Leans a little along +x; the game turns each one inland.
 """
 import bpy, bmesh, math, random, sys, pathlib
 from mathutils import Vector, noise
 
 HERE = pathlib.Path(__file__).resolve().parent if '__file__' in globals() else pathlib.Path(r'C:\Users\Vedant\AppData\Roaming\Claude\scratch-workspaces\8334cfac-8b25-471b-9b15-5a890fab10fa\06a36cf6-d85a-45f4-9bd3-f88f13d44693\scratch-2026-11-07-9988ed\rakhondar\assets\plants\casuarina')
 ROOT = HERE.parent.parent.parent
-VARIANTS = 3
+VARIANTS = 1
 
 
 def lin(h):
@@ -23,8 +26,8 @@ def lin(h):
     return [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in c]
 
 
-BARK = lin('#5a4c42'); BARK2 = lin('#4a3e36')
-NEEDLES = [lin('#8a9866'), lin('#95a271'), lin('#7c8a5c')]   # grey-olive, as the photos (not leaf green)
+BARK = lin('#aaa294'); BARK2 = lin('#a09888')     # pale grey-brown, peeling
+NEEDLES = [lin('#6f9846'), lin('#7ea552'), lin('#638a3e')]   # the fine needles: a fresh, slightly yellow green
 
 
 class Mesh:
@@ -55,121 +58,108 @@ def tube(m, pts, radii, sides, col):
     m.add(verts, faces, lambda fc, vs: BARK if (fc[0] // sides) % 2 else BARK2)
 
 
-def soft_normal(p, c, r):
-    """The normal of a foliage point: away from the clump's centre (squashed, so tops face up), as if it were a ball."""
-    d = Vector(((p[0] - c.x) / 1.2, (p[1] - c.y) / 1.2, (p[2] - c.z) / 0.5 + r * 0.25))
-    return tuple(d.normalized()) if d.length > 1e-6 else (0.0, 0.0, 1.0)
+class Cards:
+    """The needle cards: flat panels with the needle texture (needles.png), cut out where it is clear. Each card is two-
+    sided (its faces twice, back to back, with the same normals, so both sides light alike)."""
+    def __init__(self): self.v, self.uv, self.c, self.n, self.f = [], [], [], [], []
 
-
-def pad(m, c, r, lod, rnd, flat=0.42, sub=1, strands=None):
-    """A clump of needles: a soft flattened dome, lobed at the edge, with fine strands of needles hanging from its rim
-    and underside (the casuarina's drooping branchlets). Shaded as a ball, so it reads soft, not faceted."""
-    bm = bmesh.new()
-    bmesh.ops.create_icosphere(bm, subdivisions=sub, radius=1.0)
-    seed = Vector((rnd.random() * 50, rnd.random() * 50, rnd.random() * 50))
-    out = []
-    for v in bm.verts:
-        p = v.co.copy()
-        k = 1.0 + 0.32 * noise.noise(p * 1.6 + seed)          # gently lobed, no spikes
-        x, y, z = p.x * k * r * 1.2, p.y * k * r * 1.2, p.z * k * r * flat
-        if p.z < 0: z *= 0.6 + 0.8 * max(0.0, noise.noise(p * 2.2 + seed * 2) + 0.3)   # an uneven, hanging underside
-        out.append((c.x + x, c.y + y, c.z + z))
-    faces = [tuple(v.index for v in f.verts) for f in bm.faces]
-    bm.free()
-    shade = rnd.choice(NEEDLES)
-    def col(fc, vs):
-        zc = sum(vs[i][2] for i in fc) / len(fc) - c.z
-        t = 0.8 + 0.28 * max(-1, min(1, zc / (r * 0.4)))            # lighter on top, darker beneath
-        j = 0.94 + 0.12 * rnd.random()
-        return [shade[0] * t * j, shade[1] * t * j, shade[2] * t * j]
-    m.add(out, faces, col, [soft_normal(q, c, r) for q in out])
-    # the strands: thin three-sided spindles hanging from the rim and the underside, a little splayed
-    ns = strands if strands is not None else {2: int(15 * r), 1: int(5 * r), 0: 0}[lod]
-    for _ in range(ns):
-        a = rnd.random() * math.tau; e = 0.55 + 0.5 * rnd.random()           # how far out under the clump
-        top = Vector((c.x + math.cos(a) * r * 1.15 * e, c.y + math.sin(a) * r * 1.15 * e, c.z - r * 0.1))
-        L = (0.5 + 0.7 * rnd.random()) * (0.7 + 0.5 * r); w = 0.07 + 0.06 * rnd.random()
-        tip = top + Vector((math.cos(a) * L * 0.3 + 0.15, math.sin(a) * L * 0.3, -L))
-        mid = top.lerp(tip, 0.35)
-        ring = [mid + Vector((math.cos(a + q) * w, math.sin(a + q) * w, 0)) for q in (0, 2.094, 4.189)]
-        vs = [tuple(top)] + [tuple(v) for v in ring] + [tuple(tip)]
-        fs = [(0, 2, 1), (0, 3, 2), (0, 1, 3), (1, 2, 4), (2, 3, 4), (3, 1, 4)]
-        dark = [shade[0] * 0.78, shade[1] * 0.78, shade[2] * 0.78]
-        m.add(vs, fs, dark, [soft_normal(q, c, r) for q in vs])
+    def quad(self, tl, tr, h, u0, u1, nrm, shade, flare):
+        """A card hanging from the line tl-tr, h deep; its bottom pushed out by flare (a vector)."""
+        up = Vector((0, 0, 0.12 * h)); tl = tl + up; tr = tr + up          # the top of the image (sprigs) stands over the branch
+        bl = tl + Vector((0, 0, -h * 1.12)) + flare; br = tr + Vector((0, 0, -h * 1.12)) + flare
+        o = len(self.v)
+        for p, uv, k in ((tl, (u0, 1), 1.08), (tr, (u1, 1), 1.08), (br, (u1, 0), 0.7), (bl, (u0, 0), 0.7)):   # lit on top, darker below
+            self.v.append(tuple(p)); self.uv.append(uv); self.n.append(tuple(nrm)); self.c.append([shade[0] * k, shade[1] * k, shade[2] * k])
+        self.f += [(o, o + 1, o + 2, o + 3), (o + 3, o + 2, o + 1, o)]
 
 
 def tree(variant, lod):
-    """One casuarina. From the photos: a slender trunk bent inland, often forking into two or three leaders at about
-    half its height; bare below; the crown an open, see-through oval of many small loose tufts on up-reaching
-    branches (not stacked discs), sky showing through it."""
-    rnd = random.Random(100 + variant)            # the same tree at every detail level
-    H = 13.5 + 4.0 * rnd.random()
-    bend = 0.35 + 0.3 * rnd.random()                # how far the wind has bent it
-    forks = [1, 2, 3][variant % 3]                  # leaders: one, two or three
-    segs = {2: 8, 1: 5, 0: 3}[lod]; sides = {2: 7, 1: 5, 0: 4}[lod]
-    m = Mesh()
+    """The casuarina: a tall trunk, nearly straight, leaning a little; long thin branches from its top half, angled up
+    and out and arching over at the ends; from each, needle cards hanging like a curtain, and a few at the top.
+    Returns the wood (painted) and the cards (textured)."""
+    rnd = random.Random(100 + variant)
+    H = 15.0
+    segs = {2: 8, 1: 5, 0: 3}[lod]; sides = {2: 8, 1: 5, 0: 4}[lod]
+    pts = []
+    for i in range(segs + 1):
+        t = i / segs
+        pts.append(Vector((0.9 * t ** 1.6 + 0.12 * math.sin(t * 5.0), 0.15 * math.sin(t * 3.7 + 1.0) * t, H * t)))
+    radii = [0.26 * (1 - 0.75 * i / segs) + 0.03 for i in range(segs + 1)]
+    m = Mesh(); tube(m, pts, radii, sides, None); cards = Cards()
 
-    def stem(base, length, lean0, bend, side, r0, n):
-        """A bent stem from base: its points along it, and their radii."""
-        pts, p = [base], base.copy()
-        for i in range(1, n + 1):
-            t = i / n; lean = lean0 + bend * t ** 1.5
-            p = p + Vector((math.sin(lean) * math.cos(side), math.sin(lean) * math.sin(side), math.cos(lean))) * (length / n)
-            pts.append(p)
-        return pts, [r0 * (1 - 0.8 * i / n) + 0.03 for i in range(n + 1)]
+    def at(t):
+        f = t * segs; i = min(segs - 1, int(f)); return pts[i].lerp(pts[i + 1], f - i)
 
-    def at(pts, t):
-        f = t * (len(pts) - 1); i = min(len(pts) - 2, int(f)); return pts[i].lerp(pts[i + 1], f - i)
+    def hang(b0, b1, tip, rb, n_cards):
+        """Cards hanging from a branch: one along it, and crossing ones, so it looks full from every side."""
+        mid = b0.lerp(tip, 0.55); axis = Vector((mid.x - at(0.75).x, mid.y - at(0.75).y, 0))
+        out_ = axis.normalized() if axis.length > 1e-3 else Vector((1, 0, 0))
+        nrm = (out_ * 0.8 + Vector((0, 0, 0.6))).normalized()
+        shade = rb.choice(NEEDLES); j = 0.92 + 0.16 * rb.random(); shade = [c * j for c in shade]
+        h = 1.6 + 1.0 * rb.random(); u0 = rb.random() * 0.5
+        a = b0.lerp(b1, 0.15)   # hung from the branch as it bends: up to its high point, then over to the tip
+        cards.quad(a, b1, h, u0, u0 + 0.35, nrm, shade, out_ * 0.3); cards.quad(b1, tip, h * 1.1, u0 + 0.35, u0 + 0.5, nrm, shade, out_ * 0.45)
+        d = tip - a; across = Vector((-d.y, d.x, 0)).normalized() * (d.length * 0.45)
+        for k in range(1, n_cards):
+            c = a.lerp(tip, 0.35 + 0.4 * k / n_cards) + Vector((0, 0, 0.15))
+            u = rb.random() * 0.6; cards.quad(c - across, c + across, h * 0.85, u, u + 0.4, nrm, shade, out_ * 0.3)
 
-    trunk, radii = stem(Vector((0, 0, 0)), H, 0.1, bend, 0.0, 0.2, segs)
-    leaders = [(trunk, 0.0)]
-    if forks > 1 and lod:
-        tf = 0.48 + 0.1 * rnd.random()
-        trunk, radii = stem(Vector((0, 0, 0)), H, 0.1, bend, 0.0, 0.2, segs)
-        for k in range(forks - 1):
-            side = (1 if k == 0 else -1) * (0.9 + 0.6 * rnd.random())
-            lp, lr = stem(at(trunk, tf), H * (1 - tf) * (0.8 + 0.2 * rnd.random()), 0.25 + 0.2 * rnd.random(), bend * 0.7, side, 0.12, max(2, segs // 2))
-            tube(m, lp, lr, max(3, sides - 2), None); leaders.append((lp, tf))
-    tube(m, trunk, radii, sides, None)
-
-    # the crown: small loose tufts on branches reaching up and out, along the top part of every leader
-    rb = random.Random(200 + variant)
-    if lod == 0:   # far off: a few big soft tufts make the crown's outline
-        for t, dx, dy, r in ((1.0, 0.2, 0.0, 1.9), (0.82, 0.9, 0.7, 1.6), (0.8, -0.3, -0.9, 1.5), (0.66, 0.6, -0.2, 1.4)):
-            pad(m, at(trunk, t) + Vector((dx, dy, 0)), r, 0, rb, flat=0.7, sub=0, strands=0)
-        return m
-    per = {2: 19, 1: 8}[lod] // len(leaders) + {2: 3, 1: 1}[lod]
-    for lp, t0 in leaders:
-        c0 = max(t0 + 0.05, 0.55) if t0 == 0 else 0.35
-        for k in range(per):
-            t = c0 + (1 - c0) * rb.random() ** 0.7
-            u = (t - c0) / (1 - c0)                      # 0 at the crown's foot, 1 at its top
-            a = rb.random() * math.tau; up = 0.35 + 0.55 * rb.random()
-            L = (0.7 + 1.6 * rb.random()) * (0.55 + 0.9 * math.sin(math.pi * min(1, u * 0.85 + 0.15)))   # an oval crown
-            b0 = at(lp, t)
-            b1 = b0 + Vector((math.cos(a) * math.cos(up) * L + 0.25, math.sin(a) * math.cos(up) * L, math.sin(up) * L))
-            if L > 1.0: tube(m, [b0, b0.lerp(b1, 0.5) + Vector((0, 0, 0.1)), b1], [0.06, 0.045, 0.03], 4 if lod == 2 else 3, None)
-            r = 0.55 + 0.55 * rb.random()
-            pad(m, b1, r, lod, rb, flat=0.62, sub=1 if (lod == 2 and r > 0.6) else 0, strands=(int(4 * r) if lod == 2 else 0))
-            if lod == 2 and rb.random() < 0.4:            # a second, smaller tuft part-way out
-                pad(m, b0.lerp(b1, 0.55) + Vector((0, 0, -0.15)), r * 0.65, lod, rb, flat=0.62, sub=0, strands=2)
-        pad(m, lp[-1] + Vector((0.1, 0, 0.1)), 0.7 + 0.3 * rb.random(), lod, rb, flat=0.65, sub=1 if lod == 2 else 0, strands=4 if lod == 2 else 0)
-    return m
+    rb = random.Random(300 + variant)
+    nb = {2: 22, 1: 14, 0: 7}[lod]
+    for k in range(nb):
+        t = 0.5 + 0.48 * (k + rb.random() * 0.8) / nb          # up the top half, spaced
+        a = k * 2.39996 + rb.random() * 0.6                     # round the trunk (golden angle)
+        up = 0.3 + 0.4 * rb.random()                            # angled up and out
+        L = (2.6 + 2.0 * rb.random()) * (1.3 - 0.65 * (t - 0.5) / 0.5)
+        b0 = at(t)
+        b1 = b0 + Vector((math.cos(a) * math.cos(up), math.sin(a) * math.cos(up), math.sin(up))) * L
+        tip = b1 + Vector((math.cos(a) * 0.6, math.sin(a) * 0.6, -0.5))     # the end arching over
+        if lod: tube(m, [b0, b0.lerp(b1, 0.25), b0.lerp(b1, 0.5)], [0.08, 0.06, 0.035], 4 if lod == 2 else 3, None)   # only the inner part shows: further out it is lost in the needles
+        hang(b0, b1, tip, rb, {2: 3, 1: 2, 0: 2}[lod])
+    top = pts[-1]
+    for k in range(3):                                           # the leader's own tuft: cards in a star
+        a = k * math.pi / 3; d = Vector((math.cos(a), math.sin(a), 0)) * 1.1
+        cards.quad(top - d + Vector((0.2, 0, 0.9)), top + d + Vector((0.2, 0, 0.9)), 2.2, 0.2 * k, 0.2 * k + 0.5, (0, 0, 1), NEEDLES[1], Vector((0, 0, 0)))
+    return m, cards
 
 
-def to_object(m, name):
+def wood_object(m, name):
     me = bpy.data.meshes.new(name); me.from_pydata(m.v, [], m.f)
     ca = me.color_attributes.new('Col', 'FLOAT_COLOR', 'CORNER')
     for poly in me.polygons:
         c = m.c[poly.index]
         for li in poly.loop_indices: ca.data[li].color = (c[0], c[1], c[2], 1.0)
-    me.validate(); me.shade_smooth()   # soft, like the game's other trees (not faceted)
-    me.normals_split_custom_set_from_vertices(m.n)   # the foliage shaded as round clumps (zero = Blender's own, the bark)
-    me.update()
+    me.validate(); me.shade_smooth(); me.update()
     mat = bpy.data.materials.get('casuarina') or bpy.data.materials.new('casuarina'); mat.use_nodes = True
     b = next(n for n in mat.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
     vc = next((n for n in mat.node_tree.nodes if n.type == 'VERTEX_COLOR'), None) or mat.node_tree.nodes.new('ShaderNodeVertexColor')
     vc.layer_name = 'Col'; mat.node_tree.links.new(vc.outputs['Color'], b.inputs['Base Color']); b.inputs['Roughness'].default_value = 0.9
+    me.materials.append(mat)
+    ob = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(ob)
+    return ob
+
+
+def card_object(cd, name):
+    me = bpy.data.meshes.new(name); me.from_pydata(cd.v, [], cd.f)
+    uv = me.uv_layers.new(name='UV'); ca = me.color_attributes.new('Col', 'FLOAT_COLOR', 'CORNER')
+    for poly in me.polygons:
+        for li in poly.loop_indices:
+            vi = me.loops[li].vertex_index; uv.data[li].uv = cd.uv[vi]; c = cd.c[vi]
+            ca.data[li].color = (c[0], c[1], c[2], 1.0)
+    me.validate(); me.shade_smooth(); me.normals_split_custom_set_from_vertices(cd.n); me.update()
+    mat = bpy.data.materials.get('casuarina_needles')
+    if not mat:
+        mat = bpy.data.materials.new('casuarina_needles'); mat.use_nodes = True
+        nt = mat.node_tree; b = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
+        tex = nt.nodes.new('ShaderNodeTexImage'); tex.image = bpy.data.images.load(str(HERE / 'needles.png'), check_existing=True)
+        vc = nt.nodes.new('ShaderNodeVertexColor'); vc.layer_name = 'Col'
+        mul = nt.nodes.new('ShaderNodeMix'); mul.data_type = 'RGBA'; mul.blend_type = 'MULTIPLY'; mul.inputs[0].default_value = 1.0
+        nt.links.new(tex.outputs['Color'], mul.inputs[6]); nt.links.new(vc.outputs['Color'], mul.inputs[7])
+        nt.links.new(mul.outputs[2], b.inputs['Base Color']); nt.links.new(tex.outputs['Alpha'], b.inputs['Alpha'])
+        b.inputs['Roughness'].default_value = 0.9
+        try: mat.surface_render_method = 'DITHERED'
+        except Exception: pass
+    mat.node_tree.nodes['Image Texture'].image.reload()
     me.materials.append(mat)
     ob = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(ob)
     return ob
@@ -182,18 +172,18 @@ def build(export=False):
     made = []
     for v in range(VARIANTS):
         for lod in (2, 1, 0):
-            m = tree(v, lod)
-            ob = to_object(m, f'CAS_v{v}_l{lod}')
+            m, cd = tree(v, lod)
+            ob = wood_object(m, f'CAS_v{v}_l{lod}'); oc = card_object(cd, f'CAS_v{v}_l{lod}_needles'); oc.parent = ob
             ob.location = (v * 12.0, lod * -14.0, 0)                 # laid out side by side to look at
-            made.append((ob, v, lod, len(m.f)))
+            made.append((ob, v, lod, len(m.f) + len(cd.f)))
     print('CASUARINA', [(o.name, n) for o, v, l, n in made])
     if export:
         props = bpy.ops.export_scene.gltf.get_rna_type().properties
         vc = {'export_vertex_color': 'ACTIVE'} if 'export_vertex_color' in props else {}
         for ob, v, lod, n in made:
             loc = ob.location.copy(); ob.location = (0, 0, 0)
-            for o in bpy.data.objects: o.select_set(o == ob)
-            bpy.ops.export_scene.gltf(filepath=str(out / f'casuarina_v{v}_l{lod}.glb'), export_format='GLB', use_selection=True, export_yup=True, **vc)
+            for o in bpy.data.objects: o.select_set(o == ob or o.parent == ob)
+            bpy.ops.export_scene.gltf(filepath=str(out / f'casuarina_v{v}_l{lod}.glb'), export_format='GLB', use_selection=True, export_yup=True, export_image_format='NONE', export_texcoords=True, **vc)   # (the needle texture ships once, as models/casuarina_needles.webp)
             ob.location = loc
         print('EXPORTED casuarina x', len(made))
     for me in list(bpy.data.meshes):

@@ -5,8 +5,9 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export type ModelName = string;
-/** Plants modelled in Blender (assets/plants/<name>/build.py): a few variants, each at three detail levels. */
-export const PLANTS = [0, 1, 2].flatMap(v => [2, 1, 0].map(l => `casuarina_v${v}_l${l}`));
+/** Plants modelled in Blender (assets/plants/<name>/build.py), each at three detail levels. One casuarina does for
+ *  them all: the game turns, sizes, tints and leans every copy. */
+export const PLANTS = [2, 1, 0].map(l => `casuarina_v0_l${l}`);
 export const LANDMARKS = ['church', 'secretariat', 'mahalaxmi', 'atalsetu', 'imb', 'postoffice', 'maruti', 'sebastian', 'donbosco', 'kadamba'];
 const cache = new Map<ModelName, THREE.Group>();
 
@@ -17,6 +18,17 @@ function toRGB(geo: THREE.BufferGeometry) {
   geo.setAttribute('color', new THREE.BufferAttribute(a, 3));
 }
 
+/** The cut-out texture of a material, if it has one: its own, or for a material named <x>_needles (exported without
+ *  its image, so the image ships once for all the detail levels) models/<x>_needles.webp. */
+const cutouts = new Map<string, THREE.Texture>();
+function cutoutMap(mat: THREE.Material): THREE.Texture | null {
+  const own = (mat as THREE.MeshStandardMaterial).map; if (own) return own;
+  if (!mat.name.endsWith('_needles')) return null;
+  let t = cutouts.get(mat.name);
+  if (!t) { t = new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}models/${mat.name}.webp`); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; cutouts.set(mat.name, t); }
+  return t;
+}
+
 async function loadOne(name: ModelName): Promise<THREE.Group> {
   const gltf = await new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/${name}.glb`);
   gltf.scene.updateMatrixWorld(true);
@@ -25,7 +37,8 @@ async function loadOne(name: ModelName): Promise<THREE.Group> {
     const m = o as THREE.Mesh; if (!m.isMesh) return;
     const mats = Array.isArray(m.material) ? m.material : [m.material];
     const geo = m.geometry.clone().applyMatrix4(m.matrixWorld);
-    for (const k of ['uv', 'uv1', 'tangent']) if (geo.attributes[k]) geo.deleteAttribute(k);
+    const textured = mats.length === 1 && !!cutoutMap(mats[0]);   // (a textured part, as the casuarina's needle cards: its uv kept)
+    for (const k of [textured ? '' : 'uv', 'uv1', 'tangent']) if (k && geo.attributes[k]) geo.deleteAttribute(k);
     if (geo.attributes.color) toRGB(geo);   // a model painted in Blender (weathered stone): its own colours are kept
     if (mats.length === 1) { const a = byMat.get(mats[0]) ?? []; a.push(geo.index ? geo.toNonIndexed() : geo); byMat.set(mats[0], a); }
     else for (const gr of geo.groups) {
@@ -35,9 +48,15 @@ async function loadOne(name: ModelName): Promise<THREE.Group> {
     }
   });
   // every part painted with its material's colour and merged into ONE mesh: a model costs one draw call, not twenty
-  const out = new THREE.Group(), painted: THREE.BufferGeometry[] = [], glowing: THREE.BufferGeometry[] = [];
+  const out = new THREE.Group(), painted: THREE.BufferGeometry[] = [], glowing: THREE.BufferGeometry[] = [], cards: THREE.Mesh[] = [];
   for (const [mat, geos] of byMat) {
     const merged = mergeGeometries(geos); if (!merged) continue;
+    const map = cutoutMap(mat);
+    if (map) {   // textured with a cut-out (needle cards): its own mesh, the texture times its painted colours
+      if (merged.attributes.color) toRGB(merged);
+      cards.push(new THREE.Mesh(merged, new THREE.MeshLambertMaterial({ map, vertexColors: !!merged.attributes.color, alphaTest: 0.5 })));
+      continue;
+    }
     const src = mat as THREE.MeshStandardMaterial, glow = (src.emissiveIntensity ?? 0) > 0.5 && src.emissive && src.emissive.getHex() !== 0;
     const c = glow ? src.emissive : src.color, n = merged.attributes.position.count, a = new Float32Array(n * 3), own = merged.attributes.color;
     for (let i = 0; i < n; i++) { if (own && !glow) { a[i * 3] = own.getX(i); a[i * 3 + 1] = own.getY(i); a[i * 3 + 2] = own.getZ(i); } else { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; } }
@@ -47,6 +66,7 @@ async function loadOne(name: ModelName): Promise<THREE.Group> {
   }
   if (painted.length) { const m = new THREE.Mesh(mergeGeometries(painted)!, new THREE.MeshLambertMaterial({ vertexColors: true })); m.castShadow = true; out.add(m); }
   if (glowing.length) out.add(new THREE.Mesh(mergeGeometries(glowing)!, new THREE.MeshBasicMaterial({ vertexColors: true })));
+  for (const c of cards) { c.castShadow = true; c.userData.cards = true; out.add(c); }
   return out;
 }
 
@@ -72,8 +92,14 @@ export async function loadModel(name: ModelName): Promise<THREE.Group | null> {
 
 /** A model's one painted mesh as a bare geometry (for instancing, as the trees are), or null if it didn't load. */
 export function modelGeo(name: ModelName): THREE.BufferGeometry | null {
-  const t = cache.get(name), m = t?.children[0] as THREE.Mesh | undefined;
+  const t = cache.get(name), m = t?.children.find(c => !c.userData.cards) as THREE.Mesh | undefined;
   return m?.isMesh ? m.geometry : null;
+}
+
+/** A model's textured cut-out part (the casuarina's needle cards) as a bare geometry and its texture, or null. */
+export function modelCards(name: ModelName): { geo: THREE.BufferGeometry; map: THREE.Texture } | null {
+  const m = cache.get(name)?.children.find(c => c.userData.cards) as THREE.Mesh | undefined;
+  return m ? { geo: m.geometry, map: (m.material as THREE.MeshLambertMaterial).map! } : null;
 }
 
 /** A copy of a model as it was built: metres, its origin where the Blender script put it (for landmarks, their map point). */
