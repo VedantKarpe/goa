@@ -40,6 +40,9 @@ function palmGeo(): THREE.BufferGeometry {
 
 /** The new look's broadleaf tree (mango, jackfruit, the woods on the Dona Paula hill): a forked trunk under a full,
  *  rounded crown of several soft clumps. */
+/** (the attributes a clump has, for an empty stand-in) */
+let _c0: THREE.BufferGeometry | null = null;
+function clump0() { if (!_c0) { const f = FAR; FAR = false; _c0 = clump(1, 0, 0, 0, 0x336633); FAR = f; } return _c0; }
 /** A round crown clump, shaded light on top and darker underneath like a painted tree. */
 /** How finely the leaf clumps are made: 1 (eighty faces) or 0 (twenty, for the trees some way off on a phone). */
 let DET = 1;
@@ -47,10 +50,22 @@ let DET = 1;
  *  trees changes which it draws as you come near, main.ts; a computer keeps the fine one out further than a phone). */
 function both(make: () => THREE.BufferGeometry): THREE.BufferGeometry {
   DET = 1; const hi = make();
-  DET = 0; const lo = make(); DET = 1; lo.userData.hi = hi; return lo;
+  DET = 0; const lo = make();
+  FAR = true; farN = 0; const far = make(); FAR = false; DET = 1;   // and a third, for trees some 450 m off and more
+  lo.userData.hi = hi; lo.userData.far = far; return lo;
+}
+/** Making the far kind: only the first two clumps of a crown, a little larger (the same outline from far off, a
+ *  quarter of the faces: full trees out to 700 m were most of what a phone drew over a town). */
+let FAR = false, farN = 0;
+function emptyLike(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  const e = new THREE.BufferGeometry();
+  for (const k of Object.keys(g.attributes)) e.setAttribute(k, new THREE.BufferAttribute(new Float32Array(0), (g.attributes[k] as THREE.BufferAttribute).itemSize));
+  return e;
 }
 
 function clump(r: number, x: number, y: number, z: number, hex: number, sy = 0.94): THREE.BufferGeometry {
+  if (FAR && ++farN > 2) return emptyLike(clump0());
+  if (FAR) r *= 1.3;
   const g = new THREE.IcosahedronGeometry(r, DET).scale(1.08, sy, 1.08).toNonIndexed(), p = g.attributes.position, c = new THREE.Color(hex), a = new Float32Array(p.count * 3);   // (phones: twenty faces a clump, not eighty: a whole wood in view from the plane)
   if (REAL) for (let i = 0; i < p.count; i++) {   // a rough, leafy outline: each point pushed in or out (the same amount wherever faces share it)
     const h = Math.abs(Math.sin(Math.round(p.getX(i) * 7 + x * 3) * 12.9898 + Math.round(p.getY(i) * 7 + y * 3) * 78.233 + Math.round(p.getZ(i) * 7 + z * 3) * 37.719) * 43758.5453) % 1;
@@ -115,27 +130,31 @@ function banyanGeo(): THREE.BufferGeometry {
 
 /** The new look's coconut palm: a curving ringed trunk and a crown of arching fronds, each a strip of leaflets that
  *  droops towards its tip. */
-function palm2Geo(): THREE.BufferGeometry {
+function palm2Geo(lv: 0 | 1 | 2 = 2): THREE.BufferGeometry {   // lv 2: up close; 1: from some way off; 0: far off
   const parts: THREE.BufferGeometry[] = [];
   let x = 0, y = 0;
-  for (let i = 0; i < 8; i++) {
-    const lean = 0.04 + i * 0.035, h = 1.7;
-    parts.push(tinted(new THREE.CylinderGeometry(0.24 - i * 0.012, 0.28 - i * 0.012, h, 7).rotateZ(-lean).translate(x + Math.sin(lean) * h / 2, y + Math.cos(lean) * h / 2, 0), i % 2 ? 0x8f7a5c : 0x7d6a4e).toNonIndexed());
+  const segs = lv === 2 ? 8 : lv === 1 ? 4 : 2, sides = lv === 2 ? 7 : lv === 1 ? 5 : 4, fronds = lv === 2 ? 12 : lv === 1 ? 10 : 8, pieces = lv === 2 ? 4 : 2;
+  for (let i = 0; i < segs; i++) {   // (the same curve whatever the number of pieces: each one longer when there are fewer)
+    const f = 8 / segs, lean = 0.04 + (i * f + (f - 1) / 2) * 0.035, h = 1.7 * f, i8 = i * f;
+    parts.push(tinted(new THREE.CylinderGeometry(0.24 - (i8 + f) * 0.012, 0.28 - i8 * 0.012, h, sides, 1, lv < 2).rotateZ(-lean).translate(x + Math.sin(lean) * h / 2, y + Math.cos(lean) * h / 2, 0), i % 2 ? 0x8f7a5c : 0x7d6a4e).toNonIndexed());
     x += Math.sin(lean) * h; y += Math.cos(lean) * h;
   }
-  for (let k = 0; k < 12; k++) {
-    const a = (k / 12) * Math.PI * 2 + (k % 2) * 0.2, up = k < 4 ? 0.5 : 0;   // a few young fronds stand up
+  for (let k = 0; k < fronds; k++) {
+    const a = (k / fronds) * Math.PI * 2 + (k % 2) * 0.2, up = k < fronds / 3 ? 0.5 : 0;   // a few young fronds stand up
     let fx = 0, fy = 0, ang = 0.25 - up;
-    for (let sgm = 0; sgm < 4; sgm++) {                  // the frond in four pieces, bending further down each piece
-      const L = 1.4, w = 1.25 - sgm * 0.22;
+    for (let sgm = 0; sgm < pieces; sgm++) {                  // the frond in pieces, bending further down each piece (two longer ones off far)
+      const L = 1.4 * 4 / pieces, w = 1.25 - sgm * 0.22 * 4 / pieces;
       const piece = new THREE.BoxGeometry(L, 0.04, w).translate(L / 2, 0, 0).rotateZ(-ang).translate(fx, fy, 0).rotateY(a).translate(x, y, 0);
       parts.push(tinted(piece, sgm % 2 ? 0x4c8a36 : 0x3d7a2c).toNonIndexed());
-      fx += Math.cos(ang) * L; fy -= Math.sin(ang) * L; ang += 0.32;
+      fx += Math.cos(ang) * L; fy -= Math.sin(ang) * L; ang += 0.32 * 4 / pieces;
     }
   }
-  for (let k = 0; k < 4; k++) parts.push(tinted(new THREE.SphereGeometry(0.28, 6, 5).translate(x + Math.cos(k * 1.6) * 0.32, y - 0.35, Math.sin(k * 1.6) * 0.32), 0x7a6a2a).toNonIndexed());
+  if (lv === 2) for (let k = 0; k < 4; k++) parts.push(tinted(new THREE.SphereGeometry(0.28, 6, 5).translate(x + Math.cos(k * 1.6) * 0.32, y - 0.35, Math.sin(k * 1.6) * 0.32), 0x7a6a2a).toNonIndexed());
   return mergeGeometries(parts)!;
 }
+
+/** The coconut palm in its three makes (as both() gives the other trees): it was a thousand faces wherever it stood. */
+function palmLevels(): THREE.BufferGeometry { const lo = palm2Geo(1); lo.userData.hi = palm2Geo(2); lo.userData.far = palm2Geo(0); return lo; }
 
 /** A flowering bush: bougainvillea pink or hibiscus red over green. */
 function bushGeo(): THREE.BufferGeometry {
@@ -318,7 +337,7 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
     const cp = shade ? canopyOf(geo) : null;
     for (const [k, items] of cells) {
       const mesh = new THREE.InstancedMesh(geo, mat, items.length);
-      if (geo.userData.hi) mesh.userData.lod = [geo, geo.userData.hi];   // (phones: coarse here, fine when close: main.ts swaps them)
+      if (geo.userData.hi) mesh.userData.lod = [geo, geo.userData.hi, geo.userData.far ?? geo];   // (phones: coarse here, fine when close: main.ts swaps them)
       // (no far canopy over a street or a house: from high up they covered them)
       const thin = items.length > 150 ? 3 : items.length > 60 ? 2 : 1;   // far off, a dense wood needs fewer, bigger canopies (big enough to read as one canopy)
 
@@ -339,11 +358,11 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
   if (NEW_LOOK) {
     // woods: dense mixed canopy (the Raj Bhavan hill at Dona Paula, Altinho's slopes), with coconut palms through it
     if (REAL) { yield* place(both(() => leafyGeo(0x4e8034)), (yield* spots('F', 1.6)), [0.8, 1.35]); yield* place(both(() => mangoGeo()), (yield* spots('F', 1.0)), [0.8, 1.2]); yield* place(both(() => leafyGeo(0x669a3e)), (yield* spots('F', 1.2)), [0.7, 1.2]); }
-    else { yield* place(both(() => leafyGeo(0x5e963c)), (yield* spots('F', 2.6)), [0.8, 1.35]); yield* place(both(() => leafyGeo(0x76aa45)), (yield* spots('F', 1.2)), [0.7, 1.2]); } yield* place(palm2Geo(), (yield* spots('F', 0.5)), [0.95, 1.3]); yield;
+    else { yield* place(both(() => leafyGeo(0x5e963c)), (yield* spots('F', 2.6)), [0.8, 1.35]); yield* place(both(() => leafyGeo(0x76aa45)), (yield* spots('F', 1.2)), [0.7, 1.2]); } yield* place(palmLevels(), (yield* spots('F', 0.5)), [0.95, 1.3]); yield;
   } else yield* place(treeGeo(3.5, 3.4, 0x467a3a), (yield* spots('F', 2)), [0.8, 1.4]); yield;
   yield* place(REAL ? both(() => mangroveGeo()) : treeGeo(1.2, 2.4, 0x2a4a30), (yield* spots('M', 1)), [0.7, 1.1]); yield;   // the mangroves along the creeks
   // coconut palms over the open ground and along the sand, flowering bushes in the gardens
-  yield* place(NEW_LOOK ? palm2Geo() : palmGeo(), [...(yield* spots('G', 0.35)), ...(yield* spots('S', 0.06)), ...(yield* spots('B', 0.06))], [0.9, 1.25]); yield;   // a few palms on the sand: Miramar is open beach, casuarinas behind it
+  yield* place(NEW_LOOK ? palmLevels() : palmGeo(), [...(yield* spots('G', 0.35)), ...(yield* spots('S', 0.06)), ...(yield* spots('B', 0.06))], [0.9, 1.25]); yield;   // a few palms on the sand: Miramar is open beach, casuarinas behind it
   yield* place(bushGeo(), (yield* spots('G', 0.9)), [0.8, 1.2]); yield;
   // shade trees in the gardens and open plots, and tufts of tall grass everywhere green
   if (REAL) {   // shade trees: mangoes and other broadleaves in the yards, and now and then a great banyan
@@ -397,7 +416,7 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
     if (rnd() < 0.25 && (q2 = spot(() => 2 + rnd() * 2, 1.3))) yt.push([q2[0], q2[1]]);
     if (rnd() < 0.3 && (q2 = spot(() => 1.1, 0.8))) ys[Math.floor(rnd() * 4)].push([q2[0], q2[1], q2[2] + Math.PI / 2]);
   }
-  yield* place(NEW_LOOK ? palm2Geo() : palmGeo(), yp, [0.8, 1.15]); yield;
+  yield* place(NEW_LOOK ? palmLevels() : palmGeo(), yp, [0.8, 1.15]); yield;
   yield* place(bushGeo(), yb, [0.55, 0.9]); yield;
   yield* place(tulsiGeo(), yt, [0.95, 1.05], false); yield;
   for (const [k, c] of [0xc8302a, 0x2a5fb0, 0xf2f0e8, 0x3a3a3c].entries()) yield* place(scooterGeo(c), ys[k], [1, 1], false);

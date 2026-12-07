@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { Ground, T, type PanjimData } from './data';
 import { buildTerrain, buildWater, buildStreams, groundShade } from './terrain';
 import { roadSteps, StreetIndex } from './roads';
-import { buildBuildings, BuildingIndex, cullChunks } from './buildings';
+import { buildBuildings, BuildingIndex, cullChunks, lodBuildings } from './buildings';
 import { treeSteps } from './trees';
 import { paintMap } from '../ui/minimap';
 import type { LazyChunks } from './lazy';
@@ -93,11 +93,14 @@ export class Neighbours {
     return out;
   }
 
+  /** Each block's squares of houses in full near the camera, their light version further off (world/buildings.ts). */
+  lodBuildings(cam: THREE.Vector3) { for (const n of this.live.values()) if (n.group.visible) lodBuildings(n.blds.group, cam.x - n.ox, cam.y, cam.z - n.oz); }
+
   /** Phones: each block's squares of trees in their fine make where `fine` (world metres, the game's frame) says so. */
-  treeDetail(fine: (x: number, z: number) => boolean) {
+  treeDetail(fine: (x: number, z: number) => boolean, farOff: (x: number, z: number) => boolean = () => false) {
     for (const n of this.live.values()) for (const m of n.trees.children) {
       const c = m.userData.cell as [number, number] | undefined, lod = m.userData.lod as THREE.BufferGeometry[] | undefined;
-      if (c && lod && m.visible) { const f = fine(c[0] + n.ox, c[1] + n.oz); (m as THREE.Mesh).geometry = f ? lod[1] : lod[0]; m.castShadow = f; }
+      if (c && lod && m.visible) { const f = fine(c[0] + n.ox, c[1] + n.oz); (m as THREE.Mesh).geometry = f ? lod[1] : farOff(c[0] + n.ox, c[1] + n.oz) ? lod[2] ?? lod[0] : lod[0]; m.castShadow = f; }
     }
   }
 

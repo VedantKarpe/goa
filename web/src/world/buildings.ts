@@ -339,6 +339,10 @@ export function buildBuildings(d: PanjimData, g: Ground, segs: { ax: number; az:
   const buckets = new Map<number, THREE.BufferGeometry[]>(), list: Building[] = [];
   const jobs = new Map<THREE.BufferGeometry[], (() => void)[]>();
   const jobsFor = (bk: THREE.BufferGeometry[]) => { let j = jobs.get(bk); if (!j) jobs.set(bk, j = []); return j; };
+  // each square's light version, drawn from 500 m off: the houses' shells, roofs and landmark forms, without the porches,
+  // balconies, water tanks and roof kit nobody can make out from there (they were most of a far square's triangles)
+  const loBuckets = new Map<THREE.BufferGeometry[], THREE.BufferGeometry[]>();
+  const loOf = (bk: THREE.BufferGeometry[]) => { let l = loBuckets.get(bk); if (!l) loBuckets.set(bk, l = []); return l; };
   let geos: THREE.BufferGeometry[] = [];
   const fq = d.places.find(q => q[0] === 'Fontainhas'), QX = (fq?.[1] ?? -99) * T, QZ = (fq?.[2] ?? -99) * T, QR = 180;
   const roofFlat = new THREE.Color(REAL ? 0xaba8a0 : 0xb8b2a4), roofTile = new THREE.Color(0xa8432a), white = new THREE.Color(0xfaf8f2), ochre = new THREE.Color(0xecd6a0);
@@ -419,7 +423,7 @@ export function buildBuildings(d: PanjimData, g: Ground, segs: { ax: number; az:
     if (modern && style !== 'modern' && !ov?.color) wall.set(BLOCK_COLS[(idx * 7 + p.length) % BLOCK_COLS.length]).lerp(LIME, 0.1);
     const into = geos;   // this building's square
     jobsFor(geos).push(() => {
-      const geos = into;
+      const geos = into, loL = loOf(into), k0 = geos.length;
     const shape = new THREE.Shape(p.map(([x, z]) => new THREE.Vector2(x, -z)));
       const geo = new THREE.ExtrudeGeometry(shape, { depth: h + (base - lo) + 1.5, bevelEnabled: false });   // down to 1.5 m below the lowest corner, so slopes never show a gap
       geo.rotateX(-Math.PI / 2); geo.translate(0, lo - 1.5, 0);
@@ -450,7 +454,8 @@ export function buildBuildings(d: PanjimData, g: Ground, segs: { ax: number; az:
       }
       const cx = p.reduce((a, q) => a + q[0], 0) / p.length, cz = p.reduce((a, q) => a + q[1], 0) / p.length;
       if (look) civicForm(geos, { cls, rec, name: rec?.[4] || nm?.[1] || '', p, base, h, area, idx, wall, roof: roofCol, look, g, street: segs.length ? streetDist : () => 99 });
-      else if (NEW_LOOK && !kind && style !== 'church' && style !== 'temple' && convex(p) && p.length <= 8) {
+      const k1 = geos.length;   // (from here: the small details, near only)
+      if (!look && NEW_LOOK && !kind && style !== 'church' && style !== 'temple' && convex(p) && p.length <= 8) {
         const flats = style === 'modern' || storeys >= 3 && area > 250;
         if (flats || area < 700) goanDetails(geos, p, base, h, storeys, flats, front, tiled ? roofTile : roofFlat, idx, fd);
         if (!tiled && !flats && area > 40 && area < 700) {   // a flat concrete roof: the black water tank, and on some a stair room
@@ -464,6 +469,7 @@ export function buildBuildings(d: PanjimData, g: Ground, segs: { ax: number; az:
         const hasParapet = detailed && flats, hasTank = detailed && !flats && area > 40 && area < 700;   // what goanDetails already put up there
         roofKit(geos, p, base + h, hasTank ? 0 : area, idx, !hasParapet);
       }
+      const k2 = geos.length;   // (from here: the church fronts, temple towers and modern blocks' forms, far too)
       if (style === 'church') {
         // as St. Inez and the Panjim chapels: a white baroque front at the end of the nave, a scrolled gable with a cross
         // in the middle and a small bell tower either side
@@ -513,6 +519,7 @@ export function buildBuildings(d: PanjimData, g: Ground, segs: { ax: number; az:
           }
         }
       }
+      for (let i = k0; i < k1; i++) loL.push(geos[i]); for (let i = k2; i < geos.length; i++) loL.push(geos[i]);
     });
     let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9;
     for (const [x, z] of p) { x0 = Math.min(x0, x); z0 = Math.min(z0, z); x1 = Math.max(x1, x); z1 = Math.max(z1, z); }
@@ -529,17 +536,30 @@ export function buildBuildings(d: PanjimData, g: Ground, segs: { ax: number; az:
       if (!bucket.length) return;
       const merged = mergeGeometries(bucket, false);
       if (!merged) { console.warn('buildings: a square could not be merged', k, bucket.length); return; }
+      const loList = (loBuckets.get(all) ?? []).filter(gg => gg && gg.attributes?.position && gg.attributes.position.count > 0);
+      const loMerged = loList.length && loList.length < bucket.length ? mergeGeometries(loList, false) : null;
       for (const gg of bucket) gg.dispose();
-      all.length = 0;
+      all.length = 0; loBuckets.delete(all);
       const mesh = new THREE.Mesh(merged, mat);
       mesh.castShadow = true; mesh.receiveShadow = true;
       const chunk = new THREE.Group(); chunk.add(mesh);
+      if (loMerged) { const far = new THREE.Mesh(loMerged, mat); far.castShadow = true; far.receiveShadow = true; far.visible = false; chunk.add(far); chunk.userData.lod = [mesh, far]; }
       if (!NEW_LOOK) chunk.add(new THREE.LineSegments(new THREE.EdgesGeometry(merged, 35), ink));
       chunk.userData.cx = cx; chunk.userData.cz = cz;
       group.add(chunk);
     });
   }
   return { group, list, lazy };
+}
+
+/** Each square of houses near the camera (within `r` m, the camera at (x, y, z) in the group's own metres) in full,
+ *  the rest in their light version. */
+export function lodBuildings(group: THREE.Group, x: number, y: number, z: number, r = 500) {
+  for (const c of group.children) {
+    const l = c.userData.lod as THREE.Mesh[] | undefined; if (!l || !c.visible) continue;
+    const near = Math.hypot((c.userData.cx as number) - x, (c.userData.cz as number) - z, y * 0.5) < r + 150;   // (a square's middle; 150: half a square)
+    if (l[0].visible !== near) { l[0].visible = near; l[1].visible = !near; }
+  }
 }
 
 /** A grid over the buildings, so walking into one is a quick check. */

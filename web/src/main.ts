@@ -7,7 +7,7 @@ import { buildTerrain, groundShade, buildWater, buildStreams, waterTime } from '
 import { buildRoads, StreetIndex } from './world/roads';
 import { buildBridges } from './world/bridges';
 import { buildHorizon, lightHorizon, buildOverview } from './world/horizon';
-import { buildBuildings, BuildingIndex, windowsLit, cullChunks } from './world/buildings';
+import { buildBuildings, BuildingIndex, windowsLit, cullChunks, lodBuildings } from './world/buildings';
 import type { LazyChunks } from './world/lazy';
 import { buildTrees, farTrees } from './world/trees';
 import { canopyAmount } from './world/canopy';
@@ -947,7 +947,8 @@ async function start() {
       const far = cullFar, near = 320;
       cullInstances(LIGHT ? 380 : 520); map.loadedR = far;
       lazyFar = far;   // the squares coming into view are built a few at a time, every frame (below)
-      cullChunks(blds.group, px, pz, far); for (const sq of roads.group.children) cullChunks(sq, px, pz, far + 250);
+      cullChunks(blds.group, px, pz, far); lodBuildings(blds.group, rig.camera.position.x, rig.camera.position.y, rig.camera.position.z); for (const sq of roads.group.children) cullChunks(sq, px, pz, far + 250);
+      nbrs?.lodBuildings(rig.camera.position);   // houses: near, every porch and tank; far, the light version
       { const overview = plane.flying && plane.above > 500; terrain.visible = blds.group.visible = roads.group.visible = !overview; }
       canopyAmount.value = plane.flying ? 1 - Math.max(0, Math.min(1, (plane.above - 450) / 70)) : 1;   // the woods' crowns on the flat land, gone in the overview   // over 500 m the map below, not a little disc of 3D ground under the plane   // the streets, square by square
       if (starGroup) cullChunks(starGroup, px, pz, Math.min(far, 900));   // Christmas stars near the child
@@ -970,15 +971,16 @@ async function start() {
       const tcx = (bx + px) / 2, tcz = (bz + pz) / 2, treeR = treeFar ? Math.min(treeFar * (LIGHT ? 1.6 : 1.15), Math.max(treeFar, half + 220)) : 0;   // (the far canopies start past the plane, small on screen)
       // (each 240 m square is drawn while any of it is inside the ring: its trees fade out tree by tree on the graphics card)
       // the squares of trees close to the camera's nearest ground or to the child in their fine make, the rest coarse
+      const camP = rig.camera.position, farOff = (x: number, z: number) => Math.hypot(x - camP.x, z - camP.z, camP.y * 0.4) > 450 + 170;   // (a square's middle; 170: half a square) past this, the trees' far kind
       const fine = (x: number, z: number) => Math.hypot(x - bx, z - bz) < (LIGHT ? 240 : 320) || Math.hypot(x - px, z - pz) < (LIGHT ? 180 : 260);
       const groundReady = terrain.userData.ready as (x: number, z: number, half: number) => boolean;   // (trees wait for their ground)
-      for (const m of treeGroup.children) { const c = m.userData.cell as [number, number] | undefined; if (!c) continue; m.visible = Math.hypot(c[0] - tcx, c[1] - tcz) < treeR + 170 && groundReady(c[0], c[1], 119); const lod = m.userData.lod as THREE.BufferGeometry[] | undefined; if (lod && m.visible) { const f = fine(c[0], c[1]); (m as THREE.Mesh).geometry = f ? lod[1] : lod[0]; m.castShadow = f; } }   // (only the near trees cast shadows: the rest were half the frame's triangles again in the shadow pass)
+      for (const m of treeGroup.children) { const c = m.userData.cell as [number, number] | undefined; if (!c) continue; m.visible = Math.hypot(c[0] - tcx, c[1] - tcz) < treeR + 170 && groundReady(c[0], c[1], 119); const lod = m.userData.lod as THREE.BufferGeometry[] | undefined; if (lod && m.visible) { const f = fine(c[0], c[1]); (m as THREE.Mesh).geometry = f ? lod[1] : farOff(c[0], c[1]) ? lod[2] ?? lod[0] : lod[0]; m.castShadow = f; } }   // (only the near trees cast shadows: the rest were half the frame's triangles again in the shadow pass)
       // far off, the simple canopies: from just inside where the full trees end, out to the haze (none above 500 m: the overview)
       const farTree = plane.flying && plane.above > 500 ? 0 : far;
       farTrees.eye.value.set(tcx, tcz); farTrees.near.value = treeR; farTrees.band.value = LIGHT ? 90 : 130;   // the graphics card folds away the canopies nearer than this
       for (const m of (treeGroup.userData.far as THREE.Group).children) { const c = m.userData.cell as [number, number]; m.visible = farTree > 0 && Math.hypot(c[0] - px, c[1] - pz) < farTree + 680; }   // (none at all over 500 m)
       nbrs?.update(px, pz, far, treeR + 170, far + 400, plane.flying && plane.above > 500 ? 0 : far, [tcx, tcz]);
-      nbrs?.treeDetail(fine);
+      nbrs?.treeDetail(fine, farOff);
       sharp?.update(px, pz, plane.flying && plane.above > 350);
       for (const gr of smallStuff) for (const o of gr.children) o.visible = Math.hypot(o.position.x - px, o.position.z - pz) < near || o.position.lengthSq() === 0;
     }
