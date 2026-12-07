@@ -12,6 +12,7 @@ import { titosAt } from './titosSpot';
 import { damAt } from './selaulimSpot';
 import { stationsOn } from './stations';
 import { dudhsagarAt } from './dudhsagar';
+import { tambdiSurlaAt } from './tambdiSurlaSpot';
 
 /** Miramar's sand (world tile centres): the base game uses it for the place pin and the beach cows. */
 export function beachSand(d: PanjimData): [number, number][] {
@@ -39,6 +40,7 @@ export function areas(d: PanjimData): AreaEntry[] {
     const tl2 = titosAt(d); if (tl2) out.push({ name: "Tito's Lane", ...tl2, r: 450, load: () => import('./titos') });
     for (const st of stationsOn(d)) out.push({ name: st.name + ' station', x: st.x, z: st.z, r: 600, load: () => import('./stations').then(m => ({ build: (ctx: Parameters<typeof m.build>[0]) => m.build(ctx, st.name) })) });
     const ds = dudhsagarAt(d); if (ds) out.push({ name: 'Dudhsagar Falls', ...ds, r: 900, load: () => import('./dudhsagar') });
+    const ts = tambdiSurlaAt(d); if (ts) out.push({ name: 'Tambdi Surla', x: ts.x, z: ts.z, r: 700, load: () => import('./tambdisurla') });
     return out;
   }
   const fq = place('Fontainhas');

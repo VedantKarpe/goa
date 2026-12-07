@@ -46,6 +46,7 @@ import { Music } from './systems/music';
 import { areas as areaList } from './areas/registry';
 import { sfx, unlockAudio, setSound, isSoundOn } from './systems/sfx';
 import { loadModels, rawModel } from './world/models';
+import { tambdiSurlaAt, clearCompound } from './areas/tambdiSurlaSpot';
 import { Boats } from './entities/boats';
 import { Pumps } from './entities/pumps';
 import { Bikes } from './entities/bikes';
@@ -123,11 +124,14 @@ async function start() {
   const og = oldGoaAt(d);   // Old Goa's churches: their own models, not the map's plain boxes
   const ogSpots = og ? [og.bomJesus, og.se, og.assisi, og.arch] : [];
   if (og && !d.places.some(p => p[0] === 'Old Goa')) d.places.push(['Old Goa', og.centre.x / T, og.centre.z / T]);
+  const tsm = tambdiSurlaAt(d);   // the Mahadev temple, Tambdi Surla: its own model (areas/tambdisurla.ts), not the map's plain block
+  if (tsm && !d.places.some(p => p[0] === 'Tambdi Surla')) d.places.push(['Tambdi Surla', tsm.x / T, tsm.z / T]);
   const tl = titosAt(d); if (tl && !d.places.some(p => p[0] === "Tito's Lane")) d.places.push(["Tito's Lane", tl.x / T, tl.z / T]);
   const plain = { ...d, b: d.b.filter(([f]) => {
     let cx = 0, cy = 0; for (let i = 0; i < f.length; i += 2) { cx += f[i]; cy += f[i + 1]; } cx /= f.length / 2; cy /= f.length / 2;
     if (kf && Math.hypot(cx * T - kf.x, cy * T - kf.z) < KF_R + 5) return false;
     if (ogSpots.some(o => Math.hypot(cx * T - o.x, cy * T - o.z) < o.r)) return false;
+    if (tsm && Math.hypot(cx * T - tsm.x, cy * T - tsm.z) < 16) return false;
     { const ch = d.rows[Math.floor(cy)]?.[Math.floor(cx)]; if (ch === 'S' || ch === 'B') return false; }   // nothing built on the beach sand (the shacks are their own)
     return !lmBox.some(([x0, x1, y0, y1]) => cx > x0 && cx < x1 && cy > y0 && cy < y1);
   }) };
@@ -166,6 +170,7 @@ async function start() {
     }
   }
   const treeGroup = buildTrees(d, g, bi, si, blds.list, d.piece ? [d.piece.c * d.W * T, -d.piece.r * d.H * T] : [0, 0]); scene.add(treeGroup);   // (where this piece lies in Goa: its trees match the neighbours' view of them)
+  if (tsm) { clearCompound(tsm, treeGroup); if (treeGroup.userData.far) clearCompound(tsm, treeGroup.userData.far as THREE.Object3D); }   // the temple's lawn: no forest on it
   // the scenery that never moves, placed once instead of every frame (world/freeze.ts): the stutter flying over towns
   scene.matrixAutoUpdate = false; scene.updateMatrix();   // (the scene itself never moves: else it forces all of the below to update every frame)
   freeze(treeGroup); freeze(terrain); freeze(blds.group); freeze(roads.group);

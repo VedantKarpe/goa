@@ -54,5 +54,11 @@ export function model(name: ModelName, size: { height?: number; length?: number 
   g.add(c); return g;
 }
 
+/** A model only some areas use (a landmark of its own): downloaded the first time one is needed, then kept. */
+export async function loadModel(name: ModelName): Promise<THREE.Group | null> {
+  if (!cache.has(name)) cache.set(name, await loadOne(name));
+  return cache.get(name)!.clone(true);
+}
+
 /** A copy of a model as it was built: metres, its origin where the Blender script put it (for landmarks, their map point). */
 export function rawModel(name: ModelName): THREE.Group | null { const t = cache.get(name); return t ? t.clone(true) : null; }
