@@ -45,7 +45,7 @@ import { Ambience } from './systems/ambience';
 import { Music } from './systems/music';
 import { areas as areaList } from './areas/registry';
 import { sfx, unlockAudio, setSound, isSoundOn } from './systems/sfx';
-import { loadModels, rawModel } from './world/models';
+import { loadModels, loadLandmarks, rawModel } from './world/models';
 import { tambdiSurlaAt, clearCompound, walkOnly, forestAround } from './areas/tambdiSurlaSpot';
 import { widenBeaches } from './world/beachSand';
 import { Boats } from './entities/boats';
@@ -86,7 +86,9 @@ import { Happenings, rainbow } from './systems/happenings';
 
 async function start() {
   showLoader();
-  const [d] = await Promise.all([loadPanjim(f => loaderBar(f * 55)), loadModels()]);
+  const shared = loadModels();   // (the people, the bus and the plants: downloaded while the map comes)
+  const d = await loadPanjim(f => loaderBar(f * 55));
+  await Promise.all([shared, loadLandmarks(d.lm.map(l => l.name))]);   // then only the landmarks this map has
   await loaderStep(58, 'Laying the roads…');
   if (d.piece) { const t0 = performance.now(); widenBeaches(d); console.info('beaches widened', Math.round(performance.now() - t0), 'ms'); }   // the sea beaches as wide as they really are (the map's sand is too thin)
   const g = new Ground(d);

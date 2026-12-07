@@ -70,8 +70,15 @@ async function loadOne(name: ModelName): Promise<THREE.Group> {
   return out;
 }
 
-export async function loadModels(): Promise<void> {
-  await Promise.all(['pilot', 'bus', 'child', ...LANDMARKS, ...PLANTS].map(async n => { try { cache.set(n, await loadOne(n)); } catch (e) { console.warn('model', n, e); } }));
+/** The models every map uses (the people, the bus, the plants). Landmarks come with loadLandmarks, once the map says
+ *  which stand on it: away from Panjim the city's ten (about 2.2 MB) aren't downloaded at all. */
+export async function loadModels(names: readonly string[] = ['pilot', 'bus', 'child', ...PLANTS]): Promise<void> {
+  await Promise.all(names.filter(n => !cache.has(n)).map(async n => { try { cache.set(n, await loadOne(n)); } catch (e) { console.warn('model', n, e); } }));
+}
+
+/** The landmark models a map places (its `lm` list): only those, so a piece of Goa without them doesn't download them. */
+export function loadLandmarks(names: readonly string[]): Promise<void> {
+  return loadModels([...new Set(names)].filter(n => (LANDMARKS as readonly string[]).includes(n) && n !== 'atalsetu'));   // (Atal Setu is built from its plan, not the model)
 }
 
 /** A copy of a model, sized so it is `height` metres tall (or `length` long), standing on y = 0. */
