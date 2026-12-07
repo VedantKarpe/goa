@@ -74,6 +74,11 @@ import { closeTop, backCloses } from './ui/closers';
 import { SkyRings } from './ui/skyRings';
 import { FallSpray } from './world/falls';
 import { Railways } from './world/railways';
+import { Weather, goaMinutes } from './systems/weather';
+import { Clouds } from './world/clouds';
+import { Birds } from './entities/birds';
+import { Trawlers } from './entities/trawlers';
+import { Airliners } from './entities/airliners';
 
 async function start() {
   showLoader();
@@ -470,8 +475,16 @@ async function start() {
   ferries.onBoard = f => { if (bikes.riding) bikes.park(px, pz); if (drive.riding) { drive.park(); child.obj.visible = true; } passport.give('ferry'); sfx.honk(); hud.whisper(`All aboard the ${f.name}! Free for people on foot, patrao. Hold the railing.`, 6, true); };
   ferries.onLanded = (x, z) => { for (let r = 0; r < 80; r += 3) for (let a = 0; a < 6.28; a += r ? 3 / r : 7) { const qx = x + Math.cos(a) * r, qz = z + Math.sin(a) * r; if (move.free(qx, qz) && !g.isWet(qx, qz)) { px = qx; pz = qz; hud.whisper('Across the river! Mind the step, patrao.', 4, true); return; } } };
   // the monsoon: rain from June to September, or any time with ☔
-  const rain = new Rain(); scene.add(rain.obj); rain.set(monsoon());
-  btn('bRain', () => { rain.set(!rain.on); hud.whisper(rain.on ? 'Monsoon! Paus ailo, the rain has come. Everything turns green and every road becomes a river.' : 'The rain stops. Steam rises off the roads.', 5, true); });
+  const rain = new Rain(); scene.add(rain.obj);
+  // the live weather over Goa (systems/weather.ts): rain when it really rains, the clouds, the wind, the haze, storms;
+  // the ☔ button still makes it rain (or stop) whatever the sky says
+  const weather = new Weather(); let rainByHand = false;
+  const clouds = new Clouds(), birds = new Birds(d, g), trawlers = new Trawlers(d, g), airliners = new Airliners(d);
+  scene.add(birds.group, trawlers.group, clouds.mesh, airliners.group);
+  const applyWeather = () => { const w = weather.now; if (!rainByHand) rain.set(weather.raining); clouds.cover = w.cloud; clouds.wind = w.wind; clouds.windTo = w.windTo; clouds.heavy = weather.raining ? 1 : w.cloud > 0.8 ? 0.4 : 0; };
+  weather.onChange = applyWeather; applyWeather(); weather.start(); airliners.start();
+  void monsoon;
+  btn('bRain', () => { rainByHand = true; rain.set(!rain.on); hud.whisper(rain.on ? 'Monsoon! Paus ailo, the rain has come. Everything turns green and every road becomes a river.' : 'The rain stops. Steam rises off the roads.', 5, true); });
   btn('bAuto', () => {
     if (!drive.riding) return;
     if (drive.auto) { drive.auto = null; hud.whisper('Auto drive off. You have the wheel.', 2); return; }
@@ -549,7 +562,7 @@ async function start() {
   const smallStuff = [bikes.group, cows.group, pumps.group, traffic.group, drive.group, pets.group];   // (people show and hide themselves)
   const shopTag = document.createElement('div'); shopTag.id = 'shopTag'; document.body.appendChild(shopTag);
   shopTag.style.cssText = 'position:fixed;left:50%;top:14px;transform:translateX(-50%);background:#7a1e1ee6;color:#fff4d8;font:600 14px Georgia,serif;padding:4px 12px;border-radius:6px;border:2px solid #f2c230;display:none;pointer-events:none;z-index:5';
-  (window as unknown as { rk: unknown }).rk = { rail, spray, disc, blist: blds.list, segs: roads.segs, farTrees, treeGroup, places2, nbrs, nbStats, plane, ferries, bubbles, guide, passport, get walkTo() { return walkTo; }, look, rentals, areaMgr, cows, THREE, d, g, si, bi, signals, scene, renderer, rig, child, day, traffic, people, quests, st, move, get drive() { return drive; }, carStep: (x: number, z: number, dx: number, dz: number) => carStep(x, z, dx, dz), get pos() { return [px, pz]; }, set pos(v: number[]) { px = v[0]; pz = v[1]; } };
+  (window as unknown as { rk: unknown }).rk = { weather, clouds, birds, trawlers, airliners, rail, spray, disc, blist: blds.list, segs: roads.segs, farTrees, treeGroup, places2, nbrs, nbStats, plane, ferries, bubbles, guide, passport, get walkTo() { return walkTo; }, look, rentals, areaMgr, cows, THREE, d, g, si, bi, signals, scene, renderer, rig, child, day, traffic, people, quests, st, move, get drive() { return drive; }, carStep: (x: number, z: number, dx: number, dz: number) => carStep(x, z, dx, dz), get pos() { return [px, pz]; }, set pos(v: number[]) { px = v[0]; pz = v[1]; } };
   // (development only: ?audit=r0c0,r1c0,...: run the roads/buildings/ground audit on each piece in turn, results to the local receiver)
   if (import.meta.env.DEV && location.search.includes('audit=')) setTimeout(async () => {
     const list = (new URLSearchParams(location.search).get('audit') ?? '').split(',').filter(Boolean), src = localStorage.getItem('goaAuditSrc');
@@ -568,7 +581,7 @@ async function start() {
   const STARTS = [...((d as { start?: string[] }).start ?? []), 'Church Square', 'Miramar', 'Fontainhas', 'Campal', 'Panjim Bazaar', 'Altinho', 'Patto'];
   let dayNo = 0;   // days played (kept in the save on this device)
   let travellingNow = () => false, persist2: (key: string, x: number, z: number) => void = () => {};
-  if (saved) { dayNo = saved.day; if (!arrive) day.min = saved.min; }
+  if (saved) { dayNo = saved.day; if (!arrive) day.min = goaMinutes(); }   // the day picks up at Goa's own time of day (then runs at the game's pace)
   const startDay = (first: boolean, before = '') => {
     const pool = d.places.filter(q => STARTS.includes(q[0]) || q[0] === 'Miramar'), pick = pool[Math.floor(Math.random() * pool.length)];
     let name = pick?.[0] ?? 'Church Square'; const p = first ? pick : null;
@@ -595,7 +608,7 @@ async function start() {
     px = x; pz = z; day.min = Math.min(day.min + 10, 1439);   // the ride takes ten minutes
     hud.whisper(`The pilot drops you at ${p.name}. "Thirty rupees, patrao. Okay okay, for you twenty." ${p.note}`, 6, true);
   };
-  if (!saved) day.min = 15 * 60;   // start in the afternoon: a little daylight to explore before dusk
+  if (!saved) day.min = goaMinutes();   // the day starts at Goa's own time of day
   startDay(true);
   // the rest of the save: stamps, the places visited and the map seen here, the points, and where you were
   if (saved) {
@@ -707,6 +720,11 @@ async function start() {
     if (title) rig.turn(dt * 0.07);   // the start screen: the camera circles slowly
     photo.update(dt); rain.update(dt, rig.camera.position); look.wet += ((rain.on ? 1 : 0) - look.wet) * Math.min(1, dt * 0.5); day.wet = look.wet;
     const night = day.night;
+    // the sky and the sea: the weather, clouds, birds, the trawlers, the airliners. On the ground the clouds, boats and
+    // planes are drawn with the far land behind everything (the camera's reach is short there); flying, among the rest
+    { const far = look.far ?? scene, sky = plane.flying ? scene : far;
+      if (clouds.mesh.parent !== sky) sky.add(clouds.mesh); if (trawlers.group.parent !== sky) sky.add(trawlers.group); if (airliners.group.parent !== far) far.add(airliners.group);
+      weather.update(dt); clouds.update(dt, px, pz, day.min); birds.update(dt, px, pz, night); trawlers.update(dt, px, pz, night); airliners.update(dt, rig.camera.position); }
     // a night passes three times faster than a day
     day.rate = goldenWas ? 0 : night ? 3 : 2;   // (held still at golden hour while the camera is open)
     let speed = 0;
@@ -859,6 +877,7 @@ async function start() {
     if (input.tiltDelta) { rig.tiltBy(input.tiltDelta); input.tiltDelta = 0; }
     if (input.zoomDelta) { zoomOrClimb(input.zoomDelta); input.zoomDelta = 0; }
     rig.update(dt, child.obj.position, app.clientWidth / Math.max(1, app.clientHeight));
+    if (plane.flying && rig.camera.far < 9000) { rig.camera.far = 9000; rig.camera.updateProjectionMatrix(); }   // flying: out to the clouds and the boats at sea
     if (shake > 0.01) { rig.camera.position.x += (Math.random() - 0.5) * shake; rig.camera.position.y += (Math.random() - 0.5) * shake; shake *= Math.pow(0.02, dt); }
     // the sun follows the child so its shadows are always sharp where you are
     // the sun crosses from east (morning) to west (evening), low early and late
@@ -878,7 +897,8 @@ async function start() {
     let cullFar = (Math.max(900, camD * 4.5) * (NEW_LOOK ? 1.4 : 1) + 150) * (LIGHT ? 0.72 : 1);   // the town is drawn out to here (phones: less far)
     if (plane.flying && plane.above > 350) cullFar = Math.min(cullFar, plane.above > 500 ? 80 : LIGHT ? 1400 : 2600);   // high up the overview shows the ground: less 3D under the plane, and above 500 m only the plane itself
     if (plane.flying) fog.near = Math.max(fog.near, camRaw * 1.2);   // high up: the haze starts further out, so the taluka shows
-    fog.far = horizon ? 2 * Math.max(cullFar, camRaw * 4) - fog.near : cullFar - 150;   // with the far land behind, the haze is half way at the town's edge (look.ts bends the rest)
+    fog.far = horizon ? 2 * Math.max(cullFar, camRaw * 4) - fog.near : cullFar - 150;
+    { const hz = Math.max(0.5, Math.min(1, weather.now.vis / 15000)); fog.near *= hz; fog.far *= 0.4 + 0.6 * hz; }   // thick air: the haze closes in   // with the far land behind, the haze is half way at the town's edge (look.ts bends the rest)
     if (horizon) { lightHorizon(horizon, day.dark, look.dusk); look.setClip(px, pz, cullFar); }
     let near = '', nd = 1e9;
     for (const p of places) { const dd = Math.hypot(p.X - px, p.Z - pz); if (dd < nd) { nd = dd; near = p.n; } }
