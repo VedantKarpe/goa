@@ -80,6 +80,7 @@ import { Clouds } from './world/clouds';
 import { Birds } from './entities/birds';
 import { Trawlers } from './entities/trawlers';
 import { Airliners } from './entities/airliners';
+import { Happenings, rainbow } from './systems/happenings';
 
 async function start() {
   showLoader();
@@ -315,6 +316,7 @@ async function start() {
       const ICON: Record<string, string> = { c: '⛪', h: '🛕', m: '🕌', o: '🙏' };
       map.worship = wj.places.map(([name, rel, la, lo]) => ({ name, icon: ICON[rel] ?? '🙏', x: (lo - clon) * kx + d.W * T / 2, z: (clat - la) * ky + d.H * T / 2 }))
         .filter(w => w.x > 0 && w.z > 0 && w.x < d.W * T && w.z < d.H * T && !known.some(a => Math.hypot(a.x - w.x, a.z - w.z) < 80));
+      happenings.replan();   // today's weddings, feasts and zatras need these churches and temples
     }).catch(() => { /* no list: the trail's places only */ });
     spray.clearTrees(treeGroup); if (treeGroup.userData.far) spray.clearTrees(treeGroup.userData.far as THREE.Object3D);   // bare rock down the big falls
     for (const th of ths) { const here = th.places.filter(p => p.here); passport.addTheme(th.title, here.map(p => ({ id: disc.stampId(p), name: p.name, icon: th.icon }))); map.activities = [...map.activities, ...here.map(p => ({ x: p.x, z: p.z, icon: th.icon, name: p.name }))]; }
@@ -485,6 +487,12 @@ async function start() {
   const weather = new Weather(); let rainByHand = false;
   const clouds = new Clouds(), birds = new Birds(d, g), trawlers = new Trawlers(d, g), airliners = new Airliners(d);
   scene.add(birds.group, trawlers.group, clouds.mesh, airliners.group);
+  // happenings: the day's catch, weddings, feasts, zatras, football, dolphins (systems/happenings.ts), planned each game
+  // day from the real churches, temples and beaches of this map
+  const happenings = new Happenings(d, g, c => people.build(c), () => [...map.activities, ...map.worship]
+    .filter(a => a.icon === '⛪' || a.icon === '🛕').map(a => ({ x: a.x, z: a.z, name: a.name, kind: a.icon === '⛪' ? 'church' as const : 'temple' as const })));
+  happenings.say = t => hud.whisper(t, 7, true); scene.add(happenings.group);
+  const bow = rainbow(); scene.add(bow); let bowT = 0, wasRaining = false, hDay = -1, hLastMin = 0, liveT = 0;
   const applyWeather = () => { const w = weather.now; if (!rainByHand) rain.set(weather.raining); clouds.cover = w.cloud; clouds.wind = w.wind; clouds.windTo = w.windTo; clouds.heavy = weather.raining ? 1 : w.cloud > 0.8 ? 0.4 : 0; };
   weather.onChange = applyWeather; applyWeather(); weather.start(); airliners.start();
   void monsoon;
@@ -566,7 +574,7 @@ async function start() {
   const smallStuff = [bikes.group, cows.group, pumps.group, traffic.group, drive.group, pets.group];   // (people show and hide themselves)
   const shopTag = document.createElement('div'); shopTag.id = 'shopTag'; document.body.appendChild(shopTag);
   shopTag.style.cssText = 'position:fixed;left:50%;top:14px;transform:translateX(-50%);background:#7a1e1ee6;color:#fff4d8;font:600 14px Georgia,serif;padding:4px 12px;border-radius:6px;border:2px solid #f2c230;display:none;pointer-events:none;z-index:5';
-  (window as unknown as { rk: unknown }).rk = { weather, clouds, birds, trawlers, airliners, rail, spray, disc, blist: blds.list, segs: roads.segs, farTrees, treeGroup, places2, nbrs, nbStats, plane, ferries, bubbles, guide, passport, get walkTo() { return walkTo; }, look, rentals, areaMgr, cows, THREE, d, g, si, bi, signals, scene, renderer, rig, child, day, traffic, people, quests, st, move, get drive() { return drive; }, carStep: (x: number, z: number, dx: number, dz: number) => carStep(x, z, dx, dz), get pos() { return [px, pz]; }, set pos(v: number[]) { px = v[0]; pz = v[1]; } };
+  (window as unknown as { rk: unknown }).rk = { happenings, map, weather, clouds, birds, trawlers, airliners, rail, spray, disc, blist: blds.list, segs: roads.segs, farTrees, treeGroup, places2, nbrs, nbStats, plane, ferries, bubbles, guide, passport, get walkTo() { return walkTo; }, look, rentals, areaMgr, cows, THREE, d, g, si, bi, signals, scene, renderer, rig, child, day, traffic, people, quests, st, move, get drive() { return drive; }, carStep: (x: number, z: number, dx: number, dz: number) => carStep(x, z, dx, dz), get pos() { return [px, pz]; }, set pos(v: number[]) { px = v[0]; pz = v[1]; } };
   // (development only: ?audit=r0c0,r1c0,...: run the roads/buildings/ground audit on each piece in turn, results to the local receiver)
   if (import.meta.env.DEV && location.search.includes('audit=')) setTimeout(async () => {
     const list = (new URLSearchParams(location.search).get('audit') ?? '').split(',').filter(Boolean), src = localStorage.getItem('goaAuditSrc');
@@ -728,7 +736,15 @@ async function start() {
     // planes are drawn with the far land behind everything (the camera's reach is short there); flying, among the rest
     { const far = look.far ?? scene, sky = plane.flying ? scene : far;
       if (clouds.mesh.parent !== sky) sky.add(clouds.mesh); if (trawlers.group.parent !== sky) sky.add(trawlers.group); if (airliners.group.parent !== far) far.add(airliners.group);
-      weather.update(dt); clouds.update(dt, px, pz, day.min); birds.update(dt, px, pz, night); trawlers.update(dt, px, pz, night); airliners.update(dt, rig.camera.position); }
+      weather.update(dt); clouds.update(dt, px, pz, day.min);
+      // a new game day (the clock went round midnight, or the first frame): plan its happenings
+      if (hDay < 0 || day.min < hLastMin - 600) { hDay = hDay < 0 ? dayNo : hDay + 1; happenings.plan(hDay); } hLastMin = day.min;
+      happenings.update(dt, waterTime.value, day.min, px, pz, rig.camera.position, night);
+      if ((liveT -= dt) <= 0) { liveT = 1; map.live = happenings.on(day.min).map(h => ({ x: h.x, z: h.z, icon: h.icon, name: h.name })); }
+      // a rainbow when the real rain stops by day (or a light shower with the sun out): opposite the sun, for a while
+      { const r = weather.raining; if (wasRaining && !r) bowT = 240; if (r && weather.now.rain < 1.5 && weather.now.cloud < 0.85) bowT = Math.max(bowT, 30); wasRaining = r;
+        bowT -= dt; const show = bowT > 0 && !night && day.min > 420 && day.min < 1080;
+        bow.visible = show; if (show) { const east = day.min > 720 ? 1 : -1, u = bow.material as THREE.ShaderMaterial; bow.position.set(px + east * 4500, 0, pz - 1200); bow.rotation.set(0, east * Math.PI / 2, 0); u.uniforms.uA.value = Math.min(1, bowT / 30); } } birds.update(dt, px, pz, night); trawlers.update(dt, px, pz, night); airliners.update(dt, rig.camera.position); }
     // a night passes three times faster than a day
     day.rate = goldenWas ? 0 : night ? 3 : 2;   // (held still at golden hour while the camera is open)
     let speed = 0;

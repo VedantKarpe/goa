@@ -234,7 +234,7 @@ export class Minimap {
   private drawSmallMarks(c: CanvasRenderingContext2D, ox: number, oy: number, k: number, W: number, H: number) {
     const R = Math.min(W, H) / 2 - 4;
     c.save(); c.textAlign = 'center'; c.textBaseline = 'middle';
-    const near = [...this.activities, ...this.worship].map(a => ({ a, x: ox + (a.x / T) * k, y: oy + (a.z / T) * k })).filter(q => Math.hypot(q.x - W / 2, q.y - H / 2) < R - 6)
+    const near = [...this.live, ...this.activities, ...this.worship].map(a => ({ a, x: ox + (a.x / T) * k, y: oy + (a.z / T) * k })).filter(q => Math.hypot(q.x - W / 2, q.y - H / 2) < R - 6)
       .sort((p, q) => Math.hypot(p.x - W / 2, p.y - H / 2) - Math.hypot(q.x - W / 2, q.y - H / 2)).slice(0, 8);
     for (const q of near) {
       c.fillStyle = 'rgba(255,248,232,.92)'; c.beginPath(); c.arc(q.x, q.y, 7, 0, Math.PI * 2); c.fill(); c.strokeStyle = '#0a1020'; c.lineWidth = 1; c.stroke();
@@ -261,6 +261,8 @@ export class Minimap {
   activities: { x: number; z: number; icon: string; name: string }[] = [];
   /** Every other named church, chapel, temple and mosque (OpenStreetMap): small marks, named where there is room. */
   worship: { x: number; z: number; icon: string; name: string }[] = [];
+  /** What is going on right now (systems/happenings.ts): a catch landing, a wedding, fireworks... drawn above the rest. */
+  live: { x: number; z: number; icon: string; name: string }[] = [];
   /** While What's on is open, a tap on empty map does not close it. */
   stayOpen = false;
   onClose: () => void = () => {};
@@ -408,6 +410,14 @@ export class Minimap {
         c.fillStyle = 'rgba(255,248,232,.92)'; c.beginPath(); c.arc(x, y, ar, 0, Math.PI * 2); c.fill(); c.strokeStyle = '#0a1020'; c.lineWidth = 1.5; c.stroke();
         c.font = `${ar + 2}px sans-serif`; c.fillStyle = '#000'; c.fillText(a.icon, x, y + 1);
         if (k > 0.9) this.label(c, a.name, x, y + ar + 9, 11, '#fff4d8');   // its name under it (where it fits)
+      }
+      for (const a of this.live) {   // what is on now: a pulsing gold ring round its sign, always named
+        const x = ox + (a.x / T) * k, y = oy + (a.z / T) * k; if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
+        const pr = 15 + Math.sin(performance.now() / 300) * 3;
+        c.fillStyle = 'rgba(242,194,48,.35)'; c.beginPath(); c.arc(x, y, pr, 0, Math.PI * 2); c.fill();
+        c.fillStyle = 'rgba(255,248,232,.95)'; c.beginPath(); c.arc(x, y, 12, 0, Math.PI * 2); c.fill(); c.strokeStyle = '#f2c230'; c.lineWidth = 2.5; c.stroke();
+        c.font = '14px sans-serif'; c.fillStyle = '#000'; c.fillText(a.icon, x, y + 1);
+        this.label(c, a.name, x, y + 24, 11, '#ffe08a');
       }
       if (k > 1.1) for (const a of this.worship) {   // the smaller churches, chapels and temples, once zoomed in a little
         const x = ox + (a.x / T) * k, y = oy + (a.z / T) * k; if (x < -10 || y < -10 || x > W + 10 || y > H + 10) continue;
