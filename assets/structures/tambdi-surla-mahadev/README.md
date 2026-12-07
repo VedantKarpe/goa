@@ -26,10 +26,25 @@ piece `r-1c2`.
 The scale comes from a man sitting on the hall's ledge in the north-side photo. The columns are about as tall as the
 plinth and parapet together.
 
+## Stone colour
+The stone has no texture. Its colour is painted onto each face in `build.py` (`paint()`) and exported as vertex
+colours, which the game keeps (`web/src/world/models.ts`). The painting gives:
+- each block its own shade
+- pale lichen patches, more of them higher up and on the tops of the courses
+- the monsoon's dark stain low on the plinth
+- darker undersides
+
+## Getting there
+The motor road stops up the hill by the cold drink stall, about 230 m from the temple. From there you walk down to
+the gate (the user's top view, Dec 2026). `walkOnly()` turns every road within 230 m into a footpath.
+
+The map had a band of open grass through the site. `forestAround()` makes it forest within 300 m, as the top view
+shows, and the lawn inside the railing is cleared again.
+
 ## Still differs from the photos
-- **No carving:** the reliefs, the elephant-and-chain columns and the lotus ceiling are only blocks, and the stone is
-  flat colours with no texture. Photo textures would be the next step.
-- **Tower too regular:** the tower's miniature shrines are an even pattern. The real ones are worn and irregular.
+- **No carving:** the reliefs, the elephant-and-chain columns and the lotus ceiling are only blocks.
+- **Tower:** the miniature shrines are now a little irregular (some worn, some tops gone), but they still follow
+  a regular plan.
 - **Hall roof:** the cracked, uneven slabs are suggested by darker patches only.
 - **Check with a visitor:** these are guesses that someone on site should confirm.
   - the real height of the tower (8.4 m here)

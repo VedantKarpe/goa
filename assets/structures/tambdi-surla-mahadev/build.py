@@ -46,16 +46,52 @@ def material(n):
     b = next(x for x in m.node_tree.nodes if x.type == 'BSDF_PRINCIPLED')
     b.inputs['Base Color'].default_value = srgb(COLS[n]); b.inputs['Roughness'].default_value = 0.95
     m.diffuse_color = srgb(COLS[n])
+    attr = next((x for x in m.node_tree.nodes if x.type == 'VERTEX_COLOR'), None) or m.node_tree.nodes.new('ShaderNodeVertexColor')
+    attr.layer_name = 'Col'; m.node_tree.links.new(attr.outputs['Color'], b.inputs['Base Color'])
     return m
 
 
 # ---------------------------------------------------------------- a geometry accumulator: one mesh per material
-G = {}   # material -> (verts, faces)
+G = {}   # material -> (verts, faces, face colours)
+_tint = [1.0]   # this block's own shade (set by each primitive: every stone a little different)
+
+STONE = {'basalt', 'basalt_lichen', 'basalt_top', 'figure'}
+LICHEN = (0.62, 0.63, 0.60)   # the pale grey-white lichen patches of the photos (linear)
+MOSS = (0.10, 0.12, 0.07)     # the monsoon's dark green-black stain low on the walls
+
+
+def _noise(x, y, z, s):
+    """A smooth-ish value 0..1 from sines (no textures: the colour is painted per face)."""
+    return 0.5 + 0.25 * math.sin(x * 1.7 / s + 1.3 * math.sin(z * 0.9 / s)) * math.cos(y * 1.3 / s + 0.7 * math.sin(x * 0.6 / s))                + 0.25 * math.sin(z * 2.1 / s + y * 0.8 / s + 2.0)
+
+
+def paint(mat, cx, cy, cz, nz):
+    """A face's colour: its material, this block's shade, lichen patches higher up and on the tops, the monsoon
+    stain low down, and the faces looking down darker."""
+    c = list(srgb(COLS[mat])[:3])
+    if mat in STONE or mat in ('roof', 'roof_top', 'seam'):
+        t = _tint[0]; c = [v * t for v in c]
+        lich = _noise(cx * 1.3 + cz, cy * 1.3 - cz * 0.7, cz * 2.5, 0.35) - (0.52 if mat in ('basalt_top', 'roof', 'roof_top') else 0.62) + 0.06 * cz / 8
+        if lich > 0.0: k = min(0.55, lich * 2.5); c = [a * (1 - k) + b * k for a, b in zip(c, LICHEN)]
+        if mat in STONE and cz < 1.4:   # the plinth: wet half the year
+            k = 0.45 * (1 - cz / 1.4) * (0.6 + 0.8 * _noise(cy, cx, cz, 0.5)); c = [a * (1 - k) + b * k for a, b in zip(c, MOSS)]
+        if nz < -0.5: c = [v * 0.55 for v in c]
+    elif mat in ('paving', 'paving_top'):
+        k = 0.85 + 0.3 * _noise(cx, cy, 0, 1.5) * _tint[0]; c = [v * k for v in c]
+    return tuple(max(0.0, min(1.0, v)) for v in c) + (1.0,)
 
 
 def _add(mat, verts, faces):
-    v, f = G.setdefault(mat, ([], []))
-    o = len(v); v.extend(verts); f.extend([tuple(i + o for i in fc) for fc in faces])
+    v, f, cl = G.setdefault(mat, ([], [], []))
+    o = len(v); v.extend(verts)
+    for fc in faces:
+        f.append(tuple(i + o for i in fc))
+        pts = [verts[i] for i in fc]; n = len(pts)
+        cx, cy, cz = (sum(p[k] for p in pts) / n for k in range(3))
+        a, b, c = pts[0], pts[1], pts[2]
+        ux, uy, uz = b[0] - a[0], b[1] - a[1], b[2] - a[2]; vx, vy, vz = c[0] - a[0], c[1] - a[1], c[2] - a[2]
+        nx, ny, nzz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx; L = math.sqrt(nx * nx + ny * ny + nzz * nzz) or 1
+        cl.append(paint(mat, cx, cy, cz, nzz / L))
 
 
 def stone():
@@ -69,6 +105,7 @@ def frustum(cx, cy, z0, bx, by, h, tx=None, ty=None, mat=None, sx=0.0):
     """A box from z0 to z0+h, half sizes bx,by at the bottom and tx,ty at the top (a box when equal). Its top face
     takes the material's weathered colour. sx shifts the top along x (a sloped front)."""
     mat = mat or stone(); tx = bx if tx is None else tx; ty = by if ty is None else ty
+    _tint[0] = 0.72 + 0.56 * rnd.random()
     z1 = z0 + h
     v = [(cx - bx, cy - by, z0), (cx + bx, cy - by, z0), (cx + bx, cy + by, z0), (cx - bx, cy + by, z0),
          (cx - tx + sx, cy - ty, z1), (cx + tx + sx, cy - ty, z1), (cx + tx + sx, cy + ty, z1), (cx - tx + sx, cy + ty, z1)]
@@ -87,6 +124,7 @@ def boxx(x0, x1, y0, y1, z0, z1, mat=None):
 
 def prism(cx, cy, z0, r, h, n=8, r1=None, mat=None):
     mat = mat or stone(); r1 = r if r1 is None else r1
+    _tint[0] = 0.72 + 0.56 * rnd.random()
     v = []; a0 = math.pi / n
     for i in range(n):
         a = a0 + 2 * math.pi * i / n; v.append((cx + r * math.cos(a), cy + r * math.sin(a), z0))
@@ -98,7 +136,7 @@ def prism(cx, cy, z0, r, h, n=8, r1=None, mat=None):
 
 
 def quad(mat, a, b, c, d):
-    _add(mat, [a, b, c, d], [(0, 1, 2, 3)])
+    _tint[0] = 1.0; _add(mat, [a, b, c, d], [(0, 1, 2, 3)])
 
 
 # ---------------------------------------------------------------- the plan
@@ -141,10 +179,15 @@ def pilasters_y(y0, y1, x, side, z0, z1, every=0.55, w=0.12, out=0.05):
 def kuta(cx, cy, z0, s, mat=None):
     """A miniature shrine (aedicule) of the tower: a little body, a projecting cornice, a stepped top and a knob."""
     m = mat or stone()
+    # eight hundred years of weather: each a little off true, some worn lower, some with the top gone
+    s *= 0.9 + 0.2 * rnd.random(); cx += (rnd.random() - 0.5) * 0.06; cy += (rnd.random() - 0.5) * 0.06
+    worn = rnd.random()
     box(cx, cy, z0, s * 0.42, s * 0.42, s * 0.55, m)
     box(cx, cy, z0 + s * 0.55, s * 0.55, s * 0.55, s * 0.12, m)
+    if worn < 0.12: return                                   # broken off above the cornice
     box(cx, cy, z0 + s * 0.67, s * 0.40, s * 0.40, s * 0.14, m)
     box(cx, cy, z0 + s * 0.81, s * 0.28, s * 0.28, s * 0.12, m)
+    if worn < 0.35: return                                   # the finial gone
     box(cx, cy, z0 + s * 0.93, s * 0.14, s * 0.14, s * 0.14, m)
 
 
@@ -235,6 +278,13 @@ def sanctum():
             for sy in (-1, 1): kuta(cx + sx * (hh - s * 0.35), sy * (hh - s * 0.35), z, s)
         for sy in (-1, 1): shala(cx, sy * (hh - 0.2), z, 0.55 - 0.08 * k, 0.28, True)
         shala(cx - hh + 0.2, 0, z, 0.55 - 0.08 * k, 0.28, False)
+        if k < 2:   # a deity in a niche on the front of each middle shrine (the close-up photo), a face of glory over it
+            nw, nh = 0.42 - 0.08 * k, 0.34 - 0.04 * k
+            for sy, f in ((1, 'n'), (-1, 's')):
+                niche(cx, sy * (hh - 0.2 + 0.28 * 0.9), z + 0.02, nw, nh, f)
+                box(cx, sy * (hh - 0.2 + 0.28 * 0.9 + 0.05), z + 0.5, 0.1, 0.05, 0.14, 'figure')
+            niche(cx - hh + 0.2 - 0.28 * 0.9, 0, z + 0.02, nw, nh, 'w')
+            box(cx - hh + 0.2 - 0.28 * 0.9 - 0.05, 0, z + 0.5, 0.05, 0.1, 0.14, 'figure')
         # between them, smaller kutas
         for f in (-0.5, 0.5):
             for sy in (-1, 1): kuta(cx + f * hh, sy * (hh - 0.18), z, s * 0.55)
@@ -411,8 +461,12 @@ def build():
     root = bpy.data.objects.new(NAME, None); bpy.context.scene.collection.objects.link(root)
     root.rotation_euler = (0, 0, math.radians(AXIS_DEG))
     tris = 0
-    for mname, (v, f) in G.items():
-        me = bpy.data.meshes.new('TS_' + mname); me.from_pydata(v, [], f); me.validate(); me.update()
+    for mname, (v, f, cl) in G.items():
+        me = bpy.data.meshes.new('TS_' + mname); me.from_pydata(v, [], f)
+        ca = me.color_attributes.new('Col', 'FLOAT_COLOR', 'CORNER')
+        for poly in me.polygons:
+            for li in poly.loop_indices: ca.data[li].color = cl[poly.index]
+        me.validate(); me.update()
         me.materials.append(material(mname))
         ob = bpy.data.objects.new('TS_' + mname, me); bpy.context.scene.collection.objects.link(ob); ob.parent = root
         tris += sum(len(p) - 2 for p in f)
@@ -420,10 +474,22 @@ def build():
     return root
 
 
+def _vc_args():
+    """The exporter's switch for vertex colours (its name changed between Blender versions)."""
+    props = bpy.ops.export_scene.gltf.get_rna_type().properties
+    if 'export_vertex_color' in props: return {'export_vertex_color': 'ACTIVE'}
+    if 'export_colors' in props: return {'export_colors': True}
+    return {}
+
+
+VC = {}
+
+
 def export(root):
+    VC.update(_vc_args())
     out = ROOT / 'web' / 'public' / 'models'; out.mkdir(parents=True, exist_ok=True)
     for o in bpy.data.objects: o.select_set(o == root or o.parent == root)
-    bpy.ops.export_scene.gltf(filepath=str(out / f'{NAME}.glb'), export_format='GLB', use_selection=True, export_apply=True, export_yup=True)
+    bpy.ops.export_scene.gltf(filepath=str(out / f'{NAME}.glb'), export_format='GLB', use_selection=True, export_apply=True, export_yup=True, **VC)
     bpy.ops.wm.save_as_mainfile(filepath=str(HERE / f'{NAME}.blend'), copy=True)
     print('EXPORTED', out / f'{NAME}.glb')
 

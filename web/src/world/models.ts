@@ -8,6 +8,13 @@ export type ModelName = string;
 export const LANDMARKS = ['church', 'secretariat', 'mahalaxmi', 'atalsetu', 'imb', 'postoffice', 'maruti', 'sebastian', 'donbosco', 'kadamba'];
 const cache = new Map<ModelName, THREE.Group>();
 
+/** A glTF colour attribute (RGBA, maybe stored as normalized integers) as plain RGB floats, so the parts merge. */
+function toRGB(geo: THREE.BufferGeometry) {
+  const c = geo.attributes.color as THREE.BufferAttribute, n = c.count, a = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { a[i * 3] = c.getX(i); a[i * 3 + 1] = c.getY(i); a[i * 3 + 2] = c.getZ(i); }
+  geo.setAttribute('color', new THREE.BufferAttribute(a, 3));
+}
+
 async function loadOne(name: ModelName): Promise<THREE.Group> {
   const gltf = await new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/${name}.glb`);
   gltf.scene.updateMatrixWorld(true);
@@ -16,7 +23,8 @@ async function loadOne(name: ModelName): Promise<THREE.Group> {
     const m = o as THREE.Mesh; if (!m.isMesh) return;
     const mats = Array.isArray(m.material) ? m.material : [m.material];
     const geo = m.geometry.clone().applyMatrix4(m.matrixWorld);
-    for (const k of ['uv', 'uv1', 'tangent', 'color']) if (geo.attributes[k]) geo.deleteAttribute(k);
+    for (const k of ['uv', 'uv1', 'tangent']) if (geo.attributes[k]) geo.deleteAttribute(k);
+    if (geo.attributes.color) toRGB(geo);   // a model painted in Blender (weathered stone): its own colours are kept
     if (mats.length === 1) { const a = byMat.get(mats[0]) ?? []; a.push(geo.index ? geo.toNonIndexed() : geo); byMat.set(mats[0], a); }
     else for (const gr of geo.groups) {
       const part = geo.index ? geo.toNonIndexed() : geo, sub = new THREE.BufferGeometry();
@@ -29,8 +37,8 @@ async function loadOne(name: ModelName): Promise<THREE.Group> {
   for (const [mat, geos] of byMat) {
     const merged = mergeGeometries(geos); if (!merged) continue;
     const src = mat as THREE.MeshStandardMaterial, glow = (src.emissiveIntensity ?? 0) > 0.5 && src.emissive && src.emissive.getHex() !== 0;
-    const c = glow ? src.emissive : src.color, n = merged.attributes.position.count, a = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; }
+    const c = glow ? src.emissive : src.color, n = merged.attributes.position.count, a = new Float32Array(n * 3), own = merged.attributes.color;
+    for (let i = 0; i < n; i++) { if (own && !glow) { a[i * 3] = own.getX(i); a[i * 3 + 1] = own.getY(i); a[i * 3 + 2] = own.getZ(i); } else { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; } }
     merged.setAttribute('color', new THREE.BufferAttribute(a, 3));
     for (const k of Object.keys(merged.attributes)) if (!['position', 'normal', 'color'].includes(k)) merged.deleteAttribute(k);
     (glow ? glowing : painted).push(merged);

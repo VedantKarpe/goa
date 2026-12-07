@@ -19,6 +19,42 @@ export function tambdiSurlaAt(d: PanjimData): TambdiSurla | null {
   return { x, z, compound: COMPOUND.map(([e, n]) => [x + e, z - n]) };   // (world z runs south)
 }
 
+/** No motor road to the temple: you leave the car up the hill (by the cold drink stall) and walk the last stretch
+ *  down through the forest. Every road within `r` metres becomes a footpath (call before the roads are built). */
+export function walkOnly(d: PanjimData, t: TambdiSurla, r = 230) {
+  const near = (f: number[], i: number) => Math.hypot(f[i] * T - t.x, f[i + 1] * T - t.z) < r;
+  const keep: typeof d.r = [];
+  for (const road of d.r) {
+    const f = road[0] as unknown as number[];
+    let inside = false; for (let i = 0; i < f.length; i += 2) if (near(f, i)) { inside = true; break; }
+    if (!inside) { keep.push(road); continue; }
+    // split into runs: the stretches near the temple are footpaths, the rest stays road (they share the joining point)
+    let run: number[] = [], walking = near(f, 0);
+    const flush = (end: boolean) => {
+      if (run.length >= 4) { if (walking) d.p.push([run as never, 0]); else { const c = road.slice() as typeof road; c[0] = run as never; keep.push(c); } }
+      run = end ? [] : run.slice(-2);
+    };
+    for (let i = 0; i < f.length; i += 2) {
+      const w = near(f, i);
+      if (w !== walking && run.length) { run.push(f[i], f[i + 1]); flush(false); walking = w; continue; }
+      run.push(f[i], f[i + 1]);
+    }
+    flush(true);
+  }
+  d.r = keep;
+}
+
+/** The temple stands in unbroken forest (the sanctuary): open grass on the map round it, within `r` metres, is forest
+ *  (the stream and the paths are left as they are; the lawn itself is cleared again by clearCompound). */
+export function forestAround(d: PanjimData, t: TambdiSurla, r = 300) {
+  const R = Math.ceil(r / T), cx = Math.floor(t.x / T), cy = Math.floor(t.z / T);
+  for (let y = Math.max(0, cy - R); y <= Math.min(d.H - 1, cy + R); y++) {
+    const row = d.rows[y]; let out = '';
+    for (let x = 0; x < row.length; x++) out += row[x] === 'G' && Math.hypot(x - cx, y - cy) <= R ? 'F' : row[x];
+    d.rows[y] = out;
+  }
+}
+
 /** Is a point inside the compound (with a margin, metres)? */
 export function inCompound(t: TambdiSurla, x: number, z: number, margin = 0): boolean {
   const p = t.compound; let inside = false;

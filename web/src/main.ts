@@ -46,7 +46,7 @@ import { Music } from './systems/music';
 import { areas as areaList } from './areas/registry';
 import { sfx, unlockAudio, setSound, isSoundOn } from './systems/sfx';
 import { loadModels, rawModel } from './world/models';
-import { tambdiSurlaAt, clearCompound } from './areas/tambdiSurlaSpot';
+import { tambdiSurlaAt, clearCompound, walkOnly, forestAround } from './areas/tambdiSurlaSpot';
 import { Boats } from './entities/boats';
 import { Pumps } from './entities/pumps';
 import { Bikes } from './entities/bikes';
@@ -114,6 +114,7 @@ async function start() {
   scene.add(hemi, sun, sun.target);
   scene.fog = new THREE.Fog(0xdcdcd4, 300, 1500);   // the humid haze that greys the far shore and Altinho
 
+  { const ts0 = tambdiSurlaAt(d); if (ts0) { walkOnly(d, ts0); forestAround(d, ts0); } }   // Tambdi Surla: deep in the forest, and no road to the temple: the last stretch is on foot
   const roads = buildRoads(d, g); scene.add(roads.group);
   await loaderStep(68, 'Building the houses…');
   const si = new StreetIndex(roads.segs);
