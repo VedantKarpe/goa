@@ -96,16 +96,16 @@ def tree(variant, lod):
         out_ = axis.normalized() if axis.length > 1e-3 else Vector((1, 0, 0))
         nrm = (out_ * 0.8 + Vector((0, 0, 0.6))).normalized()
         shade = rb.choice(NEEDLES); j = 0.92 + 0.16 * rb.random(); shade = [c * j for c in shade]
-        h = 1.6 + 1.0 * rb.random(); u0 = rb.random() * 0.5
+        h = 1.6 + 1.0 * rb.random()
         a = b0.lerp(b1, 0.15)   # hung from the branch as it bends: up to its high point, then over to the tip
-        cards.quad(a, b1, h, u0, u0 + 0.35, nrm, shade, out_ * 0.3); cards.quad(b1, tip, h * 1.1, u0 + 0.35, u0 + 0.5, nrm, shade, out_ * 0.45)
+        cards.quad(a, b1, h, 0, 1, nrm, shade, out_ * 0.3); cards.quad(b1, tip, h * 1.1, 1, 0, nrm, shade, out_ * 0.45)   # (each card one whole rounded tuft)
         d = tip - a; across = Vector((-d.y, d.x, 0)).normalized() * (d.length * 0.45)
         for k in range(1, n_cards):
             c = a.lerp(tip, 0.35 + 0.4 * k / n_cards) + Vector((0, 0, 0.15))
-            u = rb.random() * 0.6; cards.quad(c - across, c + across, h * 0.85, u, u + 0.4, nrm, shade, out_ * 0.3)
+            f = k % 2; cards.quad(c - across, c + across, h * 0.85, f, 1 - f, nrm, shade, out_ * 0.3)
 
     rb = random.Random(300 + variant)
-    nb = {2: 22, 1: 14, 0: 7}[lod]
+    nb = {2: 22, 1: 18, 0: 11}[lod]   # (further off, as many branches: the crown stays full; the far ones have no wood)
     for k in range(nb):
         t = 0.5 + 0.48 * (k + rb.random() * 0.8) / nb          # up the top half, spaced
         a = k * 2.39996 + rb.random() * 0.6                     # round the trunk (golden angle)
@@ -119,7 +119,7 @@ def tree(variant, lod):
     top = pts[-1]
     for k in range(3):                                           # the leader's own tuft: cards in a star
         a = k * math.pi / 3; d = Vector((math.cos(a), math.sin(a), 0)) * 1.1
-        cards.quad(top - d + Vector((0.2, 0, 0.9)), top + d + Vector((0.2, 0, 0.9)), 2.2, 0.2 * k, 0.2 * k + 0.5, (0, 0, 1), NEEDLES[1], Vector((0, 0, 0)))
+        cards.quad(top - d + Vector((0.2, 0, 0.9)), top + d + Vector((0.2, 0, 0.9)), 2.2, 0, 1, (0, 0, 1), NEEDLES[1], Vector((0, 0, 0)))
     return m, cards
 
 

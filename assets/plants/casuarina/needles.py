@@ -17,9 +17,10 @@ img = Image.new('LA', (S * K, S * K), (0, 0))
 d = ImageDraw.Draw(img)
 
 for i in range(520):
-    x = rnd.uniform(0.02, 0.98) * S * K
-    y = (0.1 + rnd.uniform(0.0, 0.3) ** 1.6) * S * K                    # most start at the top (the branch)
-    length = (0.25 + 0.75 * rnd.random() ** 1.6) * (S * K - y) * 0.98
+    u = (rnd.random() + rnd.random() + rnd.random()) / 3      # more strands in the middle: the curtain thins out to the sides
+    x = (0.04 + 0.92 * u) * S * K; e = abs(u - 0.5) * 2          # (e: 0 in the middle, 1 at the sides)
+    y = (0.1 + 0.25 * e + rnd.uniform(0.0, 0.25) ** 1.6) * S * K                    # most start at the top (the branch)
+    length = (0.25 + 0.75 * rnd.random() ** 1.6) * (S * K - y) * 0.98 * (1 - 0.65 * e * e)   # shorter to the sides: a rounded, hanging tuft, not a square
     sway = rnd.uniform(-0.18, 0.18); g = int(190 + 65 * rnd.random() * (1 - y / (S * K)))
     w = max(2, int(K * rnd.uniform(1.0, 2.2)))
     pts = []; n = 14
@@ -33,7 +34,7 @@ for i in range(520):
             d.line([(px, py), (px + s * L * 0.6, py + L)], fill=(int(g * 0.9), 255), width=max(1, w - 1))
 
 for i in range(160):                                              # short sprigs standing up over the branch: a soft top edge
-    x = rnd.uniform(0.02, 0.98) * S * K; y = rnd.uniform(0.1, 0.16) * S * K; L = rnd.uniform(0.04, 0.1) * S * K
+    u = (rnd.random() + rnd.random()) / 2; x = (0.1 + 0.8 * u) * S * K; y = (rnd.uniform(0.1, 0.16) + 0.25 * abs(u - 0.5) * 2) * S * K; L = rnd.uniform(0.04, 0.1) * S * K
     g = int(200 + 55 * rnd.random()); lean = rnd.uniform(-0.5, 0.5)
     d.line([(x, y), (x + lean * L * 0.5, y - L * 0.6), (x + lean * L, y - L)], fill=(g, 255), width=max(2, int(K * 1.3)), joint='curve')
 

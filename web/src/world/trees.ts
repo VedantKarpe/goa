@@ -7,6 +7,7 @@ import type { BuildingIndex, Building } from './buildings';
 import type { StreetIndex } from './roads';
 import { NEW_LOOK, REAL } from './look';
 import { modelGeo, modelCards } from './models';
+import { seaDistance, BEACH_WIDTH } from './beachSand';
 
 function tinted(geo: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
   const c = new THREE.Color(hex), n = geo.attributes.position.count, a = new Float32Array(n * 3);
@@ -451,13 +452,15 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
           if (sandy(o) || o === 'W') { sx -= i; sz -= j; if (sandy(o)) nSand++; } else if (o === 'G' || o === 'F') nLand++;
         }
         if (land ? nSand < 2 : nLand < 3) continue;   // land just behind the sand, or the sand's back edge
+        const farFromSea = seaDistance(d, x, y, 7) * T >= BEACH_WIDTH + 10;   // the trees stand back from the water: open sand, then the dune, then the belt
         const rot = Math.atan2(-sz, sx) + (H(x * T, y * T, 9) - 0.5) * 0.6;   // turned so the lean (+x) points inland
         const rnd = stream(hash3(x + tx0, y + tz0, 7177));
-        for (let k = 0, n = land ? 3 : rnd() < 0.4 ? 1 : 0; k < n; k++) {   // (on the sand's back edge only now and then: the sand stays open)
+        for (let k = 0, n = land && farFromSea ? 3 : 0; k < n; k++) {   // (none on the sand: it stays open)
           const X = (x + rnd()) * T, Z = (y + rnd()) * T;
           if (!bi.solid(X, Z, 3) && !si.at(X, Z)) belt.push([X, Z, rot]);
         }
-        if (sandy(c)) for (let k = 0; k < 3; k++) { const X = (x + rnd()) * T, Z = (y + rnd()) * T; if (!bi.solid(X, Z, 3) && !si.at(X, Z)) dune.push([X, Z]); }   // (three a tile: the dune runs unbroken)
+        const back = seaDistance(d, x, y, 7) * T >= BEACH_WIDTH - 25;   // the back of the beach (none out on the open sand)
+        if (back && (sandy(c) || (land && !farFromSea))) for (let k = 0; k < 8; k++) { const X = (x + rnd()) * T, Z = (y + rnd()) * T; if (!bi.solid(X, Z, 3) && !si.at(X, Z)) dune.push([X, Z]); }   // (eight a tile, on the sand's back edge and the land between it and the trees: the creeper-covered dune runs unbroken)
       }
     }
     const cas = casuarinaModel();
@@ -465,7 +468,7 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
       yield* place(cas.wood, belt, [0.9, 1.2], false); yield;
       yield* place(cas.cards, belt, [0.9, 1.2], true, nearTreeMaterial(new THREE.MeshLambertMaterial({ vertexColors: true, map: cas.map, alphaTest: 0.5 }))); yield;
     } else { yield* place(casuarinaLevels(), belt, [0.95, 1.35]); yield; }
-    yield* place(duneGeo(), dune, [1.3, 2.0], false); yield;
+    yield* place(duneGeo(), dune, [1.5, 2.4], false); yield;
   }
   // shade trees in the gardens and open plots, and tufts of tall grass everywhere green
   if (REAL) {   // shade trees: mangoes and other broadleaves in the yards, and now and then a great banyan

@@ -14,6 +14,8 @@ function tint(geo: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
   g.setAttribute('color', new THREE.BufferAttribute(a, 3)); if (g.attributes.uv) g.deleteAttribute('uv'); return g;
 }
 
+/** Beaches with plain one-colour umbrellas, blue sunbeds and white boats (from the user's photos). */
+const B0 = new Set(['Betalbatim']);
 const TARP = [0x2f6fb8, 0x3a8a4a, 0xe07a30, 0xc8343a, 0x2a9ab0];
 const BAMBOO = 0xc8a060, THATCH = 0x8a6a3a, DECK = 0xa07a50, CLOTH = [0xd8443a, 0x2f7fc0, 0xf2c230, 0x3a9a5a, 0xe07a30, 0xc2267a];
 
@@ -33,6 +35,9 @@ export function build(ctx: AreaContext, which = 'Calangute'): AreaInstance {
   const beaches = beachesOn(ctx.d); if (!beaches.length) return { group };
   const b = beaches.find(q => q.name === which) ?? beaches[0];
   const shacks = shacksOf(ctx.d, b), south = b.style === 'south';
+  // Betalbatim, from the user's photo (Dec 2026): plain red and blue umbrellas over low blue wooden sunbeds, and white
+  // fibreglass boats drawn up among the dark wooden canoes
+  const plain = B0.has(b.name);
   let n = 0;
   const signs = new Map<number, THREE.Mesh>();
   for (const s of shacks) {
@@ -56,10 +61,16 @@ export function build(ctx: AreaContext, which = 'Calangute'): AreaInstance {
     // sunbeds and umbrellas out front, towards the sea
     for (let r = 0; r < 2; r++) for (let c = -2; c <= 2; c++) {
       const f = 11 + r * 6, side = c * 3.2, col = CLOTH[(n + c + r) % CLOTH.length];
-      put(new THREE.BoxGeometry(2, 0.12, 0.8).rotateZ(-0.1), f, side, 0.45, 0xf6f2e8); put(new THREE.BoxGeometry(0.7, 0.12, 0.8).rotateZ(0.7), f - 1.1, side, 0.75, 0xf6f2e8);
+      if (plain) {   // a low blue wooden sunbed: slatted bed on four legs, the back propped up
+        const BED = [0x2a5aa8, 0x2f68b8][(c + r + 4) % 2];
+        put(new THREE.BoxGeometry(1.9, 0.1, 0.75), f + 0.2, side, 0.34, BED); put(new THREE.BoxGeometry(0.8, 0.1, 0.75).rotateZ(0.75), f - 1.0, side, 0.62, BED);
+        for (const [a, e] of [[-0.6, -0.3], [-0.6, 0.3], [0.95, -0.3], [0.95, 0.3]]) put(new THREE.BoxGeometry(0.08, 0.3, 0.08), f + a, side + e, 0.15, 0x1f4a8a);
+      } else { put(new THREE.BoxGeometry(2, 0.12, 0.8).rotateZ(-0.1), f, side, 0.45, 0xf6f2e8); put(new THREE.BoxGeometry(0.7, 0.12, 0.8).rotateZ(0.7), f - 1.1, side, 0.75, 0xf6f2e8); }
       if (c % 2 === 0) {
         put(new THREE.CylinderGeometry(0.05, 0.05, 2.6, 5).translate(0, 1.3, 0), f - 0.4, side + 1.6, 0, 0xe8e2d0);
-        if (south) {   // blue and white panels, as along Palolem
+        if (plain) {   // one colour each: red, orange-red or blue, a little drooped
+          put(new THREE.ConeGeometry(1.7, 0.55, 10).translate(0, 2.7, 0), f - 0.4, side + 1.6, 0, [0xd8342a, 0xe2552e, 0x2f6fc0, 0xc8302a][(n + c / 2 + r + 8) % 4]);
+        } else if (south) {   // blue and white panels, as along Palolem
           const cone = new THREE.ConeGeometry(1.6, 0.6, 8).translate(0, 2.7, 0).toNonIndexed(), pa = cone.attributes.position, ca = new Float32Array(pa.count * 3);
           for (let t = 0; t < pa.count; t += 3) { const ang = Math.atan2(pa.getZ(t) + pa.getZ(t + 1) + pa.getZ(t + 2), pa.getX(t) + pa.getX(t + 1) + pa.getX(t + 2)); const blue = Math.floor((ang + Math.PI) / (Math.PI / 4)) % 2 === 0; for (let q = 0; q < 3; q++) ca.set(blue ? [0.16, 0.36, 0.72] : [0.95, 0.95, 0.93], (t + q) * 3); }
           cone.setAttribute('color', new THREE.BufferAttribute(ca, 3)); cone.deleteAttribute('uv'); cone.deleteAttribute('normal'); cone.computeVertexNormals();
@@ -91,6 +102,12 @@ export function build(ctx: AreaContext, which = 'Calangute'): AreaInstance {
       const y = gy(x, z), tw = (k % 3) * 0.06;
       const hull = new THREE.CylinderGeometry(0.55, 0.3, 8.5, 8, 1).scale(1, 1, 0.75).rotateZ(Math.PI / 2).translate(0, 0.45, 0);
       const add = (g: THREE.BufferGeometry, col: number) => parts.push(tint(g.rotateY(rot + tw).translate(x, y, z), col));
+      if (plain && k % 3 !== 0) {   // a white fibreglass fishing boat: a pointed hull, a blue band along it
+        const boat = new THREE.CylinderGeometry(0.85, 0.45, 7.5, 10, 1).scale(1, 1, 0.8).rotateZ(Math.PI / 2).translate(0, 0.62, 0);
+        add(boat, 0xf2f2ee); add(new THREE.BoxGeometry(7.2, 0.14, 1.42).translate(0, 1.05, 0), [0x2f6fc0, 0x2a9ab0][(k + 6) % 2]);
+        add(new THREE.ConeGeometry(0.5, 1.2, 8).rotateZ(-Math.PI / 2).scale(1, 1, 0.8).translate(4.3, 0.8, 0), 0xf2f2ee);   // the bow
+        continue;
+      }
       add(hull, [0x3a2a1e, 0x4a3222, 0x2e3a4a][(k + 6) % 3]);
       add(new THREE.BoxGeometry(8.2, 0.08, 0.9).translate(0, 0.86, 0), 0x6a4a2e);                     // the gunwale planks
       add(new THREE.BoxGeometry(6, 0.18, 0.22).translate(0, 0.2, 2.1), 0x5a4030);                    // the outrigger float

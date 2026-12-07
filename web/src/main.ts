@@ -47,6 +47,7 @@ import { areas as areaList } from './areas/registry';
 import { sfx, unlockAudio, setSound, isSoundOn } from './systems/sfx';
 import { loadModels, rawModel } from './world/models';
 import { tambdiSurlaAt, clearCompound, walkOnly, forestAround } from './areas/tambdiSurlaSpot';
+import { widenBeaches } from './world/beachSand';
 import { Boats } from './entities/boats';
 import { Pumps } from './entities/pumps';
 import { Bikes } from './entities/bikes';
@@ -87,6 +88,7 @@ async function start() {
   showLoader();
   const [d] = await Promise.all([loadPanjim(f => loaderBar(f * 55)), loadModels()]);
   await loaderStep(58, 'Laying the roads…');
+  if (d.piece) { const t0 = performance.now(); widenBeaches(d); console.info('beaches widened', Math.round(performance.now() - t0), 'ms'); }   // the sea beaches as wide as they really are (the map's sand is too thin)
   const g = new Ground(d);
 
   const app = document.getElementById('app')!;
