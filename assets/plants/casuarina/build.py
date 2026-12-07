@@ -61,17 +61,17 @@ def soft_normal(p, c, r):
     return tuple(d.normalized()) if d.length > 1e-6 else (0.0, 0.0, 1.0)
 
 
-def pad(m, c, r, lod, rnd):
+def pad(m, c, r, lod, rnd, flat=0.42, sub=1, strands=None):
     """A clump of needles: a soft flattened dome, lobed at the edge, with fine strands of needles hanging from its rim
     and underside (the casuarina's drooping branchlets). Shaded as a ball, so it reads soft, not faceted."""
     bm = bmesh.new()
-    bmesh.ops.create_icosphere(bm, subdivisions=1, radius=1.0)
+    bmesh.ops.create_icosphere(bm, subdivisions=sub, radius=1.0)
     seed = Vector((rnd.random() * 50, rnd.random() * 50, rnd.random() * 50))
     out = []
     for v in bm.verts:
         p = v.co.copy()
         k = 1.0 + 0.32 * noise.noise(p * 1.6 + seed)          # gently lobed, no spikes
-        x, y, z = p.x * k * r * 1.2, p.y * k * r * 1.2, p.z * k * r * 0.42
+        x, y, z = p.x * k * r * 1.2, p.y * k * r * 1.2, p.z * k * r * flat
         if p.z < 0: z *= 0.6 + 0.8 * max(0.0, noise.noise(p * 2.2 + seed * 2) + 0.3)   # an uneven, hanging underside
         out.append((c.x + x, c.y + y, c.z + z))
     faces = [tuple(v.index for v in f.verts) for f in bm.faces]
@@ -84,7 +84,7 @@ def pad(m, c, r, lod, rnd):
         return [shade[0] * t * j, shade[1] * t * j, shade[2] * t * j]
     m.add(out, faces, col, [soft_normal(q, c, r) for q in out])
     # the strands: thin three-sided spindles hanging from the rim and the underside, a little splayed
-    ns = {2: int(15 * r), 1: int(5 * r), 0: 0}[lod]
+    ns = strands if strands is not None else {2: int(15 * r), 1: int(5 * r), 0: 0}[lod]
     for _ in range(ns):
         a = rnd.random() * math.tau; e = 0.55 + 0.5 * rnd.random()           # how far out under the clump
         top = Vector((c.x + math.cos(a) * r * 1.15 * e, c.y + math.sin(a) * r * 1.15 * e, c.z - r * 0.1))
@@ -99,42 +99,61 @@ def pad(m, c, r, lod, rnd):
 
 
 def tree(variant, lod):
+    """One casuarina. From the photos: a slender trunk bent inland, often forking into two or three leaders at about
+    half its height; bare below; the crown an open, see-through oval of many small loose tufts on up-reaching
+    branches (not stacked discs), sky showing through it."""
     rnd = random.Random(100 + variant)            # the same tree at every detail level
     H = 13.5 + 4.0 * rnd.random()
-    bend = 0.4 + 0.3 * rnd.random()                 # how far the wind has bent it (the photos: well over)
-    wob = rnd.random() * 6
-    segs = {2: 9, 1: 5, 0: 3}[lod]; sides = {2: 7, 1: 5, 0: 4}[lod]
-    pts, x, z = [], 0.0, 0.0
-    for i in range(segs + 1):
-        t = i / segs
-        lean = 0.12 + bend * t ** 1.5
-        pts.append(Vector((x, 0.25 * math.sin(t * 3 + wob) * t, z)))
-        h = H / segs; x += math.sin(lean) * h; z += math.cos(lean) * h
-    radii = [0.2 * (1 - 0.8 * i / segs) + 0.03 for i in range(segs + 1)]
-    m = Mesh(); tube(m, pts, radii, sides, None)
+    bend = 0.35 + 0.3 * rnd.random()                # how far the wind has bent it
+    forks = [1, 2, 3][variant % 3]                  # leaders: one, two or three
+    segs = {2: 8, 1: 5, 0: 3}[lod]; sides = {2: 7, 1: 5, 0: 4}[lod]
+    m = Mesh()
 
-    def on_trunk(t):
-        f = t * segs; i = min(segs - 1, int(f)); r = f - i
-        return pts[i].lerp(pts[i + 1], r)
+    def stem(base, length, lean0, bend, side, r0, n):
+        """A bent stem from base: its points along it, and their radii."""
+        pts, p = [base], base.copy()
+        for i in range(1, n + 1):
+            t = i / n; lean = lean0 + bend * t ** 1.5
+            p = p + Vector((math.sin(lean) * math.cos(side), math.sin(lean) * math.sin(side), math.cos(lean))) * (length / n)
+            pts.append(p)
+        return pts, [r0 * (1 - 0.8 * i / n) + 0.03 for i in range(n + 1)]
 
-    # branches up the top part, each ending in a pad; uneven heights and sides
-    nb = {2: 11, 1: 6, 0: 0}[lod]
+    def at(pts, t):
+        f = t * (len(pts) - 1); i = min(len(pts) - 2, int(f)); return pts[i].lerp(pts[i + 1], f - i)
+
+    trunk, radii = stem(Vector((0, 0, 0)), H, 0.1, bend, 0.0, 0.2, segs)
+    leaders = [(trunk, 0.0)]
+    if forks > 1 and lod:
+        tf = 0.48 + 0.1 * rnd.random()
+        trunk, radii = stem(Vector((0, 0, 0)), H, 0.1, bend, 0.0, 0.2, segs)
+        for k in range(forks - 1):
+            side = (1 if k == 0 else -1) * (0.9 + 0.6 * rnd.random())
+            lp, lr = stem(at(trunk, tf), H * (1 - tf) * (0.8 + 0.2 * rnd.random()), 0.25 + 0.2 * rnd.random(), bend * 0.7, side, 0.12, max(2, segs // 2))
+            tube(m, lp, lr, max(3, sides - 2), None); leaders.append((lp, tf))
+    tube(m, trunk, radii, sides, None)
+
+    # the crown: small loose tufts on branches reaching up and out, along the top part of every leader
     rb = random.Random(200 + variant)
-    for k in range(nb):
-        t = 0.52 + 0.45 * rb.random()
-        a = rb.random() * math.tau; L = 1.4 + 2.4 * rb.random() * (1.15 - t); up = 0.05 + 0.4 * rb.random()
-        b0 = on_trunk(t)
-        b1 = b0 + Vector((math.cos(a) * math.cos(up) * L + 0.35, math.sin(a) * math.cos(up) * L, math.sin(up) * L))
-        mid = b0.lerp(b1, 0.5) + Vector((0, 0, 0.15))
-        tube(m, [b0, mid, b1], [0.07, 0.05, 0.03], 4 if lod == 2 else 3, None)
-        pad(m, b1, 0.8 + 0.8 * rb.random(), lod, rb)
-    # the crown's top pad; far off, two big pads stand for the whole crown
-    top = pts[-1]
-    if lod == 0:
-        pad(m, top + Vector((0.2, 0, -0.2)), 2.3, lod, rb)
-        pad(m, on_trunk(0.75) + Vector((0.6, 0.3, 0)), 2.1, lod, rb)
-    else:
-        pad(m, top + Vector((0.2, 0, 0.1)), 1.4 + 0.5 * rb.random(), lod, rb)
+    if lod == 0:   # far off: a few big soft tufts make the crown's outline
+        for t, dx, dy, r in ((1.0, 0.2, 0.0, 1.9), (0.82, 0.9, 0.7, 1.6), (0.8, -0.3, -0.9, 1.5), (0.66, 0.6, -0.2, 1.4)):
+            pad(m, at(trunk, t) + Vector((dx, dy, 0)), r, 0, rb, flat=0.7, sub=0, strands=0)
+        return m
+    per = {2: 19, 1: 8}[lod] // len(leaders) + {2: 3, 1: 1}[lod]
+    for lp, t0 in leaders:
+        c0 = max(t0 + 0.05, 0.55) if t0 == 0 else 0.35
+        for k in range(per):
+            t = c0 + (1 - c0) * rb.random() ** 0.7
+            u = (t - c0) / (1 - c0)                      # 0 at the crown's foot, 1 at its top
+            a = rb.random() * math.tau; up = 0.35 + 0.55 * rb.random()
+            L = (0.7 + 1.6 * rb.random()) * (0.55 + 0.9 * math.sin(math.pi * min(1, u * 0.85 + 0.15)))   # an oval crown
+            b0 = at(lp, t)
+            b1 = b0 + Vector((math.cos(a) * math.cos(up) * L + 0.25, math.sin(a) * math.cos(up) * L, math.sin(up) * L))
+            if L > 1.0: tube(m, [b0, b0.lerp(b1, 0.5) + Vector((0, 0, 0.1)), b1], [0.06, 0.045, 0.03], 4 if lod == 2 else 3, None)
+            r = 0.55 + 0.55 * rb.random()
+            pad(m, b1, r, lod, rb, flat=0.62, sub=1 if (lod == 2 and r > 0.6) else 0, strands=(int(4 * r) if lod == 2 else 0))
+            if lod == 2 and rb.random() < 0.4:            # a second, smaller tuft part-way out
+                pad(m, b0.lerp(b1, 0.55) + Vector((0, 0, -0.15)), r * 0.65, lod, rb, flat=0.62, sub=0, strands=2)
+        pad(m, lp[-1] + Vector((0.1, 0, 0.1)), 0.7 + 0.3 * rb.random(), lod, rb, flat=0.65, sub=1 if lod == 2 else 0, strands=4 if lod == 2 else 0)
     return m
 
 
