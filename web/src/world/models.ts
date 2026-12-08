@@ -6,8 +6,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 
 export type ModelName = string;
 /** Plants modelled in Blender (assets/plants/<name>/build.py), each at three detail levels. One casuarina does for
- *  them all: the game turns, sizes, tints and leans every copy. */
-export const PLANTS = [2, 1, 0].map(l => `casuarina_v0_l${l}`);
+ *  them all, one coconut palm likewise: the game turns, sizes, tints and leans every copy. */
+export const PLANTS = ['casuarina', 'coconut'].flatMap(n => [2, 1, 0].map(l => `${n}_v0_l${l}`));
 export const LANDMARKS = ['church', 'secretariat', 'mahalaxmi', 'atalsetu', 'imb', 'postoffice', 'maruti', 'sebastian', 'donbosco', 'kadamba'];
 const cache = new Map<ModelName, THREE.Group>();
 
@@ -19,11 +19,11 @@ function toRGB(geo: THREE.BufferGeometry) {
 }
 
 /** The cut-out texture of a material, if it has one: its own, or for a material named <x>_needles (exported without
- *  its image, so the image ships once for all the detail levels) models/<x>_needles.webp. */
+ *  its image, so the image ships once for all the detail levels) models/<x>_needles.webp; <x>_fronds likewise. */
 const cutouts = new Map<string, THREE.Texture>();
 function cutoutMap(mat: THREE.Material): THREE.Texture | null {
   const own = (mat as THREE.MeshStandardMaterial).map; if (own) return own;
-  if (!mat.name.endsWith('_needles')) return null;
+  if (!/_(needles|fronds)$/.test(mat.name)) return null;
   let t = cutouts.get(mat.name);
   if (!t) { t = new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}models/${mat.name}.webp`); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; cutouts.set(mat.name, t); }
   return t;

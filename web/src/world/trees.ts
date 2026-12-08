@@ -211,6 +211,16 @@ function casuarinaModel(): { wood: THREE.BufferGeometry; cards: THREE.BufferGeom
   return { wood: lo, cards: clo.geo, map: clo.map };   // the wood (painted) and the needle cards (cut out of a texture)
 }
 
+/** The coconut palm modelled in Blender (assets/plants/coconut): a ringed grey trunk and a crown of arching fronds cut
+ *  out of a texture, at three detail levels. Null if it didn't load (then the drawn palm stands in). */
+function coconutModel(): { wood: THREE.BufferGeometry; cards: THREE.BufferGeometry; map: THREE.Texture } | null {
+  const [hi, lo, far] = [2, 1, 0].map(l => modelGeo(`coconut_v0_l${l}`));
+  const [chi, clo, cfar] = [2, 1, 0].map(l => modelCards(`coconut_v0_l${l}`));
+  if (!hi || !lo || !far || !chi || !clo || !cfar) return null;
+  lo.userData.hi = hi; lo.userData.far = far; clo.geo.userData.hi = chi.geo; clo.geo.userData.far = cfar.geo;
+  return { wood: lo, cards: clo.geo, map: clo.map };
+}
+
 /** The low dune behind the sand under the casuarinas, grown over with beach creeper: wide, flat green mounds. */
 function duneGeo(): THREE.BufferGeometry {
   // soft, smooth-shaded mounds (the faceted clumps read as sharp green rocks on the sand)
@@ -427,14 +437,21 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
       group.add(mesh); yield;
     }
   };
+  // coconut palms: the Blender one where it loaded (its trunk, then its fronds), else the drawn one
+  const coco = NEW_LOOK ? coconutModel() : null;
+  const frondMat = coco ? nearTreeMaterial(new THREE.MeshLambertMaterial({ vertexColors: true, map: coco.map, alphaTest: 0.35 })) : null;
+  const palms = function* (list: ([number, number] | [number, number, number])[], scale: [number, number]) {
+    if (coco && frondMat) { yield* place(coco.wood, list, scale, false); yield* place(coco.cards, list, scale, true, frondMat); }
+    else yield* place(NEW_LOOK ? palmLevels() : palmGeo(), list, scale);
+  };
   if (NEW_LOOK) {
     // woods: dense mixed canopy (the Raj Bhavan hill at Dona Paula, Altinho's slopes), with coconut palms through it
     if (REAL) { yield* place(both(() => leafyGeo(0x4e8034)), (yield* spots('F', 1.6)), [0.8, 1.35]); yield* place(both(() => mangoGeo()), (yield* spots('F', 1.0)), [0.8, 1.2]); yield* place(both(() => leafyGeo(0x669a3e)), (yield* spots('F', 1.2)), [0.7, 1.2]); }
-    else { yield* place(both(() => leafyGeo(0x5e963c)), (yield* spots('F', 2.6)), [0.8, 1.35]); yield* place(both(() => leafyGeo(0x76aa45)), (yield* spots('F', 1.2)), [0.7, 1.2]); } yield* place(palmLevels(), (yield* spots('F', 0.5)), [0.95, 1.3]); yield;
+    else { yield* place(both(() => leafyGeo(0x5e963c)), (yield* spots('F', 2.6)), [0.8, 1.35]); yield* place(both(() => leafyGeo(0x76aa45)), (yield* spots('F', 1.2)), [0.7, 1.2]); } yield* palms((yield* spots('F', 0.5)), [0.95, 1.3]); yield;
   } else yield* place(treeGeo(3.5, 3.4, 0x467a3a), (yield* spots('F', 2)), [0.8, 1.4]); yield;
   yield* place(REAL ? both(() => mangroveGeo()) : treeGeo(1.2, 2.4, 0x2a4a30), (yield* spots('M', 1)), [0.7, 1.1]); yield;   // the mangroves along the creeks
   // coconut palms over the open ground and along the sand, flowering bushes in the gardens
-  yield* place(NEW_LOOK ? palmLevels() : palmGeo(), [...(yield* spots('G', 0.35)), ...(yield* spots('S', 0.06)), ...(yield* spots('B', 0.06))], [0.9, 1.25]); yield;   // a few palms on the sand: Miramar is open beach, casuarinas behind it
+  yield* palms([...(yield* spots('G', 0.35)), ...(yield* spots('S', 0.06)), ...(yield* spots('B', 0.06))], [0.9, 1.25]); yield;   // a few palms on the sand: Miramar is open beach, casuarinas behind it
   yield* place(bushGeo(), (yield* spots('G', 0.9)), [0.8, 1.2]); yield;
   // the casuarina belt along the back of every beach, leaning inland, and the creeper-covered dune in front of it
   if (NEW_LOOK) {
@@ -522,7 +539,7 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
     if (rnd() < 0.25 && (q2 = spot(() => 2 + rnd() * 2, 1.3))) yt.push([q2[0], q2[1]]);
     if (rnd() < 0.3 && (q2 = spot(() => 1.1, 0.8))) ys[Math.floor(rnd() * 4)].push([q2[0], q2[1], q2[2] + Math.PI / 2]);
   }
-  yield* place(NEW_LOOK ? palmLevels() : palmGeo(), yp, [0.8, 1.15]); yield;
+  yield* palms(yp, [0.8, 1.15]); yield;
   yield* place(bushGeo(), yb, [0.55, 0.9]); yield;
   yield* place(tulsiGeo(), yt, [0.95, 1.05], false); yield;
   for (const [k, c] of [0xc8302a, 0x2a5fb0, 0xf2f0e8, 0x3a3a3c].entries()) yield* place(scooterGeo(c), ys[k], [1, 1], false);
