@@ -4,7 +4,7 @@ import { blurWeighted, spreadMax } from './blur';
 import * as THREE from 'three';
 import { LazyChunks } from './lazy';
 import { Ground, T, WATER_Y, pts, inPoly, type PanjimData } from './data';
-import { NEW_LOOK, HORIZON } from './look';
+import { NEW_LOOK, HORIZON, PAINTED } from './look';
 
 const TILE_COL: Record<string, [number, number, number]> = {
   G: [0.22, 0.38, 0.15], L: [0.22, 0.38, 0.15], R: [0.22, 0.38, 0.15], P: [0.44, 0.56, 0.28],
@@ -301,6 +301,11 @@ float gfbm(vec2 p) { return gn(p) * 0.5 + gn(p * 2.03) * 0.25 + gn(p * 4.01) * 0
         vec3 white = mix(vec3(0.72, 0.8, 0.83), vec3(0.97, 0.98, 0.98), smoothstep(0.45, 0.8, max(st, ropes)));
         wcol = mix(wcol, white, clamp(foam, 0.0, 1.0));
         wcol = mix(wcol, vec3(0.6, 0.66, 0.62), (1.0 - smoothstep(0.5, 0.6, vWp)) * 0.4);   // wet stones where it laps the bank
+        ${PAINTED ? `if (fall < 0.5) {   // the painted test: ponds and creeks as the sea, flat turquoise with a painted white rim
+          wcol = mix(vec3(0.30, 0.86, 0.82), vec3(0.04, 0.62, 0.76), smoothstep(0.55, 0.9, vWp)) * (0.96 + 0.08 * step(0.55, rip));
+          float rimE = vWp + (gn(vGW.xz * 0.2 + uTime * 0.1) - 0.5) * 0.08;
+          wcol = mix(wcol, vec3(0.97, 0.99, 1.0), 1.0 - smoothstep(0.56, 0.6, rimE));
+        }` : ''}
         col = mix(col, wcol * mix(vec3(0.7), vec3(1.0), vAo), wat);
       }
       diffuseColor.rgb = col;`);
@@ -374,13 +379,22 @@ float waves(vec2 p) { return wn(p * 0.09 + vec2(uTime * 0.05, uTime * 0.02)) * 0
         col = mix(col, mix(col, vec3(0.34, 0.6, 0.56), 0.4), zone * bch * 0.6);
         col = mix(col, vec3(0.93, 0.96, 0.95), clamp(surf * 1.1, 0.0, 0.9));
       }
+      ${PAINTED ? `{   // the painted test: saturated turquoise, deeper blue out at sea, and solid painted foam hugging the shore
+        col = mix(vec3(0.02, 0.42, 0.66), vec3(0.04, 0.66, 0.78), smoothstep(0.0, 0.3, near));
+        col = mix(col, vec3(0.30, 0.88, 0.84), smoothstep(0.3, 0.6, near));
+        col *= 0.96 + 0.08 * step(0.55, wv);   // the waves as two flat tones
+        float e = near + (wn(vW.xz * 0.18 + uTime * 0.12) - 0.5) * 0.10;
+        float rim = smoothstep(0.66, 0.68, e);                                            // the band of foam on the shore
+        float ring = smoothstep(0.585, 0.6, e) * (1.0 - smoothstep(0.62, 0.635, e)) * step(0.35, wn(vW.xz * 0.12 + uTime * 0.05));   // a broken line just off it
+        col = mix(col, vec3(0.97, 0.99, 1.0), max(rim, ring * 0.9));
+      }` : ''}
       diffuseColor.rgb = col;`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       { float e = 0.6; float h0 = waves(vW.xz), hx = waves(vW.xz + vec2(e, 0.0)), hz = waves(vW.xz + vec2(0.0, e));
         vec3 wn3 = normalize(vec3(-(hx - h0) * 1.6, 1.0, -(hz - h0) * 1.6));
         normal = normalize((viewMatrix * vec4(wn3, 0.0)).xyz); }`);
   };
-  mat.customProgramCacheKey = () => 'water-new';
+  mat.customProgramCacheKey = () => PAINTED ? 'water-painted' : 'water-new';
   return mat;
 }
 

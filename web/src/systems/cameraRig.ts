@@ -7,6 +7,10 @@ export class CameraRig {
   yaw = Math.PI / 4; private yawTarget = Math.PI / 4;
   // the default view: low over the street, looking down it to the skyline (press 0 or the ⌂ button to come back to it)
   static readonly SPAN = 60; static readonly TILT = 0.28;
+  // the top view: high and angled a little, the town laid out round the child like a mobile game's map
+  static readonly TOP_SPAN = 200; static readonly TOP_TILT = 0.62;
+  /** In the top view (the ⌂ button and driving's end come back to it, not to the street). */
+  top = false;
   span = CameraRig.SPAN; private spanTarget = CameraRig.SPAN;   // metres of the world across the screen at the child
   tilt = CameraRig.TILT; private tiltTarget = CameraRig.TILT;   // radians above the ground
   private target = new THREE.Vector3();
@@ -20,7 +24,9 @@ export class CameraRig {
   /** Driving: swing round behind a car heading `h` (radians, along +x at 0), unhurried. */
   chase(h: number, dt: number) { const d = Math.atan2(Math.sin(h + Math.PI - this.yawTarget), Math.cos(h + Math.PI - this.yawTarget)); this.yawTarget += d * Math.min(1, dt * 2.2); }
   /** Back to the default zoom and tilt (the direction stays). */
-  reset() { this.spanTarget = CameraRig.SPAN; this.tiltTarget = CameraRig.TILT; }
+  reset() { this.spanTarget = this.top ? CameraRig.TOP_SPAN : CameraRig.SPAN; this.tiltTarget = this.top ? CameraRig.TOP_TILT : CameraRig.TILT; }
+  /** The street view or the top view. */
+  setTop(on: boolean) { this.top = on; this.reset(); }
   /** How far out the view may zoom (further while flying). */
   maxSpan = 600;
   zoom(steps: number) { this.spanTarget = Math.max(30, Math.min(this.maxSpan, this.spanTarget * Math.pow(0.87, steps))); }

@@ -572,6 +572,15 @@ async function start() {
   };
   bPixel.addEventListener('click', e => { (e.currentTarget as HTMLElement).blur(); setPixel(!pixelMode); });
   setPixel(pixelMode);
+  // the view: the street view (low behind the child, down the street) or the top view (high over the town, like a mobile
+  // game's map). A press swaps them where you stand; the choice is kept on this device
+  const bView = document.getElementById('bView')!;
+  const setTopView = (on: boolean) => {
+    rig.setTop(on); bView.textContent = on ? '🚶 Street view' : '🗺️ Top view';
+    try { localStorage.setItem('rk-view', on ? 'top' : 'street'); } catch { /* private mode */ }
+  };
+  bView.addEventListener('click', e => { (e.currentTarget as HTMLElement).blur(); setTopView(!rig.top); });
+  { let top = false; try { top = localStorage.getItem('rk-view') === 'top'; } catch { /* private mode */ } if (top) setTopView(true); else bView.textContent = '🗺️ Top view'; }
   const bSound = document.getElementById('bSound')!, bMusic = document.getElementById('bMusic')!;
   const showAudio = () => { bSound.textContent = isSoundOn() ? '🔊' : '🔇'; bMusic.textContent = music.on ? '🎵' : '🎵'; bMusic.classList.toggle('off', !music.on); bSound.classList.toggle('off', !isSoundOn()); };
   bSound.addEventListener('click', e => { (e.currentTarget as HTMLElement).blur(); unlockAudio(); setSound(!isSoundOn()); showAudio(); });

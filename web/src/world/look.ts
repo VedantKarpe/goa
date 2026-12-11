@@ -67,7 +67,14 @@ const TiltShader = {
 const q = location.search;
 export const NEW_LOOK = !q.includes('look=old');   // the new look is the game's look; ?look=old shows the cartoon one
 /** The solid, realistic city-builder look (warm sun, cool sky light, corner shadows, no ink lines); ?look=paint shows the painted one. */
-export const REAL = NEW_LOOK && !q.includes('look=paint');
+export const REAL = NEW_LOOK && (!q.includes('look=paint') || q.includes('look=painted'));
+/** The game's look (December 2026): the town drawn as a bright hand-painted mobile game. Soft two-tone shading with
+ *  coloured (blue-violet) shade in place of grey, saturated turquoise water with painted white foam along the shore, and
+ *  a brighter, more colourful grade. ?look=real shows the realistic look it grew from. */
+export const PAINTED = REAL && !q.includes('look=real');
+if (PAINTED) THREE.ShaderChunk.lights_lambert_pars_fragment = THREE.ShaderChunk.lights_lambert_pars_fragment.replace(
+  'float dotNL = saturate( dot( geometryNormal, directLight.direction ) );',
+  'float dotNL = saturate( dot( geometryNormal, directLight.direction ) ); dotNL = mix( dotNL, smoothstep( 0.02, 0.32, dotNL ), 0.75 );');   // soft toon bands: lit or in shade, with a gentle gradient between
 /** Phones and weak GPUs: the look without the costly occlusion pass. */
 /** The light look: only when asked for in the link (?lite). The game always draws at full quality, phones too. */
 export const LIGHT = q.includes('lite');
@@ -101,7 +108,7 @@ export class Look {
 
   constructor(private renderer: THREE.WebGLRenderer, private scene: THREE.Scene, private camera: THREE.PerspectiveCamera) {
     if (!NEW_LOOK) return;
-    renderer.toneMapping = REAL ? THREE.AgXToneMapping : THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;   // AgX: natural highlights, no orange-shifted brights
+    renderer.toneMapping = PAINTED ? THREE.NeutralToneMapping : REAL ? THREE.AgXToneMapping : THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;   // AgX: natural highlights, no orange-shifted brights
     this.sky = new Sky(); this.sky.scale.setScalar(20000); this.sky.name = 'sky';
     const u = this.sky.material.uniforms;
     u.turbidity.value = 7; u.rayleigh.value = 1.4; u.mieCoefficient.value = 0.006; u.mieDirectionalG.value = 0.86;   // a humid, hazy tropical sky
@@ -117,7 +124,7 @@ export class Look {
     if (!LIGHT && (REAL ? !q.includes('ao=off') : q.includes('ao'))) {   // the soft corner shadows: desktops (the first thing dropped when frames run slow)
       this.ao = new GTAOPass(scene, camera, 1, 1);
       this.ao.updateGtaoMaterial({ radius: 2.2, distanceExponent: 1.4, thickness: 1.5, scale: 1.0, samples: 8 });
-      this.ao.blendIntensity = REAL ? 0.75 : 0.85;
+      this.ao.blendIntensity = PAINTED ? 0.45 : REAL ? 0.75 : 0.85;
       if (REAL) {
         this.aoFromDepth = true;   // the corner shadows from the game's own depth (normals rebuilt from it), not a second drawing of the whole town
         // and worked out at half the pixels with fewer samples: soft shadows need no more, and the full pass cost two thirds of a frame
@@ -142,6 +149,7 @@ export class Look {
     if (this.paint && REAL) {   // no ink, a light warm grade, a little contrast and a soft vignette
       const u = this.paint.uniforms; u.ink.value = 0; u.sat.value = 0.9; u.con.value = 0.35; u.vig.value = 0.35;
       u.tint.value.set(1.0, 0.98, 0.93); u.lift.value.set(0.012, 0.012, 0.016);
+      if (PAINTED) { u.sat.value = 1.25; u.con.value = 0.2; u.vig.value = 0.12; u.tint.value.set(1.04, 1.01, 0.95); u.lift.value.set(0.035, 0.03, 0.045); }   // bright and cheerful, the shade lifted and a little violet
     }
   }
 
