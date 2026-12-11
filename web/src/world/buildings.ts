@@ -38,7 +38,7 @@ function roofKit(out: THREE.BufferGeometry[], p: [number, number][], top: number
 }
 
 /** Texture coordinates: walls run along the wall in bays and up in storeys from `base`; roofs get a plain spot. */
-function wallUV(geo: THREE.BufferGeometry, base: number, modern = false) {
+export function wallUV(geo: THREE.BufferGeometry, base: number, modern = false) {
   const off = modern ? MODERN_U : 0;
   const p = geo.attributes.position, n = geo.attributes.normal, uv = new Float32Array(p.count * 2);
   for (let i = 0; i < p.count; i++) {
@@ -272,7 +272,7 @@ export function cullChunks(group: THREE.Object3D, x: number, z: number, r: numbe
  *  seats and its own little tiled roof, steps down to the road (a balcony above on two-storey houses). Blocks of flats:
  *  a balcony with a railing at every bay of every floor on the long sides, a parapet round the flat roof, and the black
  *  water tank on top. Everything is pushed into `out` (one merged mesh per map square). */
-function goanDetails(out: THREE.BufferGeometry[], p: [number, number][], base: number, h: number, storeys: number, flats: boolean,
+export function goanDetails(out: THREE.BufferGeometry[], p: [number, number][], base: number, h: number, storeys: number, flats: boolean,
   front: number, roof: THREE.Color, seed: number, clear = 99) {
   const n = p.length, cx = p.reduce((a, q) => a + q[0], 0) / n, cz = p.reduce((a, q) => a + q[1], 0) / n;
   const WHITE = 0xf6f2e8, ROOF = roof.getHex();

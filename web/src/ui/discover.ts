@@ -14,8 +14,8 @@ export interface ThemePlace {
 export interface Theme { theme: string; title: string; icon: string; credit: string; places: ThemePlace[] }
 
 /** The themes, in the order of the tabs, with each one's marker colour. */
-export const THEMES: [string, number][] = [['water', 0x4fc3f7], ['beaches', 0xf2c230], ['forts', 0xc8643c], ['faith', 0xfff0c8], ['temples', 0xff9933], ['markets', 0xff8a3d]];
-const KIND: Record<string, [string, string]> = { fall: ['Waterfall', '🌊'], spring: ['Spring', '⛲'], lake: ['Lake', '💧'], beaches: ['Beach', '🏖️'], forts: ['Fort', '🏰'], faith: ['Church or mosque', '⛪'], temples: ['Temple', '🛕'], markets: ['Market', '🧺'] };
+export const THEMES: [string, number][] = [['water', 0x4fc3f7], ['beaches', 0xf2c230], ['forts', 0xc8643c], ['faith', 0xfff0c8], ['temples', 0xff9933], ['markets', 0xff8a3d], ['museums', 0xb36bff]];
+const KIND: Record<string, [string, string]> = { fall: ['Waterfall', '🌊'], spring: ['Spring', '⛲'], lake: ['Lake', '💧'], beaches: ['Beach', '🏖️'], forts: ['Fort', '🏰'], faith: ['Church or mosque', '⛪'], temples: ['Temple', '🛕'], markets: ['Market', '🧺'], museums: ['Museum', '🏛️'] };
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 const isPiece = (k: string | null) => !!k && /^r-?\d+c-?\d+$/.test(k);
 

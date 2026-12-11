@@ -13,6 +13,7 @@ import { damAt } from './selaulimSpot';
 import { stationsOn } from './stations';
 import { dudhsagarAt } from './dudhsagar';
 import { tambdiSurlaAt } from './tambdiSurlaSpot';
+import { museumsOn } from './museumsSpot';
 
 /** Miramar's sand (world tile centres): the base game uses it for the place pin and the beach cows. */
 export function beachSand(d: PanjimData): [number, number][] {
@@ -41,6 +42,7 @@ export function areas(d: PanjimData): AreaEntry[] {
     for (const st of stationsOn(d)) out.push({ name: st.name + ' station', x: st.x, z: st.z, r: 600, load: () => import('./stations').then(m => ({ build: (ctx: Parameters<typeof m.build>[0]) => m.build(ctx, st.name) })) });
     const ds = dudhsagarAt(d); if (ds) out.push({ name: 'Dudhsagar Falls', ...ds, r: 900, load: () => import('./dudhsagar') });
     const ts = tambdiSurlaAt(d); if (ts) out.push({ name: 'Tambdi Surla', x: ts.x, z: ts.z, r: 700, load: () => import('./tambdisurla') });
+    for (const m of museumsOn(d)) out.push({ name: 'museum ' + m.id, x: m.x, z: m.z, r: 260, load: () => import('./museums').then(q => ({ build: (ctx: Parameters<typeof q.build>[0]) => q.build(ctx, m.id) })) });   // the private museums
     return out;
   }
   const fq = place('Fontainhas');
@@ -59,6 +61,7 @@ export function areas(d: PanjimData): AreaEntry[] {
   if (tl) out.push({ name: "Tito's Lane", ...tl, r: 450, load: () => import('./titos') });
   for (const st of stationsOn(d)) out.push({ name: st.name + ' station', x: st.x, z: st.z, r: 600, load: () => import('./stations').then(m => ({ build: (ctx: Parameters<typeof m.build>[0]) => m.build(ctx, st.name) })) });
   const ds = dudhsagarAt(d); if (ds) out.push({ name: 'Dudhsagar Falls', ...ds, r: 900, load: () => import('./dudhsagar') });
+  for (const m of museumsOn(d)) out.push({ name: 'museum ' + m.id, x: m.x, z: m.z, r: 260, load: () => import('./museums').then(q => ({ build: (ctx: Parameters<typeof q.build>[0]) => q.build(ctx, m.id) })) });   // the private museums
   out.push({ name: 'Dona Paula', x: (DP.circle.x + DP.beach.x) / 2, z: (DP.circle.z + DP.view.z) / 2, r: 550, load: () => import('./donapaula') });
   return out;
 }

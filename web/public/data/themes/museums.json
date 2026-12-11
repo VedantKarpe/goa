@@ -1,0 +1,232 @@
+{
+ "theme": "museums",
+ "title": "Museums",
+ "icon": "🏛️",
+ "credit": "Places © OpenStreetMap contributors",
+ "places": [
+  {
+   "id": "mutorda",
+   "name": "Museum of Goan houses, Torda",
+   "kind": "museums",
+   "where": "Bardez",
+   "map": "",
+   "at": [
+    15.53034,
+    73.840649
+   ],
+   "r": 40,
+   "line": "A brick ship on a traffic island, full of the secrets of Goan houses. Ekdum unique, men!",
+   "facts": [
+    "Inside: how Goan houses were built, room by room: the balcão, the sala, the oratory, the kitchen.",
+    "Models and drawings of old village houses, their doors, windows and railings.",
+    "Windows of oyster shell, the Goan glass before glass came.",
+    "The building leans out like a ship's prow, with round porthole windows."
+   ]
+  },
+  {
+   "id": "mupilerne",
+   "name": "Contemporary art museum, Pilerne",
+   "kind": "museums",
+   "where": "Bardez",
+   "map": "",
+   "at": [
+    15.525664,
+    73.795284
+   ],
+   "r": 40,
+   "line": "Sharp white walls, new art inside, and a sculpture garden. The museum that keeps changing.",
+   "facts": [
+    "Inside: shows of Goan and Indian artists that change every few months.",
+    "Workshops, talks, plays and film screenings, open to everybody.",
+    "A sculpture garden round the building, and a café.",
+    "Three storeys, in an industrial estate near Calangute."
+   ]
+  },
+  {
+   "id": "musaopedro",
+   "name": "Manor house museum, São Pedro",
+   "kind": "museums",
+   "where": "Tiswadi",
+   "map": "",
+   "at": [
+    15.499793,
+    73.894123
+   ],
+   "r": 40,
+   "line": "A Portuguese-era manor on the river road, kept by the same family for centuries.",
+   "facts": [
+    "Inside: the rooms of an old Goan noble house, with its own chapel.",
+    "Old furniture, portraits and family things handed down over the generations.",
+    "One of the oldest family houses in Goa, from the 1500s.",
+    "Between Panjim and Old Goa, on the road along the Mandovi."
+   ]
+  },
+  {
+   "id": "muoldgoaart",
+   "name": "Museum of Christian art, Old Goa",
+   "kind": "museums",
+   "where": "Tiswadi",
+   "map": "",
+   "at": [
+    15.501247,
+    73.906953
+   ],
+   "r": 40,
+   "line": "Silver, ivory and gold from Goa's churches, in an old convent on the Holy Hill.",
+   "facts": [
+    "Inside: church silver, ivory and wooden statues, vestments and paintings, made in Goa over four centuries.",
+    "It is housed in the convent of Santa Monica, once one of the biggest nunneries in Asia.",
+    "Goan craftsmen made most of the pieces, mixing Indian and European art.",
+    "A short walk up from the Bom Jesus basilica."
+   ]
+  },
+  {
+   "id": "muoldgoawax",
+   "name": "Wax museum, Old Goa",
+   "kind": "museums",
+   "where": "Tiswadi",
+   "map": "",
+   "at": [
+    15.500269,
+    73.913796
+   ],
+   "r": 40,
+   "line": "Famous people in wax, from saints to cricketers. Don't pinch them, patrao!",
+   "facts": [
+    "Inside: life-size wax figures of saints, leaders, film stars and sportspeople.",
+    "A wax Last Supper, and figures from Goa's own history.",
+    "In a white old house with a curved gable over the gate.",
+    "A few minutes from the churches of Old Goa."
+   ]
+  },
+  {
+   "id": "mucandolimwax",
+   "name": "Wax museum, Candolim",
+   "kind": "museums",
+   "where": "Bardez",
+   "map": "",
+   "at": [
+    15.560875,
+    73.763433
+   ],
+   "r": 40,
+   "line": "A big red hall of wax stars near the beach. Selfies guaranteed, men!",
+   "facts": [
+    "Inside: wax figures of film stars, sportspeople and world leaders, ready for photos.",
+    "Lit up with bulbs in the evening, and open late.",
+    "Close to the beaches of Candolim and Calangute."
+   ]
+  },
+  {
+   "id": "muloutolim",
+   "name": "Open-air village museum, Loutolim",
+   "kind": "museums",
+   "where": "Salcete",
+   "map": "r-1c1",
+   "at": [
+    15.339748,
+    73.98668
+   ],
+   "r": 40,
+   "line": "A whole old Goan village on a hillside: potter, fisherman, toddy tapper, all there.",
+   "facts": [
+    "Outside: life-size scenes of Goan village life, the trades and the people of long ago.",
+    "A huge footprint carved in the laterite rock, with a story of a kind man behind it.",
+    "A small museum of crosses, and the longest laterite sculpture of a saint, carved lying down.",
+    "Loutolim is a village of grand old Goan mansions."
+   ]
+  },
+  {
+   "id": "muchandormansion",
+   "name": "The mansion museum, Chandor",
+   "kind": "museums",
+   "where": "Salcete",
+   "map": "r-2c1",
+   "at": [
+    15.261278,
+    74.043565
+   ],
+   "r": 40,
+   "line": "The grandest house in Goa: two wings, two families, one great long front.",
+   "facts": [
+    "Inside: a ballroom with a marble floor and glass chandeliers, rosewood furniture, a library of old books.",
+    "Two families each keep one wing, and each wing is shown on its own.",
+    "Its long front faces the village square of Chandor, the old capital of the Kadambas.",
+    "More than 250 years old."
+   ]
+  },
+  {
+   "id": "muchandorhouse",
+   "name": "Old family house museum, Chandor",
+   "kind": "museums",
+   "where": "Salcete",
+   "map": "r-2c1",
+   "at": [
+    15.255674,
+    74.051853
+   ],
+   "r": 40,
+   "line": "An old family house with a secret: a hiding place and holes for guns.",
+   "facts": [
+    "Inside: a secret basement where the family hid in times of raids, and gun holes in the walls.",
+    "The oldest part of the house is centuries older than its front.",
+    "Old furniture, family things, and a long hall for parties."
+   ]
+  },
+  {
+   "id": "mubenaulim",
+   "name": "Museum of the old ways, Benaulim",
+   "kind": "museums",
+   "where": "Salcete",
+   "map": "r-2c1",
+   "at": [
+    15.264821,
+    73.941344
+   ],
+   "r": 40,
+   "line": "Thousands of old Goan tools, pots and carts. How Goa lived before machines.",
+   "facts": [
+    "Inside: farm tools, kitchen things, toddy tappers' knives and fishing gear from old Goa.",
+    "A collection of old carriages and palanquins.",
+    "An organic farm behind, growing the old crops.",
+    "In terracotta-red houses with tiled roofs, near Benaulim beach."
+   ]
+  },
+  {
+   "id": "munuvem",
+   "name": "Vintage car museum, Nuvem",
+   "kind": "museums",
+   "where": "Salcete",
+   "map": "r-2c1",
+   "at": [
+    15.320844,
+    73.941655
+   ],
+   "r": 40,
+   "line": "Rows of shining old cars, every one still running. Vroom, patrao!",
+   "facts": [
+    "Inside: vintage cars and scooters, many still in their first paint.",
+    "Beetles, old Fiats and Morrises, and cars that drove Goa's roads long ago.",
+    "On the road between Margao and Verna."
+   ]
+  },
+  {
+   "id": "mucolvale",
+   "name": "Museum of Goan dress, Colvale",
+   "kind": "museums",
+   "where": "Bardez",
+   "map": "r1c0",
+   "at": [
+    15.644953,
+    73.833597
+   ],
+   "r": 40,
+   "line": "The story of what Goans wore, in an old Portuguese house by the river.",
+   "facts": [
+    "Inside: the kunbi sari, the pano bhaju, Christian wedding dresses and Hindu saris, from long ago to today.",
+    "The old house was carefully restored to hold the museum.",
+    "Colvale is a quiet village in North Goa, on the Chapora river."
+   ]
+  }
+ ]
+}

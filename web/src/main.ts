@@ -68,6 +68,7 @@ import { Rentals } from './entities/rentals';
 import { donaPaulaLand, shiftDP } from './areas/donapaulaLand';
 import { kingfisherAt, KF_R } from './areas/kingfisherSpot';
 import { oldGoaAt } from './areas/oldgoaSpot';
+import { museumsOn, underMuseum } from './areas/museumsSpot';
 import { beachesOn } from './areas/beachSpot';
 import { buildShops, buildLoveSign } from './world/shops';
 import { AreaManager } from './areas/manager';
@@ -133,11 +134,13 @@ async function start() {
   const tsm = tambdiSurlaAt(d);   // the Mahadev temple, Tambdi Surla: its own model (areas/tambdisurla.ts), not the map's plain block
   if (tsm && !d.places.some(p => p[0] === 'Tambdi Surla')) d.places.push(['Tambdi Surla', tsm.x / T, tsm.z / T]);
   const tl = titosAt(d); if (tl && !d.places.some(p => p[0] === "Tito's Lane")) d.places.push(["Tito's Lane", tl.x / T, tl.z / T]);
-  const plain = { ...d, b: d.b.filter(([f]) => {
+  const mus = museumsOn(d);   // the private museums: their own buildings, not the map's plain blocks
+  const plain = { ...d, b: d.b.filter(([f, , , area]) => {
     let cx = 0, cy = 0; for (let i = 0; i < f.length; i += 2) { cx += f[i]; cy += f[i + 1]; } cx /= f.length / 2; cy /= f.length / 2;
     if (kf && Math.hypot(cx * T - kf.x, cy * T - kf.z) < KF_R + 5) return false;
     if (ogSpots.some(o => Math.hypot(cx * T - o.x, cy * T - o.z) < o.r)) return false;
     if (tsm && Math.hypot(cx * T - tsm.x, cy * T - tsm.z) < 16) return false;
+    if (mus.length && underMuseum(mus, cx * T, cy * T, area)) return false;   // a private museum: its own building (areas/museums.ts)
     { const ch = d.rows[Math.floor(cy)]?.[Math.floor(cx)]; if (ch === 'S' || ch === 'B') return false; }   // nothing built on the beach sand (the shacks are their own)
     return !lmBox.some(([x0, x1, y0, y1]) => cx > x0 && cx < x1 && cy > y0 && cy < y1);
   }) };
