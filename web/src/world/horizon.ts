@@ -104,7 +104,7 @@ export async function buildHorizon(d: PanjimData): Promise<THREE.Group | null> {
 export function buildOverview(d: PanjimData, g: { groundAt(x: number, z: number): number; isWet(x: number, z: number): boolean }, base: HTMLCanvasElement): THREE.Mesh {
   const k = Math.min(1, 2048 / Math.max(base.width, base.height)), cv = document.createElement('canvas');
   cv.width = Math.round(base.width * k); cv.height = Math.round(base.height * k); cv.getContext('2d')!.drawImage(base, 0, 0, cv.width, cv.height);
-  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 16;
   const S = 5, nx = Math.floor(d.W / S) + 1, ny = Math.floor(d.H / S) + 1, pos = new Float32Array(nx * ny * 3), uv = new Float32Array(nx * ny * 2), idx: number[] = [];
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     const x = Math.min(d.W, i * S) * T, z = Math.min(d.H, j * S) * T, k2 = j * nx + i;
@@ -126,7 +126,7 @@ async function goaPicture(d: PanjimData) {
   try {
     const base = `${import.meta.env.BASE_URL}data/goa/`, m = await (await fetch(base + 'map.json')).json() as { x0: number; y0: number; px: number; w: number; h: number };
     const img = new Image(); await new Promise((ok, no) => { img.onload = ok; img.onerror = no; img.src = base + 'map.jpg'; });
-    const tex = new THREE.Texture(img); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.needsUpdate = true;
+    const tex = new THREE.Texture(img); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 16; tex.needsUpdate = true;
     const pc = d.piece ?? { r: 0, c: 0 };
     return { tex, x0: m.x0, y0: m.y0, tw: m.w * m.px, th: m.h * m.px, dx: pc.c * d.W, dy: -pc.r * d.H };
   } catch { return null; }

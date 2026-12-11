@@ -48,7 +48,7 @@ export class SharpLand {
       }
       for (let j = 0; j + 1 < ny; j++) for (let i = 0; i + 1 < nx; i++) { const a = j * nx + i; idx.push(a, a + nx, a + 1, a + 1, a + nx, a + nx + 1); }
       const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); geo.setIndex(idx);
-      const tex = new THREE.Texture(img); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.needsUpdate = true;
+      const tex = new THREE.Texture(img); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 16; tex.needsUpdate = true;
       const mt = new THREE.MeshBasicMaterial({ map: tex, depthTest: false, depthWrite: false });
       mt.onBeforeCompile = sh => withCanopy(sh); mt.customProgramCacheKey = () => 'sharp-canopy';   // the woods with their crowns
       const m = new THREE.Mesh(geo, mt);

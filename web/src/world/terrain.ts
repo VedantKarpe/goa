@@ -59,7 +59,7 @@ function satTexture(key: string) {
   if (!s) {
     const on = { value: 0 };
     const tex = new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}data/sat/${key}.jpg`, () => { on.value = 1; }, undefined, () => { on.value = 0; });
-    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 16;   // (the most the card allows: seen at a slant from a plane, the land stays sharp)
     satCache.set(key, s = { tex, on });
   }
   return s;
@@ -218,7 +218,7 @@ function groundDetail(mat: THREE.MeshLambertMaterial, sat: SatRef | null) {
     sh.uniforms.uSat = { value: st?.tex ?? null }; sh.uniforms.uSatOn = st?.on ?? { value: 0 };
     sh.uniforms.uSatXf = { value: new THREE.Vector4(sat?.ox ?? 0, sat?.oz ?? 0, sat?.w ?? 1, sat?.h ?? 1) };
     sh.vertexShader = 'attribute float aoc; attribute float wpk; uniform vec4 uSatXf; varying vec2 vSatUv; attribute vec2 wfl; attribute vec2 sdw; varying vec2 vSd; varying float vAo; varying float vWp; varying vec2 vFl; varying vec3 vGW; varying vec3 vGN;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vAo = aoc; vWp = wpk; vFl = wfl; vSd = sdw; vSatUv = (position.xz + uSatXf.xy) / uSatXf.zw; vGW = (modelMatrix * vec4(position, 1.0)).xyz; vGN = normalize(mat3(modelMatrix) * normal);');
-    sh.fragmentShader = `uniform sampler2D uSat; uniform float uSatOn; varying vec2 vSatUv; varying vec2 vSd; varying float vAo; varying float vWp; varying vec2 vFl; varying vec3 vGW; varying vec3 vGN; uniform float uTime;
+    sh.fragmentShader = `uniform sampler2D uSat; uniform float uSatOn; uniform vec4 uSatXf; varying vec2 vSatUv; varying vec2 vSd; varying float vAo; varying float vWp; varying vec2 vFl; varying vec3 vGW; varying vec3 vGN; uniform float uTime;
 float gh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float gn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(gh(i), gh(i + vec2(1, 0)), f.x), mix(gh(i + vec2(0, 1)), gh(i + vec2(1, 1)), f.x), f.y); }
@@ -257,6 +257,18 @@ float gfbm(vec2 p) { return gn(p) * 0.5 + gn(p * 2.03) * 0.25 + gn(p * 4.01) * 0
         vec3 satCol = hue * cl * mix(1.0, clamp(sl / 0.045, 0.7, 1.4), 0.35);   // a little of its light and dark too
         float k = 0.58 * (1.0 - steep * 0.6);
         col = mix(col, satCol, k);
+        ${PAINTED ? `{   // the painted look: the satellite's soft 10 m blobs (blurred when seen close or from a plane) read as flat
+          // painted patches with crisp, hand-drawn edges instead: woods and paddy, grass and fields, dry ground, red earth
+          vec2 wob = (vec2(gn(vGW.xz * 0.06), gn(vGW.xz * 0.06 + 17.0)) - 0.5) * 16.0 / uSatXf.zw;
+          vec3 sp = texture2D(uSat, vSatUv + wob).rgb; float sL = dot(sp, vec3(0.3, 0.55, 0.15)); vec3 h2 = sp / max(sL, 1e-4);
+          float gr = h2.g - 0.5 * (h2.r + h2.b), rd = h2.r - h2.g;
+          vec3 pc = vec3(0.44, 0.43, 0.34);                                          // dry ground, lanes, the town
+          pc = mix(pc, vec3(0.52, 0.27, 0.15), smoothstep(0.8, 0.95, rd) * smoothstep(0.3, 0.15, gr));   // red laterite earth (bright red from space is mostly roofs: only the reddest bare ground)
+          pc = mix(pc, vec3(0.34, 0.46, 0.15), smoothstep(-0.06, 0.04, gr));          // grass and fields
+          pc = mix(pc, vec3(0.15, 0.35, 0.10), smoothstep(0.44, 0.52, gr));          // woods and green paddy
+          pc *= 0.93 + 0.14 * fine;
+          col = mix(col, pc, 0.85 * (1.0 - steep * 0.6));
+        }` : ''}
       }
       // the beach: grains and wind ripples in the dry sand, the tracks of feet and tyres; down by the sea the strip the
       // waves wash over, darker and shining with the sky (Miramar, Calangute, Palolem in photographs)

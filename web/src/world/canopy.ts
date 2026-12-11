@@ -8,6 +8,9 @@ const V_CALC = '\n vCanWp = (modelMatrix * vec4(transformed, 1.0)).xyz;';
 /** How much of the canopy to draw (main.ts: all of it near the 3D woods, none in the map-like overview high up). */
 export const canopyAmount = { value: 1 };
 
+import { PAINTED } from './look';
+
+// (the painted look keeps the crowns crisp twice as far out: melted, they read as a blur from the plane)
 const F_FUNCS = `varying vec3 vCanWp; uniform float uCanopy;
 float canH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float canN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -20,7 +23,7 @@ vec3 canopy(vec3 c, vec3 t, vec3 wp) {
   float open = green * smoothstep(0.62, 0.7, rg) * (1.0 - smoothstep(0.86, 0.96, rg));   // fields and grass
   wood *= uCanopy; open *= uCanopy;
   if (wood + open < 0.01) return c;
-  float fw = length(fwidth(wp.xz)), amp = 1.0 - smoothstep(4.0, 14.0, fw);   // metres a pixel: far off, the crowns melt into their average
+  float fw = length(fwidth(wp.xz)), amp = 1.0 - smoothstep(${PAINTED ? '8.0, 30.0' : '4.0, 14.0'}, fw);   // metres a pixel: far off, the crowns melt into their average
   vec2 q = wp.xz / 9.0;
   float crowns = canN(q) * 0.62 + canN(q * 2.3 + 7.1) * 0.38;
   float shade = mix(0.93, 0.7 + 0.55 * crowns, amp);
