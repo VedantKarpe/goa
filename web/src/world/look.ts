@@ -149,7 +149,7 @@ export class Look {
     if (this.paint && REAL) {   // no ink, a light warm grade, a little contrast and a soft vignette
       const u = this.paint.uniforms; u.ink.value = 0; u.sat.value = 0.9; u.con.value = 0.35; u.vig.value = 0.35;
       u.tint.value.set(1.0, 0.98, 0.93); u.lift.value.set(0.012, 0.012, 0.016);
-      if (PAINTED) { u.sat.value = 1.25; u.con.value = 0.2; u.vig.value = 0.12; u.tint.value.set(1.04, 1.01, 0.95); u.lift.value.set(0.035, 0.03, 0.045); }   // bright and cheerful, the shade lifted and a little violet
+      if (PAINTED) { u.sat.value = 1.12; u.con.value = 0.1; u.vig.value = 0.12; u.tint.value.set(1.04, 1.01, 0.95); u.lift.value.set(0.035, 0.03, 0.045); }   // bright and cheerful but soft (1.25 / 0.2 burnt the roofs on phones), the shade lifted and a little violet
     }
   }
 
