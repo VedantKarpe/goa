@@ -4,6 +4,7 @@ import { T, pts, type PanjimData } from '../world/data';
 import type { Spot } from '../systems/quests';
 import type { GoaEvent } from './events';
 import { packFog, unpackFog } from '../systems/save';
+import { goaMap } from '../world/goaPic';
 
 const COL: Record<string, string> = { G: '#5c7a40', F: '#3d6b38', M: '#2a4a30', W: '#2b6a8a', R: '#8a8478', L: '#9a9284', P: '#8aa050', S: '#d8c690', B: '#d8c690' };
 
@@ -47,7 +48,10 @@ export class Minimap {
   private fogCan: HTMLCanvasElement;
   private cv: HTMLCanvasElement;
   private big = false;
-  private dirty = true;
+  private dirty = true;   // the whole fog picture is to be redrawn (at the start, and after a save is loaded)
+  /** The patch of fog cleared since it was last drawn (tiles: x0, y0, x1, y1), redrawn on its own: walking cleared a few
+   *  tiles at a time, and redrawing all of a big piece's fog for them cost a phone ~30 ms, several times a second. */
+  private fogBox: [number, number, number, number] | null = null;
   /** What's on: event and ad pins (shown on the big map, and as small marks on the minimap). */
   events: GoaEvent[] = [];
   /** A pin was picked on the big map (null: zoomed back out). */
@@ -94,7 +98,7 @@ export class Minimap {
       const dd = Math.hypot(Math.max(n.lx - tx, 0, tx - n.lx - n.w), Math.max(n.ly - ty, 0, ty - n.ly - n.h));
       if (dd < R && !n.asked) {
         n.asked = true; const img = new Image();
-        img.onload = () => { n.img = img; this.dirty = true; const kept = this.near.filter(q => q.img); if (kept.length > 6) { const far = kept.sort((a, b) => Math.hypot(b.lx + b.w / 2 - tx, b.ly + b.h / 2 - ty) - Math.hypot(a.lx + a.w / 2 - tx, a.ly + a.h / 2 - ty))[0]; far.img = null; far.asked = false; } };
+        img.onload = () => { n.img = img; const kept = this.near.filter(q => q.img); if (kept.length > 6) { const far = kept.sort((a, b) => Math.hypot(b.lx + b.w / 2 - tx, b.ly + b.h / 2 - ty) - Math.hypot(a.lx + a.w / 2 - tx, a.ly + a.h / 2 - ty))[0]; far.img = null; far.asked = false; } };
         img.onerror = () => { n.asked = false; };
         img.src = `${import.meta.env.BASE_URL}data/goa/map/${n.key}.jpg`;
       }
@@ -102,17 +106,11 @@ export class Minimap {
   }
 
   private async loadGoa() {
-    if (new URLSearchParams(location.search).get('map')) return;   // a day trip is not on the Goa grid
-    const pc = this.d.piece ?? { r: 0, c: 0 }, base = `${import.meta.env.BASE_URL}data/goa/`;
-    try {
-      const [m, idx] = await Promise.all([fetch(base + 'map.json').then(r => r.json()), fetch(base + 'index.json').then(r => r.json())]) as [{ x0: number; y0: number; px: number; w: number; h: number }, { key: string; r: number; c: number; name: string; W: number; H: number }[]];
-      const W = idx[0].W, H = idx[0].H, img = new Image();
-      await new Promise((ok, no) => { img.onload = ok; img.onerror = no; img.src = base + 'map.jpg'; });   // (not img.decode(): it never finished while the tab was in the background)
-      this.goa = { img, lx: m.x0 - pc.c * W, ly: m.y0 + pc.r * H, tw: m.w * m.px, th: m.h * m.px };
-      this.pieceNames = idx.filter(p => p.r !== pc.r || p.c !== pc.c).map(p => [p.name, (p.c - pc.c) * W + W / 2, -(p.r - pc.r) * H + H / 2]);
-      this.near = idx.filter(p => p.r !== pc.r || p.c !== pc.c).map(p => ({ key: p.key, lx: (p.c - pc.c) * W, ly: -(p.r - pc.r) * H, w: W, h: H, img: null as HTMLImageElement | null, asked: false }));
-      this.dirty = true;
-    } catch { /* no all-Goa picture: just this piece */ }
+    const got = await goaMap; if (!got) return;   // (a day trip, or no all-Goa picture: just this piece)
+    const { m, idx, img } = got, pc = this.d.piece ?? { r: 0, c: 0 }, W = idx[0].W, H = idx[0].H;
+    this.goa = { img, lx: m.x0 - pc.c * W, ly: m.y0 + pc.r * H, tw: m.w * m.px, th: m.h * m.px };
+    this.pieceNames = idx.filter(p => p.r !== pc.r || p.c !== pc.c).map(p => [p.name, (p.c - pc.c) * W + W / 2, -(p.r - pc.r) * H + H / 2]);
+    this.near = idx.filter(p => p.r !== pc.r || p.c !== pc.c).map(p => ({ key: p.key, lx: (p.c - pc.c) * W, ly: -(p.r - pc.r) * H, w: W, h: H, img: null as HTMLImageElement | null, asked: false }));
   }
   private maxSpan() { return this.goa ? Math.max(this.full() * 1.2, this.goa.tw) : this.full() * 1.2; }
 
@@ -231,10 +229,17 @@ export class Minimap {
   /** A small label at (x, y) if it overlaps no label already drawn this frame. */
   private label(c: CanvasRenderingContext2D, t: string, x: number, y: number, size: number, col: string) {
     const sc = this.big ? 1 : this.cv.width / Math.max(1, this.cv.clientWidth) / Math.min(2, window.devicePixelRatio || 1);
-    const fs = size * sc, txt = t.length > 26 ? t.slice(0, 24) + '…' : t;
+    const fs = size * sc; let txt = t.length > 26 ? t.slice(0, 24) + '…' : t;
     c.font = `700 ${fs}px Mukta, sans-serif`;
-    const w = c.measureText(txt).width + 6, cw = this.cv.clientWidth || 9999;
-    x = Math.max(w / 2 + 2, Math.min(cw - w / 2 - 2, x));   // whole on the map
+    const cw = this.cv.clientWidth || 9999, ch = this.cv.clientHeight || 9999;
+    // the room across the map at this height: all of it on the big map; on the small, round one only the circle's width
+    // there (a long name near the top or bottom had both its ends cut off by the round edge)
+    let lo = 2, hi = cw - 2;
+    if (!this.big) { const R = Math.min(cw, ch) / 2 - 3, dy = Math.abs(y - ch / 2) + fs / 2, half = Math.sqrt(Math.max(0, R * R - dy * dy)); lo = cw / 2 - half; hi = cw / 2 + half; }
+    let w = c.measureText(txt).width + 6;
+    while (w > hi - lo && txt.length > 6) { txt = txt.replace(/…$/, '').slice(0, -2).trimEnd() + '…'; w = c.measureText(txt).width + 6; }   // too long for there: shortened
+    if (w > hi - lo) return false;
+    x = Math.max(lo + w / 2, Math.min(hi - w / 2, x));   // whole on the map
     const b: [number, number, number, number] = [x - w / 2, y - fs / 2 - 1, x + w / 2, y + fs / 2 + 1];
     if (this.boxes.some(q => b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1])) return false;
     this.boxes.push(b);
@@ -305,7 +310,7 @@ export class Minimap {
     const tx = Math.floor(cx / T), ty = Math.floor(cz / T);
     for (let y = ty - r; y <= ty + r; y++) for (let x = tx - r; x <= tx + r; x++) {
       if (x < 0 || y < 0 || x >= this.d.W || y >= this.d.H || (x - tx) ** 2 + (y - ty) ** 2 > r * r) continue;
-      const i = y * this.d.W + x; if (!this.fog[i]) { this.fog[i] = 1; this.dirty = true; }
+      const i = y * this.d.W + x; if (!this.fog[i]) { this.fog[i] = 1; const b = this.fogBox; if (b) { b[0] = Math.min(b[0], x); b[1] = Math.min(b[1], y); b[2] = Math.max(b[2], x); b[3] = Math.max(b[3], y); } else this.fogBox = [x, y, x, y]; }
     }
   }
 
@@ -313,7 +318,11 @@ export class Minimap {
     if (this.dirty) {
       const a = this.fogImg.data;
       for (let i = 0; i < this.fog.length; i++) { a[i * 4] = 8; a[i * 4 + 1] = 12; a[i * 4 + 2] = 24; a[i * 4 + 3] = this.fog[i] ? 0 : 150; }   // not seen yet: dimmed, still readable
-      this.fogCan.getContext('2d')!.putImageData(this.fogImg, 0, 0); this.dirty = false;
+      this.fogCan.getContext('2d')!.putImageData(this.fogImg, 0, 0); this.dirty = false; this.fogBox = null;
+    } else if (this.fogBox) {
+      const [x0, y0, x1, y1] = this.fogBox, a = this.fogImg.data, W = this.d.W;
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = y * W + x; a[i * 4 + 3] = this.fog[i] ? 0 : 150; }
+      this.fogCan.getContext('2d')!.putImageData(this.fogImg, 0, 0, x0, y0, x1 - x0 + 1, y1 - y0 + 1); this.fogBox = null;
     }
     const cv = this.cv, W = cv.clientWidth, H = cv.clientHeight;
     const dpr = Math.min(2, window.devicePixelRatio || 1);   // sharp on phones and retina screens

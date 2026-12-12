@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { withCanopy } from './canopy';
 import { T, type PanjimData } from './data';
 import { LIGHT } from './look';
+import { goaMap } from './goaPic';
 
 interface Far { s: number; w: number; n: number; e: number; nx: number; ny: number; h: number[] }
 
@@ -122,14 +123,11 @@ export function buildOverview(d: PanjimData, g: { groundAt(x: number, z: number)
 /** The picture of all of Goa and where it lies: x0, y0 its corner in the home map's tiles, tw, th its size in tiles, and
  *  dx, dy this piece's corner in the home map's tiles. Null on a day trip (not on the Goa grid) or if it cannot load. */
 async function goaPicture(d: PanjimData) {
-  if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('map')) return null;
-  try {
-    const base = `${import.meta.env.BASE_URL}data/goa/`, m = await (await fetch(base + 'map.json')).json() as { x0: number; y0: number; px: number; w: number; h: number };
-    const img = new Image(); await new Promise((ok, no) => { img.onload = ok; img.onerror = no; img.src = base + 'map.jpg'; });
-    const tex = new THREE.Texture(img); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 16; tex.needsUpdate = true;
-    const pc = d.piece ?? { r: 0, c: 0 };
-    return { tex, x0: m.x0, y0: m.y0, tw: m.w * m.px, th: m.h * m.px, dx: pc.c * d.W, dy: -pc.r * d.H };
-  } catch { return null; }
+  const got = await goaMap; if (!got) return null;   // (a day trip, or it cannot load)
+  const { m, img } = got;
+  const tex = new THREE.Texture(img); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 16; tex.needsUpdate = true;
+  const pc = d.piece ?? { r: 0, c: 0 };
+  return { tex, x0: m.x0, y0: m.y0, tw: m.w * m.px, th: m.h * m.px, dx: pc.c * d.W, dy: -pc.r * d.H };
 }
 
 /** Day and night: the far land darkens with the light. */
