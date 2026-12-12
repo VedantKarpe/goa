@@ -428,6 +428,7 @@ export function buildBuildings(d: PanjimData, g: Ground, segs: { ax: number; az:
       const geo = new THREE.ExtrudeGeometry(shape, { depth: h + (base - lo) + 1.5, bevelEnabled: false });   // down to 1.5 m below the lowest corner, so slopes never show a gap
       geo.rotateX(-Math.PI / 2); geo.translate(0, lo - 1.5, 0);
       wallUV(geo, base, modern);
+      if (quarter && NEW_LOOK) { const uv = geo.attributes.uv as THREE.BufferAttribute; for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.01, 0.6); }   // Fontainhas: plain lime-washed walls, the house kit puts the real windows on (areas/fontainhasKit.ts)
       if (cls === 'church' || cls === 'chapel' || cls === 'temple' || cls === 'mosque' || cls === 'market') { const uv = geo.attributes.uv as THREE.BufferAttribute; for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.01, 0.6); }   // no house windows on these
       colorGeo(geo, wall, tiled ? (NEW_LOOK ? roofTile.clone().offsetHSL(((idx * 37) % 11 - 5) * 0.004, 0, ((idx * 53) % 9 - 4) * 0.02) : roofTile) : style === 'modern' ? new THREE.Color(0x9a9c9e) : kind === 1 ? white : roofFlat);
       geos.push(geo);
@@ -455,7 +456,7 @@ export function buildBuildings(d: PanjimData, g: Ground, segs: { ax: number; az:
       const cx = p.reduce((a, q) => a + q[0], 0) / p.length, cz = p.reduce((a, q) => a + q[1], 0) / p.length;
       if (look) civicForm(geos, { cls, rec, name: rec?.[4] || nm?.[1] || '', p, base, h, area, idx, wall, roof: roofCol, look, g, street: segs.length ? streetDist : () => 99 });
       const k1 = geos.length;   // (from here: the small details, near only)
-      if (!look && NEW_LOOK && !kind && style !== 'church' && style !== 'temple' && convex(p) && p.length <= 8) {
+      if (!look && NEW_LOOK && !kind && !quarter && style !== 'church' && style !== 'temple' && convex(p) && p.length <= 8) {   // (Fontainhas: the house kit instead)
         const flats = style === 'modern' || storeys >= 3 && area > 250;
         if (flats || area < 700) goanDetails(geos, p, base, h, storeys, flats, front, tiled ? roofTile : roofFlat, idx, fd);
         if (!tiled && !flats && area > 40 && area < 700) {   // a flat concrete roof: the black water tank, and on some a stair room

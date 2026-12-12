@@ -9,13 +9,21 @@ import type { Seg } from '../world/roads';
 import { T, type Ground } from '../world/data';
 import type { AreaContext, AreaInstance } from './types';
 import type { Cast } from '../entities/cast';
+import { dressHouse, louvreTexture, type KitOut } from './fontainhasKit';
 
 const NAMES = ['Casa Rosa', 'Casa Lourdes', 'Vila Fernandes', 'Casa Azul', 'Casa de Sousa', 'Vila Maria', 'Casa Menezes', 'Casa Pinto', 'Vila Gracia', 'Casa Dias'];
 const TARGET = 'Casa Lourdes';
+const CELL = 60, SHOW = 130;   // the house kit's squares, and how near they are drawn
 
 export class Fontainhas {
   readonly group = new THREE.Group();
   private uncle = { x: 0, z: 0 };
+  private uncleRot = 0;
+  /** The house kit, square by square (shown near the child only). */
+  readonly kitCells: THREE.Group[] = [];
+
+  /** Each frame: show the kit's squares near the child. */
+  near(px: number, pz: number) { for (const c of this.kitCells) { const [x, z] = c.userData.at as [number, number]; c.visible = Math.hypot(x - px, z - pz) < SHOW; } }
   private plates: { name: string; x: number; z: number; wall: string }[] = [];
   task: 'none' | 'seek' | 'done' = 'none';
   private target: { x: number; z: number; wall: string } | null = null;
@@ -23,7 +31,6 @@ export class Fontainhas {
   constructor(houses: Building[], segs: Seg[], g: Ground, chapel: { x: number; z: number } | null) {
     this.group.name = 'fontainhas';
     const quarter = houses.filter(h => h.quarter);
-    const white: THREE.BufferGeometry[] = [], tile: THREE.BufferGeometry[] = [], seat: THREE.BufferGeometry[] = [];
     const tileTex = (name: string) => {
       const cv = document.createElement('canvas'); cv.width = 256; cv.height = 128; const c = cv.getContext('2d')!;
       c.fillStyle = '#f6f4ee'; c.fillRect(0, 0, 256, 128);
@@ -33,64 +40,64 @@ export class Fontainhas {
       const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
     };
     const colourName = (hex: number) => { const c = new THREE.Color(hex), hsl = { h: 0, s: 0, l: 0 }; c.getHSL(hsl); const h = hsl.h * 360; return h < 20 || h > 330 ? (hsl.s > 0.5 && hsl.l > 0.55 ? 'pink' : 'red') : h < 65 ? 'yellow' : h < 170 ? 'green' : 'blue'; };
+    // every house of the quarter dressed in the house kit (areas/fontainhasKit.ts), and every third one's azulejo name
+    // plate beside its front door; Uncle Agnelo sits on a bench by the door nearest the chapel
+    // (in squares of CELL metres, each its own mesh, drawn only within SHOW metres of the child: the kit's detail is lost
+    // further off, and phones need the triangles)
+    const cells = new Map<string, KitOut>();
+    // is a spot open ground (no building on it)? the houses near the quarter, by 20 m square
+    const near = new Map<string, Building[]>(), key = (x: number, z: number) => Math.floor(x / 20) + ',' + Math.floor(z / 20);
+    const q0 = quarter.reduce((m, h) => [Math.min(m[0], h.bb[0]), Math.min(m[1], h.bb[1]), Math.max(m[2], h.bb[2]), Math.max(m[3], h.bb[3])], [1e9, 1e9, -1e9, -1e9]);
+    for (const h of houses) {
+      if (h.bb[2] < q0[0] - 20 || h.bb[0] > q0[2] + 20 || h.bb[3] < q0[1] - 20 || h.bb[1] > q0[3] + 20) continue;
+      for (let x = Math.floor(h.bb[0] / 20); x <= Math.floor(h.bb[2] / 20); x++) for (let z = Math.floor(h.bb[1] / 20); z <= Math.floor(h.bb[3] / 20); z++) { const k = x + ',' + z; let l = near.get(k); if (!l) near.set(k, l = []); l.push(h); }
+    }
+    const open = (x: number, z: number) => {
+      for (const h of near.get(key(x, z)) ?? []) {
+        if (x < h.bb[0] || x > h.bb[2] || z < h.bb[1] || z > h.bb[3]) continue;
+        let inside = false; const p = h.p;
+        for (let i = 0, j = p.length - 1; i < p.length; j = i++) if ((p[i][1] > z) !== (p[j][1] > z) && x < (p[j][0] - p[i][0]) * (z - p[i][1]) / (p[j][1] - p[i][1]) + p[i][0]) inside = !inside;
+        if (inside) return false;
+      }
+      return true;
+    };
     let k = 0;
-    for (const h of quarter) {
-      const p = h.p;
-      // the wall that faces the nearest street
-      let best = -1, bd = 1e9, sx = 0, sz = 0;
-      for (let i = 0; i < p.length; i++) {
-        const a = p[i], b = p[(i + 1) % p.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 3) continue;
-        const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
-        for (const s of segs) {
-          if (s.half < 2.5) continue;
-          const vx = s.bx - s.ax, vz = s.bz - s.az, L2 = vx * vx + vz * vz || 1, t = Math.max(0, Math.min(1, ((mx - s.ax) * vx + (mz - s.az) * vz) / L2));
-          const dd = Math.hypot(s.ax + vx * t - mx, s.az + vz * t - mz) - s.half;
-          if (dd < bd) { bd = dd; best = i; sx = s.ax + vx * t; sz = s.az + vz * t; }
-        }
-      }
-      if (best < 0 || bd > 14) continue;
-      const a = p[best], b = p[(best + 1) % p.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      const ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L;
-      let nx = -uz, nz = ux; const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
-      if ((sx - mx) * nx + (sz - mz) * nz < 0) { nx = -nx; nz = -nz; }   // outward, toward the street
-      const ang = Math.atan2(-uz, ux), y = h.base;   // turns a box's x along the wall
-      const depth = Math.min(2.2, Math.max(0.8, bd - 0.5)), w = Math.min(L * 0.6, 5.5);
-      const at = (along: number, out: number, up: number) => new THREE.Vector3(mx + ux * along + nx * out, y + up, mz + uz * along + nz * out);
-      const box = (sx2: number, sy: number, sz2: number, along: number, out: number, up: number, list: THREE.BufferGeometry[]) => {
-        const geo = new THREE.BoxGeometry(sx2, sy, sz2); const m = new THREE.Matrix4().compose(at(along, out, up), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), ang), new THREE.Vector3(1, 1, 1));
-        geo.applyMatrix4(m); list.push(geo.toNonIndexed());
-      };
-      // the balcão: a raised floor, low side walls with seats on them, two pillars and a tiled hood, steps in front
-      box(w, 0.7, depth, 0, depth / 2, 0.35, white);
-      for (const s of [-1, 1]) { box(0.35, 0.6, depth, s * (w / 2 - 0.18), depth / 2, 1.0, white); box(0.5, 0.12, depth * 0.9, s * (w / 2 - 0.5), depth / 2, 0.95, seat); }
-      for (const s of [-1, 1]) box(0.3, 2.2, 0.3, s * (w / 2 - 0.2), depth - 0.2, 2.2, white);
-      box(w + 0.6, 0.18, depth + 0.4, 0, depth / 2, 3.35, tile);
-      box(1.4, 0.35, 0.6, 0, depth + 0.3, 0.17, white);
-      // the white band under the eaves, along the street wall
-      box(L, 0.4, 0.12, 0, 0.06, h.top - h.base - 0.3, white);
-      // every third house: an azulejo name plate beside the door
+    for (let i = 0; i < quarter.length; i++) {
+      const h = quarter[i], ck = Math.floor((h.bb[0] + h.bb[2]) / 2 / CELL) + ',' + Math.floor((h.bb[1] + h.bb[3]) / 2 / CELL);
+      let kit = cells.get(ck); if (!kit) cells.set(ck, kit = { solid: [], shutters: [], doors: [] });
+      const before = kit.doors.length;
+      dressHouse(h, segs, i + 1, kit, (x, z) => g.heightAt(x, z), open);
+      if (kit.doors.length === before) continue;
+      const d = kit.doors[before], ux = -d.nz, uz = d.nx;   // along the wall
       if (k % 3 === 0) {
-        const name = NAMES[(k / 3) % NAMES.length], wall = h.wall ?? 0xffffff;
-        const plate = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.7), new THREE.MeshBasicMaterial({ map: tileTex(name) }));
-        const pos = at(w / 2 + 0.9, 0.07, 2.2); plate.position.copy(pos); plate.rotation.y = Math.atan2(nx, nz); this.group.add(plate);
-        this.plates.push({ name, x: pos.x, z: pos.z, wall: colourName(wall) });
+        const name = NAMES[(k / 3) % NAMES.length], wall = quarter[i].wall ?? 0xffffff;
+        const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.45), new THREE.MeshBasicMaterial({ map: tileTex(name) }));
+        plate.position.set(d.x + ux * 1.4 + d.nx * 0.1, d.y + 1.7, d.z + uz * 1.4 + d.nz * 0.1); plate.rotation.y = Math.atan2(d.nx, d.nz); this.group.add(plate);
+        this.plates.push({ name, x: plate.position.x, z: plate.position.z, wall: colourName(wall) });
       }
-      // Uncle Agnelo sits on the balcão nearest the chapel
-      if (chapel && (this.uncle.x === 0 || Math.hypot(mx - chapel.x, mz - chapel.z) < Math.hypot(this.uncle.x - chapel.x, this.uncle.z - chapel.z))) { const u = at(-w / 2 + 0.6, depth / 2, 0.7); this.uncle = { x: u.x, z: u.z }; }
+      const u = { x: d.x - ux * 1.6 + d.nx * 0.9, z: d.z - uz * 1.6 + d.nz * 0.9 };
+      if (chapel && (this.uncle.x === 0 || Math.hypot(u.x - chapel.x, u.z - chapel.z) < Math.hypot(this.uncle.x - chapel.x, this.uncle.z - chapel.z))) { this.uncle = u; this.uncleRot = Math.atan2(d.nx, d.nz); }
       k++;
     }
-    const mat = (c: number) => new THREE.MeshLambertMaterial({ color: c });
-    for (const [list, c] of [[white, 0xf6f2e8], [tile, 0xa8432a], [seat, 0xd8cfbe]] as [THREE.BufferGeometry[], number][]) if (list.length) {
-      const m = new THREE.Mesh(mergeGeometries(list)!, mat(c)); m.castShadow = m.receiveShadow = true; this.group.add(m);
+    const kitMat = new THREE.MeshLambertMaterial({ vertexColors: true }), shutMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: louvreTexture(), side: THREE.DoubleSide });
+    for (const [ck, kit] of cells) {
+      const [cx, cz] = ck.split(',').map(v => (Number(v) + 0.5) * CELL), cell = new THREE.Group(); cell.name = 'house kit'; cell.userData.at = [cx, cz];
+      if (kit.solid.length) { const m = new THREE.Mesh(mergeGeometries(kit.solid)!, kitMat); m.castShadow = m.receiveShadow = true; cell.add(m); }
+      if (kit.shutters.length) { const m = new THREE.Mesh(mergeGeometries(kit.shutters)!, shutMat); m.receiveShadow = true; cell.add(m); }
+      this.kitCells.push(cell); this.group.add(cell);
     }
+    const mat = (c: number) => new THREE.MeshLambertMaterial({ color: c });
     // the uncle: white shirt, grey trousers, a hat, sitting
     if (this.uncle.x) {
-      const o = new THREE.Group(), y = g.heightAt(this.uncle.x, this.uncle.z) + 0.7;
+      const o = new THREE.Group(), y = g.heightAt(this.uncle.x, this.uncle.z);
       const body = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.45, 1.0, 8), mat(0xf4f4f0)); body.position.y = 0.9; o.add(body);
       const legs = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.3, 0.6), mat(0x6a6a72)); legs.position.set(0, 0.4, 0.3); o.add(legs);
       const head = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 8), mat(0xa06a48)); head.position.y = 1.65; o.add(head);
       const hat = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.06, 12), mat(0xd8c890)); hat.position.y = 1.9; o.add(hat);
       const top = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.24, 0.22, 10), mat(0xd8c890)); top.position.y = 2.0; o.add(top);
+      const bench = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.12, 0.5), mat(0x6a4428)); bench.position.set(0, 0.5, 0.1); o.add(bench);
+      for (const sx of [-0.8, 0.8]) { const lg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.5, 0.45), mat(0x4a2e1c)); lg.position.set(sx, 0.25, 0.1); o.add(lg); }
+      o.rotation.y = this.uncleRot;
       o.position.set(this.uncle.x, y, this.uncle.z); o.traverse(m => { m.castShadow = true; }); this.group.add(o);
     }
     // the wayside cross by the chapel: a white cross on a stepped pedestal
@@ -149,6 +156,7 @@ export function build(ctx: AreaContext): AreaInstance {
   ];
   return {
     group: f.group, cast,
+    update: (_dt, _t, px, pz) => f.near(px, pz),
     talk: (px, pz) => (f.nearUncle(px, pz) ? f.talk() : null),
     tick: (px, pz) => { const m = f.update(px, pz); return m ? { msg: m, pts: 40 } : null; },
   };
