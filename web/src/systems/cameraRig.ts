@@ -43,7 +43,7 @@ export class CameraRig {
     if (on && !this.before) { this.before = [this.spanTarget, this.tiltTarget, this.maxSpan]; this.maxSpan = Math.max(this.maxSpan, 600); this.spanTarget = 260; this.tiltTarget = 0.62; }
     else if (!on && this.before) { [this.spanTarget, this.tiltTarget, this.maxSpan] = this.before; this.before = null; }
   }
-  tiltBy(r: number) { this.tiltTarget = Math.max(0.2, Math.min(1.25, this.tiltTarget + r)); }
+  tiltBy(r: number) { this.tiltTarget = Math.max(0.1, Math.min(1.25, this.tiltTarget + r)); }   // (down to 6 degrees: low enough to look out to the horizon, on a phone too)
 
   /** Follow `at`, easing the turn, tilt and zoom; `aspect` is the canvas width / height. */
   update(dt: number, at: THREE.Vector3, aspect: number) {

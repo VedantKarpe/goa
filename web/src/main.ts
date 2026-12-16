@@ -920,6 +920,7 @@ async function start() {
     if (input.tiltDelta) { rig.tiltBy(input.tiltDelta); input.tiltDelta = 0; }
     if (input.zoomDelta) { zoomOrClimb(input.zoomDelta); input.zoomDelta = 0; }
     rig.update(dt, child.obj.position, app.clientWidth / Math.max(1, app.clientHeight));
+    { const cp = rig.camera.position, low = g.groundAt(cp.x, cp.z) + 4; if (!plane.flying && cp.y < low) { cp.y = low; rig.camera.lookAt(child.obj.position.x, child.obj.position.y + 2, child.obj.position.z); } }   // never inside a hill (looking low, out to the horizon)
     if (plane.flying && rig.camera.far < 9000) { rig.camera.far = 9000; rig.camera.updateProjectionMatrix(); }   // flying: out to the clouds and the boats at sea
     if (shake > 0.01) { rig.camera.position.x += (Math.random() - 0.5) * shake; rig.camera.position.y += (Math.random() - 0.5) * shake; shake *= Math.pow(0.02, dt); }
     // the sun follows the child so its shadows are always sharp where you are
@@ -1083,13 +1084,23 @@ async function start() {
       shadowT -= acc; if (shadowT <= 0) { shadowT = 0.25; renderer.shadowMap.needsUpdate = true; }
     }
     const dt = PACE ? acc : clock.getDelta(); acc = 0;
-    frame(Math.min(0.05, dt));
+    // one bad frame must not stop the game: three.js asks for the next frame only after this one returns, so a single
+    // error (a phone short of memory, a rare case somewhere) froze everything, the minimap too, for good
+    try { frame(Math.min(0.05, dt)); } catch (e) { frameError(e); }
     if (dt > (PACE ? 1 / 22 : 1 / 28)) { slow++; fast = 0; } else if (dt < (PACE ? 1 / 29 : 1 / 57)) { fast++; slow = 0; }
     if (slow > 60 && look.degrade()) slow = 0;   // too slow: first drop an effect, then draw fewer pixels
     if (pixelMode) { slow = fast = 0; return; }   // pixel-art mode has its own fixed resolution
     if (slow > 60 && pr > minPR) { pr = Math.max(minPR, pr - 0.25); renderer.setPixelRatio(pr); resize(); slow = 0; }
     if (fast > 180 && pr < maxPR) { pr = Math.min(maxPR, pr + 0.25); renderer.setPixelRatio(pr); resize(); fast = 0; }
   });
+}
+
+/** A frame that failed: noted (window.rkErrors, and the console once per kind) and the game carries on. */
+const seenErr = new Set<string>();
+function frameError(e: unknown) {
+  const msg = e instanceof Error ? `${e.message} @ ${(e.stack ?? '').split('\n').slice(1, 3).join(' | ').trim()}` : String(e);
+  const w = window as unknown as { rkErrors?: string[] }; (w.rkErrors ??= []).push(msg); if (w.rkErrors.length > 50) w.rkErrors.shift();
+  if (!seenErr.has(msg)) { seenErr.add(msg); console.error('frame', e); }
 }
 
 start().catch(e => { const l = document.getElementById('loading'); if (l) l.textContent = 'Could not start: ' + e.message; console.error(e); });
