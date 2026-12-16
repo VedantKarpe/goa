@@ -59,6 +59,7 @@ const toonify: typeof toonifyOld = (...a) => { if (!NEW_LOOK) toonifyOld(...a); 
 import { infill } from './world/infill';
 import { Places } from './ui/places';
 import { buildStreetLife } from './world/streetlife';
+import { Crowd } from './world/crowd';
 import { Signals } from './systems/signals';
 import { buildPromenade } from './world/promenade';
 import { Neighbours, nbStats } from './world/neighbours';
@@ -216,6 +217,8 @@ async function start() {
   const town = home ? null : townProfile(d, pieceKey() ?? (d as { away?: string }).away ?? 'goa');
   const people = new People(net, g, d, town ? townCast(town) : undefined); scene.add(people.group);
   people.offRoad = (x, z) => move.free(x, z) && !si.at(x, z) && !g.isWet(x, z);   // people stand about off the road
+  // and the everyday crowd round them: at the bus stops, markets, churches, temples, cafés, schools, houses and beaches
+  const crowd = new Crowd(d, g, net, { phone: PACE, offRoad: people.offRoad, beaches: beachesOn(d) }); scene.add(crowd.group); if (!location.search.includes('crowd=off')) crowd.load();   // (?crowd=off: the streets as they were)
   const day = new Clock(net, g, (x, z, iron) => bi.solid(x, z, 1.2) || (!iron && (si.at(x, z)?.half ?? 0) > 2.5)); scene.add(day.lamps);   // no lamp post inside a building; no tubelight out on another road (the iron lamps along Atal Setu stand between its carriageways)
   const quests = new Quests(d, net, g, blds.list, px, pz, (x, z) => move.free(x, z), town ?? undefined); scene.add(quests.group);
   // the areas of Goa with their own scenery and characters (Fontainhas, Miramar...) load as the child comes near them
@@ -373,7 +376,9 @@ async function start() {
     const pet = pets.near(px, pz, 2.5) ?? (people.near(px, pz) ? null : pets.near(px, pz));
     if (pet) { const m = pets.feed(pet); hud.whisper(m, 7, true); guide.did('feed'); if (pets.mine === pet && pet.fed === 3) { sfx.done(); sfx.bark(); passport.give('dog'); } else sfx.pick(); return; }
     const p = people.near(px, pz);
-    if (p) { say(people.talk(px, pz, quests.target), 7, at ?? p); guide.did('talk'); sfx.pick(); }
+    if (p) { say(people.talk(px, pz, quests.target), 7, at ?? p); guide.did('talk'); sfx.pick(); return; }
+    const c = crowd.talk(px, pz);
+    if (c) { say(c.line, 6, c); guide.did('talk'); sfx.pick(); }
     else hud.whisper('Nobody here to ask, patrao. Go near someone and ask.');
   };
   // tap a bubble: the child walks over, then does it
@@ -599,7 +604,7 @@ async function start() {
   const smallStuff = [bikes.group, cows.group, pumps.group, traffic.group, drive.group, pets.group];   // (people show and hide themselves)
   const shopTag = document.createElement('div'); shopTag.id = 'shopTag'; document.body.appendChild(shopTag);
   shopTag.style.cssText = 'position:fixed;left:50%;top:14px;transform:translateX(-50%);background:#7a1e1ee6;color:#fff4d8;font:600 14px Georgia,serif;padding:4px 12px;border-radius:6px;border:2px solid #f2c230;display:none;pointer-events:none;z-index:5';
-  (window as unknown as { rk: unknown }).rk = { happenings, map, weather, clouds, birds, trawlers, airliners, rail, spray, disc, blist: blds.list, segs: roads.segs, farTrees, treeGroup, places2, nbrs, nbStats, plane, ferries, bubbles, guide, passport, get walkTo() { return walkTo; }, look, rentals, areaMgr, cows, THREE, d, g, si, bi, signals, scene, renderer, rig, child, day, traffic, people, quests, st, move, get drive() { return drive; }, carStep: (x: number, z: number, dx: number, dz: number) => carStep(x, z, dx, dz), get pos() { return [px, pz]; }, set pos(v: number[]) { px = v[0]; pz = v[1]; } };
+  (window as unknown as { rk: unknown }).rk = { happenings, map, weather, clouds, birds, trawlers, airliners, rail, spray, disc, blist: blds.list, segs: roads.segs, farTrees, treeGroup, places2, nbrs, nbStats, plane, ferries, bubbles, guide, passport, get walkTo() { return walkTo; }, look, rentals, areaMgr, cows, THREE, d, g, si, bi, signals, scene, renderer, rig, child, day, traffic, people, crowd, quests, st, move, get drive() { return drive; }, carStep: (x: number, z: number, dx: number, dz: number) => carStep(x, z, dx, dz), get pos() { return [px, pz]; }, set pos(v: number[]) { px = v[0]; pz = v[1]; } };
   // (development only: ?audit=r0c0,r1c0,...: run the roads/buildings/ground audit on each piece in turn, results to the local receiver)
   if (import.meta.env.DEV && location.search.includes('audit=')) setTimeout(async () => {
     const list = (new URLSearchParams(location.search).get('audit') ?? '').split(',').filter(Boolean), src = localStorage.getItem('goaAuditSrc');
@@ -864,6 +869,7 @@ async function start() {
     const hit = traffic.update(dt, px, pz, night);
     if (hit && !traffic.riding && !drive.riding && !plane.flying) { knockX = hit.kx; knockZ = hit.kz; hurtT = 0.6; }
     people.update(dt, day.min, px, pz);
+    crowd.update(dt, day.min, px, pz, plane.flying && plane.above > 200, PACE ? 0.6 : 1.5);
     if (!drive.riding && !traffic.riding && !plane.flying) { const call = assistants.update(dt, px, pz, performance.now() / 1000); if (call) { const t = assistants.near(px, pz) ?? assistants.list.reduce((a, b) => Math.hypot(a.x - px, a.z - pz) < Math.hypot(b.x - px, b.z - pz) ? a : b); say(call, 4, t); passport.give('assistant'); } }
     { const c = rentals.closest(px, pz); pets.update(dt, px, pz, input.has('shift'), !!(drive.riding || traffic.riding || bikes.riding || plane.flying), c ? c.d : 1e9, sfx.bark); }
     // the rental cars: hit by one and you lose (safe while riding a pilot or the bus)
@@ -1015,7 +1021,7 @@ async function start() {
     // one a frame; a burst of them every few frames, tens of milliseconds each on a phone, was the lag)
     { const t0 = performance.now(), early = performance.now() - startedAt < 4000, budget = PACE ? (early ? 6 : 0) : early ? 14 : 4, slice = PACE ? 3 : 4;   // (a square is built a slice of a few ms at a time; phones one slice a frame: several were the stutter flying over a town; in the first seconds more, for the squares left out of the start)
       // whichever square is nearest the child, here or past this piece's edge (the ground a little ahead of the houses)
-      const list = [{ lz: terrain.userData.lazy as LazyChunks, x: px, z: pz, r: lazyFar + 600, bias: 150, shade: groundShade.at }, { lz: blds.lazy, x: px, z: pz, r: lazyFar + 300, bias: 0, shade: groundShade.at }, { lz: roads.lazy, x: px, z: pz, r: lazyFar + 600, bias: 120, shade: groundShade.at }, ...(nbrs?.waiting() ?? [])];
+      const list = [{ lz: terrain.userData.lazy as LazyChunks, x: px, z: pz, r: lazyFar + 600, bias: 150, shade: groundShade.at }, { lz: blds.lazy, x: px, z: pz, r: lazyFar + 300, bias: 0, shade: groundShade.at }, { lz: roads.lazy, x: px, z: pz, r: lazyFar + 600, bias: 120, shade: groundShade.at }, { lz: crowd.lazy, x: px, z: pz, r: crowd.buildR, bias: -60, shade: groundShade.at }, ...(nbrs?.waiting() ?? [])];
       for (;;) {
         let best = null as (typeof list)[number] | null, bd = Infinity;
         for (const c of list) { const dd = c.lz.nearest(c.x, c.z, c.r) - c.bias; if (dd < bd) { bd = dd; best = c; } }
