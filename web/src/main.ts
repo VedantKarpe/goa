@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { loadPanjim, T, pieceKey } from './world/data';
 import { showLoader, loaderStep, loaderBar, hideLoader } from './ui/loader';
 import { buildTerrain, groundShade, buildWater, buildStreams, waterTime } from './world/terrain';
-import { buildRoads, StreetIndex } from './world/roads';
+import { StreetIndex, lazyRoads } from './world/roads';
 import { buildBridges } from './world/bridges';
 import { buildHorizon, lightHorizon, buildOverview } from './world/horizon';
 import { buildBuildings, BuildingIndex, windowsLit, cullChunks, lodBuildings } from './world/buildings';
@@ -79,6 +79,7 @@ import { SkyRings } from './ui/skyRings';
 import { FallSpray } from './world/falls';
 import { Railways } from './world/railways';
 import { freeze } from './world/freeze';
+import { releaseGoaPic } from './world/goaPic';
 import { Weather, goaMinutes } from './systems/weather';
 import { Clouds } from './world/clouds';
 import { Birds } from './entities/birds';
@@ -90,7 +91,9 @@ async function start() {
   showLoader();
   const shared = loadModels();   // (the people, the bus and the plants: downloaded while the map comes)
   const d = await loadPanjim(f => loaderBar(f * 55));
-  await Promise.all([shared, loadLandmarks(d.lm.map(l => l.name))]);   // then only the landmarks this map has
+  releaseGoaPic();   // (the picture of all of Goa: asked for now, so it doesn't share the line with the map)
+  const lmReady = loadLandmarks(d.lm.map(l => l.name));   // only the landmarks this map has: each put in place when it comes, not waited for
+  await shared;
   await loaderStep(58, 'Laying the roads…');
   if (d.piece) { const t0 = performance.now(); widenBeaches(d); console.info('beaches widened', Math.round(performance.now() - t0), 'ms'); }   // the sea beaches as wide as they really are (the map's sand is too thin)
   const g = await groundFor(d);   // (kept in the browser after the first visit: world/groundCache.ts)
@@ -121,7 +124,7 @@ async function start() {
   scene.fog = new THREE.Fog(0xdcdcd4, 300, 1500);   // the humid haze that greys the far shore and Altinho
 
   { const ts0 = tambdiSurlaAt(d); if (ts0) { walkOnly(d, ts0); forestAround(d, ts0); } }   // Tambdi Surla: deep in the forest, and no road to the temple: the last stretch is on foot
-  const roads = buildRoads(d, g); scene.add(roads.group);
+  const roads = lazyRoads(d, g, part => toonify(part, [], () => true)); scene.add(roads.group);   // (the layout now; the surfaces a square at a time, nearest first)
   await loaderStep(68, 'Building the houses…');
   const si = new StreetIndex(roads.segs);
   // the landmarks: their Blender models stand on their map points, in place of the plain blocks there
@@ -166,18 +169,14 @@ async function start() {
   const terrain = buildTerrain(d, g, solidGround, (X, Z) => si.surface(X, Z, g), (d as { away?: string }).away ? null : { key: d.piece ? `r${d.piece.r}c${d.piece.c}` : 'r0c0', ox: 0, oz: 0, w: d.W * T, h: d.H * T }); scene.add(terrain, buildWater(d, g)); if (d.streams) scene.add(buildStreams(d, g));
   const atalGlow = new THREE.MeshBasicMaterial({ color: 0xd8d6d0 });
   scene.add(buildBridges(d, g, atalGlow));   // girders, piers and parapets under every bridge; Atal Setu's pylons and cables
-  for (const l of d.lm) for (const [x, y] of l.at) {
+  const placeLandmarks = () => { for (const l of d.lm) for (const [x, y] of l.at) {
     if (l.name === 'atalsetu') continue;   // built from its plan in world/bridges.ts
     const m = rawModel(l.name); if (!m) continue;
     const X = x * T, Z = y * T, sg = si.at(X, Z), deck = sg?.deckAt ? sg.deckAt(X, Z) : sg?.deck;
     m.position.set(X, deck ?? g.heightAt(X, Z), Z); m.traverse(o => { o.receiveShadow = true; }); scene.add(m);
-    if (l.name === 'atalsetu') {
-      // the Atal Setu pylons stand out on the skyline: drawn taller, with a strip of light up each mast that glows at night
-      m.scale.set(1, 1.8, 1);
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(1.5, 30, 1.5).translate(0, 17, 0), atalGlow);
-      m.add(strip);
-    }
-  }
+  } };
+  // (the landmarks download alongside the build: placed the moment they are all here, usually before the game starts)
+  void lmReady.then(() => { placeLandmarks(); renderer.shadowMap.needsUpdate = true; });
   const treeGroup = buildTrees(d, g, bi, si, blds.list, d.piece ? [d.piece.c * d.W * T, -d.piece.r * d.H * T] : [0, 0]); scene.add(treeGroup);   // (where this piece lies in Goa: its trees match the neighbours' view of them)
   if (tsm) { clearCompound(tsm, treeGroup); if (treeGroup.userData.far) clearCompound(tsm, treeGroup.userData.far as THREE.Object3D); }   // the temple's lawn: no forest on it
   // the scenery that never moves, placed once instead of every frame (world/freeze.ts): the stutter flying over towns
@@ -386,7 +385,7 @@ async function start() {
     const over = !inPiece(x, z) ? nbrs?.pieceAt(x, z) : null;   // landed on another piece of Goa: carry on there (its people, cars and tasks)
     if (over && travelTo(over.p, over.x, over.z, false)) return;
     px = x; pz = z; child.obj.visible = true; rig.groundView(); flyBtn.textContent = '✈ Fly'; sfx.done(); document.body.classList.remove('flying');
-    blds.lazy.ensure(px, pz, 700); (terrain.userData.lazy as LazyChunks).ensure(px, pz, 1500);
+    blds.lazy.ensure(px, pz, 700); (terrain.userData.lazy as LazyChunks).ensure(px, pz, 1500); roads.lazy.ensure(px, pz, 1500);
     hud.whisper(`Landed near ${nearestPlace(px, pz)}! The pilot waves bye-bye. "Next time pay for petrol, patrao."`, 5, true);
   };
   const fly = () => {
@@ -638,7 +637,7 @@ async function start() {
     if (!move.free(x, z)) { hud.whisper(`The pilot can't find a way to ${p.name}, men.`, 3); return; }
     hud.whisper(`Waiting for a pilot to ${p.name}...`, 3, true);
     await areaMgr.ready(x, z);
-    blds.lazy.ensure(x, z, 600); (terrain.userData.lazy as LazyChunks).ensure(x, z, 1500);   // the houses there, built before the pilot drops you
+    blds.lazy.ensure(x, z, 600); (terrain.userData.lazy as LazyChunks).ensure(x, z, 1500); roads.lazy.ensure(x, z, 1500);   // the houses there, built before the pilot drops you
     if (traffic.riding) traffic.hopOff(); if (bikes.riding) bikes.park(px, pz); if (drive.riding) { drive.park(); child.obj.visible = true; }
     px = x; pz = z; day.min = Math.min(day.min + 10, 1439);   // the ride takes ten minutes
     hud.whisper(`The pilot drops you at ${p.name}. "Thirty rupees, patrao. Okay okay, for you twenty." ${p.note}`, 6, true);
@@ -718,7 +717,7 @@ async function start() {
     return null;
   };
   // the squares around where the child starts are built now; the rest of Goa as the child travels (or in idle moments)
-  blds.lazy.ensure(px, pz, 450); (terrain.userData.lazy as LazyChunks).ensure(px, pz, 1000);   // (out to 450 m and 1 km: the rest, in the haze, in the first second or two of play, below)
+  blds.lazy.ensure(px, pz, 450); (terrain.userData.lazy as LazyChunks).ensure(px, pz, 1000); roads.lazy.ensure(px, pz, 1000);   // (out to 450 m and 1 km: the rest, in the haze, in the first second or two of play, below)
   const startedAt = performance.now();
   // what you can bump into besides walls: trunks, posts, signals, bollards, the parked cars, traffic, taxis and cows
   {
@@ -1012,7 +1011,7 @@ async function start() {
     // one a frame; a burst of them every few frames, tens of milliseconds each on a phone, was the lag)
     { const t0 = performance.now(), early = performance.now() - startedAt < 4000, budget = PACE ? (early ? 6 : 0) : early ? 14 : 4, slice = PACE ? 3 : 4;   // (a square is built a slice of a few ms at a time; phones one slice a frame: several were the stutter flying over a town; in the first seconds more, for the squares left out of the start)
       // whichever square is nearest the child, here or past this piece's edge (the ground a little ahead of the houses)
-      const list = [{ lz: terrain.userData.lazy as LazyChunks, x: px, z: pz, r: lazyFar + 600, bias: 150, shade: groundShade.at }, { lz: blds.lazy, x: px, z: pz, r: lazyFar + 300, bias: 0, shade: groundShade.at }, ...(nbrs?.waiting() ?? [])];
+      const list = [{ lz: terrain.userData.lazy as LazyChunks, x: px, z: pz, r: lazyFar + 600, bias: 150, shade: groundShade.at }, { lz: blds.lazy, x: px, z: pz, r: lazyFar + 300, bias: 0, shade: groundShade.at }, { lz: roads.lazy, x: px, z: pz, r: lazyFar + 600, bias: 120, shade: groundShade.at }, ...(nbrs?.waiting() ?? [])];
       for (;;) {
         let best = null as (typeof list)[number] | null, bd = Infinity;
         for (const c of list) { const dd = c.lz.nearest(c.x, c.z, c.r) - c.bias; if (dd < bd) { bd = dd; best = c; } }

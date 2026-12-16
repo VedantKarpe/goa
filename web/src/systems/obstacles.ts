@@ -8,8 +8,14 @@ export interface Circle { x: number; z: number; r: number; tag?: unknown }
 const CELL = 10;
 const key = (cx: number, cz: number) => cx * 100003 + cz;
 
+/** Scenery waiting to become circles (world/trees.ts makes a mesh of trees per 240 m square, over a million trunks in
+ *  Panjim): each is turned into circles the first time something checks for a bump near it, not all at the start. */
+interface Waiting { m: THREE.InstancedMesh; r: number; minH: number; h: number; done: boolean }
+const AREA = 240;
+
 export class Obstacles {
   private grid = new Map<number, Circle[]>();
+  private waiting = new Map<number, Waiting[]>();   // by AREA-metre square
   /** Things that move: asked for their circles at each check. */
   moving: (() => Iterable<Circle>)[] = [];
 
@@ -20,6 +26,7 @@ export class Obstacles {
 
   /** The first obstacle a circle of radius r at (x, z) touches (skip: one to leave out, such as your own car). */
   hit(x: number, z: number, r: number, skip?: unknown, alive?: (c: Circle) => boolean): Circle | null {
+    if (this.waiting.size) this.wake(x, z, r);
     const x0 = Math.floor((x - r) / CELL), x1 = Math.floor((x + r) / CELL), z0 = Math.floor((z - r) / CELL), z1 = Math.floor((z + r) / CELL);
     for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) for (const c of this.grid.get(key(i, j)) ?? [])
       if ((c.tag === undefined || c.tag !== skip) && (x - c.x) ** 2 + (z - c.z) ** 2 < (r + c.r) ** 2 && (!alive || alive(c))) return c;
@@ -31,19 +38,43 @@ export class Obstacles {
   /** Take the tall, thin things out of the built scenery: every instance (or child) taller than `minH` metres becomes a
    *  circle of radius r at its foot. */
   addFrom(obj: THREE.Object3D, r: number, minH = 2.2) {
-    const m = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3();
     obj.updateMatrixWorld(true);
+    const tops = new Map<THREE.BufferGeometry, number>();   // (each shape's height worked out once: the trees share a few shapes)
+    const sph = new THREE.Sphere();
     obj.traverse(o => {
       if (o.name === 'grass') return;
       if (o instanceof THREE.InstancedMesh) {
-        o.geometry.computeBoundingBox(); const h = o.geometry.boundingBox!.max.y;
-        for (let i = 0; i < o.count; i++) {
-          o.getMatrixAt(i, m); m.premultiply(o.matrixWorld).decompose(p, q, s);
-          if (h * s.y < minH || p.y < -30) continue;   // grass, shrubs and things folded away
-          this.add({ x: p.x, z: p.z, r });
-        }
+        if (!tops.has(o.geometry)) { o.geometry.computeBoundingBox(); tops.set(o.geometry, o.geometry.boundingBox!.max.y); }
+        const w: Waiting = { m: o, r, minH, h: tops.get(o.geometry) ?? 0, done: false };
+        // listed under every square its instances may reach (from the mesh's bounding sphere, in the world)
+        if (!o.boundingSphere) o.computeBoundingSphere();
+        sph.copy(o.boundingSphere!).applyMatrix4(o.matrixWorld);
+        const R = sph.radius + r, x0 = Math.floor((sph.center.x - R) / AREA), x1 = Math.floor((sph.center.x + R) / AREA), z0 = Math.floor((sph.center.z - R) / AREA), z1 = Math.floor((sph.center.z + R) / AREA);
+        for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) { const k = key(i, j); let l = this.waiting.get(k); if (!l) this.waiting.set(k, l = []); l.push(w); }
       }
     });
+  }
+
+  /** Turn the scenery waiting near (x, z) into circles. */
+  private wake(x: number, z: number, r: number) {
+    const x0 = Math.floor((x - r - CELL) / AREA), x1 = Math.floor((x + r + CELL) / AREA), z0 = Math.floor((z - r - CELL) / AREA), z1 = Math.floor((z + r + CELL) / AREA);
+    for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) {
+      const k = key(i, j), l = this.waiting.get(k); if (!l) continue;
+      this.waiting.delete(k);
+      for (const w of l) if (!w.done) { w.done = true; this.circlesOf(w); }
+    }
+  }
+
+  /** Every instance taller than minH: a circle at its foot (read straight from the two matrices, world x instance). */
+  private circlesOf({ m: o, r, minH, h }: Waiting) {
+    const w = o.matrixWorld.elements, a = o.instanceMatrix.array;
+    for (let i = 0; i < o.count; i++) {
+      const k = i * 16, x = a[k + 12], y = a[k + 13], z = a[k + 14], ux = a[k + 4], uy = a[k + 5], uz = a[k + 6];
+      const sy = Math.hypot(w[0] * ux + w[4] * uy + w[8] * uz, w[1] * ux + w[5] * uy + w[9] * uz, w[2] * ux + w[6] * uy + w[10] * uz);
+      const py = w[1] * x + w[5] * y + w[9] * z + w[13];
+      if (h * sy < minH || py < -30) continue;   // grass, shrubs and things folded away
+      this.add({ x: w[0] * x + w[4] * y + w[8] * z + w[12], z: w[2] * x + w[6] * y + w[10] * z + w[14], r });
+    }
   }
 }
 

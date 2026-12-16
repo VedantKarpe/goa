@@ -7,6 +7,7 @@ import { Ground, T, pts, bridgeProfiles, type PanjimData, RAW_GROUND } from './d
 /** Each of Atal Setu's two carriageways: two lanes, 8.5 m kerb to kerb (a 3 m median between them). */
 const ATAL_LANE = 8.5;
 import { wear } from './wear';
+import { LazyChunks } from './lazy';
 
 const ROAD_K = 1.0;                 // streets are drawn at their mapped width (the houses are cut back to it)
 export interface Seg { ax: number; az: number; bx: number; bz: number; half: number; deck: number | null; deckAt?: (X: number, Z: number) => number }
@@ -40,10 +41,12 @@ function ribbon(line: [number, number][], width: number, g: Ground, lift: number
 }
 
 /** The painted kerb along the main roads: black and white stripes a metre long (drawn by the shader along the strip). */
+let kerbMat: THREE.MeshLambertMaterial | null = null;
 function kerbMesh(P: number[], I: number[], U: number[], Tn: number[]): THREE.Mesh {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.setAttribute('along', new THREE.Float32BufferAttribute(U, 1)); geo.setAttribute('tone', new THREE.Float32BufferAttribute(Tn, 1)); geo.setIndex(I); geo.computeVertexNormals();
-  const mat = new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 });
+  if (kerbMat) { const m = new THREE.Mesh(geo, kerbMat); m.receiveShadow = true; m.renderOrder = 4; return m; }
+  const mat = kerbMat = new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 });
   mat.onBeforeCompile = sh => {
     sh.vertexShader = 'attribute float along; attribute float tone; varying float vAlong; varying float vTone;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvAlong = along; vTone = tone;');
     sh.fragmentShader = 'varying float vAlong; varying float vTone;\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= mod(vAlong, 2.0) < 1.0 ? mix(vec3(0.09, 0.09, 0.1), vec3(0.78, 0.16, 0.12), vTone) : vec3(0.96, 0.95, 0.92);');
@@ -52,13 +55,20 @@ function kerbMesh(P: number[], I: number[], U: number[], Tn: number[]): THREE.Me
   const m = new THREE.Mesh(geo, mat); m.receiveShadow = true; m.renderOrder = 4; return m;
 }
 
-function meshOf(P: number[], I: number[], color: number, offset: number): THREE.Mesh {
+/** The road materials, one of each (shared by every square of road, here and in the neighbouring pieces). */
+const mats = new Map<string, THREE.MeshLambertMaterial>();
+function meshOf(P: number[], I: number[], color: number, offset: number, look?: Parameters<typeof wear>[1], solid = false): THREE.Mesh {
   // the layers are drawn in a fixed order, pavement, then path, asphalt, markings, each over the one before, and do not
   // fight each other for depth: so one street's pavement can never show through another street's road surface
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.setIndex(I); geo.computeVertexNormals();
-  const mat = new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -offset, polygonOffsetUnits: -offset * 2 });
-  mat.depthWrite = offset >= 3; const m = new THREE.Mesh(geo, mat); m.receiveShadow = true; m.renderOrder = offset; return m;
+  const key = `${color}|${offset}|${look ?? ''}|${solid}`;
+  let mat = mats.get(key);
+  if (!mat) {
+    mat = new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -offset, polygonOffsetUnits: -offset * 2 });
+    mat.depthWrite = solid || offset >= 3; if (look) wear(mat, look); mats.set(key, mat);
+  }
+  const m = new THREE.Mesh(geo, mat); m.receiveShadow = true; m.renderOrder = offset; return m;
 }
 
 /** The line `d` metres to the left of `line` (negative: to the right), following its bends. */
@@ -74,10 +84,11 @@ function offsetLine(line: [number, number][], d: number): [number, number][] {
 export function buildRoads(d: PanjimData, g: Ground): { group: THREE.Group; segs: Seg[] } { const it = roadSteps(d, g); let r = it.next(); while (!r.done) r = it.next(); return r.value; }
 
 /** The same, in small steps (it pauses at each `yield`): a neighbouring piece is built a few milliseconds a frame. */
-export function* roadSteps(d: PanjimData, g: Ground): Generator<void, { group: THREE.Group; segs: Seg[] }> {
-  const group = new THREE.Group(); group.name = 'roads';
-  const pave: number[] = [], paveI: number[] = [], asph: number[] = [], asphI: number[] = [], path: number[] = [], pathI: number[] = [], dash: number[] = [], dashI: number[] = [], yel: number[] = [], yelI: number[] = [], kerb: number[] = [], kerbI: number[] = [], green: number[] = [], greenI: number[] = [], kb: number[] = [], kbI: number[] = [], kbU: number[] = [], bAs: number[] = [], bAsI: number[] = [], bPv: number[] = [], bPvI: number[] = [], kbT: number[] = [], bollards: THREE.Matrix4[] = [];
-  const segs: Seg[] = [];
+/** What every part of one map's roads needs, worked out once a map: the grid of road lines, the paired halves of the
+ *  divided roads, the bridges' profiles. */
+interface Prep { grid: Map<number, [number, number, number, number, number, number][]>; pair: Map<number, { D: number; side: number }>; profiles: ReturnType<typeof bridgeProfiles> }
+const preps = new WeakMap<PanjimData, Prep>();
+function* prepSteps(d: PanjimData, g: Ground): Generator<void, Prep> {
   const profiles = bridgeProfiles(d, g);
   // where roads lie on top of each other (dual carriageways, slip roads, service roads at a big junction), only the
   // road actually underneath keeps its markings: otherwise every road's dashes are painted across the others
@@ -90,14 +101,6 @@ export function* roadSteps(d: PanjimData, g: Ground): Generator<void, { group: T
         for (let z = Math.floor((Math.min(sg[1], sg[3]) - 12) / C); z <= Math.floor((Math.max(sg[1], sg[3]) + 12) / C); z++) { const k = x * 65536 + z; let a = grid.get(k); if (!a) grid.set(k, a = []); a.push(sg); }
     }
   });
-  const onOther = (x: number, z: number, self: number) => {
-    for (const [ax, az, bx, bz, h, ri] of grid.get(Math.floor(x / C) * 65536 + Math.floor(z / C)) ?? []) {
-      if (ri === self) continue;
-      const vx = bx - ax, vz = bz - az, L2 = vx * vx + vz * vz || 1, t = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / L2));
-      if (Math.hypot(ax + vx * t - x, az + vz * t - z) < h - 0.3) return true;
-    }
-    return false;
-  };
   // divided roads: OpenStreetMap draws each direction of a main road as its own one-way line. Pair each with the one
   // running the other way beside it (within 35 m) and note how far apart they are and on which side the other lies:
   // the two halves are sized to fit side by side, with a raised median between them.
@@ -119,6 +122,31 @@ export function* roadSteps(d: PanjimData, g: Ground): Generator<void, { group: T
     }
     if (Ds.length && Ds.length >= S.length * 0.5) { Ds.sort((p, q2) => p - q2); pair.set(i, { D: Ds[Ds.length >> 1], side: Math.sign(side) || 1 }); }
   }
+  const MED = 1.8;   // the median: a raised kerb with a planted strip down the middle
+  // the halves are narrower now: the check for 'is this spot on another road' uses their new widths
+  for (const cell of grid.values()) for (const sg of cell) { const pr = pair.get(sg[5]); if (pr) sg[4] = Math.min(sg[4], Math.max(6.5, pr.D - MED) / 2); }
+  const pp: Prep = { grid, pair, profiles }; preps.set(d, pp); return pp;
+}
+
+/** Which part of the roads to build: some roads and footpaths only (the rest left out), and whether to give the street
+ *  layout and the median bollards too. Left empty: everything. */
+export interface RoadPart { roads?: Set<number>; paths?: Set<number>; segs?: boolean; bollards?: boolean }
+
+export function* roadSteps(d: PanjimData, g: Ground, part: RoadPart = {}): Generator<void, { group: THREE.Group; segs: Seg[] }> {
+  const group = new THREE.Group(); group.name = 'roads';
+  const all = !part.roads && !part.paths, drawRoad = (i: number) => all || !!part.roads?.has(i), drawPath = (i: number) => all || !!part.paths?.has(i);
+  const wantSegs = part.segs !== false, wantBollards = part.bollards !== false;
+  const pave: number[] = [], paveI: number[] = [], asph: number[] = [], asphI: number[] = [], path: number[] = [], pathI: number[] = [], dash: number[] = [], dashI: number[] = [], yel: number[] = [], yelI: number[] = [], kerb: number[] = [], kerbI: number[] = [], green: number[] = [], greenI: number[] = [], kb: number[] = [], kbI: number[] = [], kbU: number[] = [], bAs: number[] = [], bAsI: number[] = [], bPv: number[] = [], bPvI: number[] = [], kbT: number[] = [], bollards: THREE.Matrix4[] = [];
+  const segs: Seg[] = [];
+  const { grid, pair, profiles } = preps.get(d) ?? (yield* prepSteps(d, g)), C = 25;
+  const onOther = (x: number, z: number, self: number) => {
+    for (const [ax, az, bx, bz, h, ri] of grid.get(Math.floor(x / C) * 65536 + Math.floor(z / C)) ?? []) {
+      if (ri === self) continue;
+      const vx = bx - ax, vz = bz - az, L2 = vx * vx + vz * vz || 1, t = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / L2));
+      if (Math.hypot(ax + vx * t - x, az + vz * t - z) < h - 0.3) return true;
+    }
+    return false;
+  };
   const otherHalf = (x: number, z: number, dx: number, dz: number, self: number) => {
     let best = 1e9;
     for (let gx = -1; gx <= 1; gx++) for (let gz = -1; gz <= 1; gz++) for (const [ax, az, cx, cz, , rj] of grid.get((Math.floor(x / C) + gx) * 65536 + Math.floor(z / C) + gz) ?? []) {
@@ -129,8 +157,6 @@ export function* roadSteps(d: PanjimData, g: Ground): Generator<void, { group: T
     return best;
   };
   const MED = 1.8;   // the median: a raised kerb with a planted strip down the middle
-  // the halves are narrower now: the check for 'is this spot on another road' uses their new widths
-  for (const cell of grid.values()) for (const sg of cell) { const pr = pair.get(sg[5]); if (pr) sg[4] = Math.min(sg[4], Math.max(6.5, pr.D - MED) / 2); }
   const redKerb = (ni: number) => ni >= 0 && /Jack de Sequeira|Bandodkar/i.test(d.names[ni] ?? '');   // Miramar's red-and-white kerbs
   let ri = -1;
   for (const [f, w, flags, cls, nameI, lanes = 0] of d.r) {
@@ -144,24 +170,28 @@ export function* roadSteps(d: PanjimData, g: Ground): Generator<void, { group: T
     // a bridge is held level: at the height of the higher of its two ends, and never lower than 5 m over the water
     const prof = bridge ? profiles.get(f) ?? null : null;
     const deck: Deck = prof, shift = (k: number): Deck => (prof ? (s: number) => prof(s) + k : null);
+    const draw = drawRoad(ri);
+    if (draw) {
     if (bridge) ribbon(line, width + 1.6, g, 0.12, shift(-0.05), bPv, bPvI);   // a deck: its own solid surface (hides what is under it)
     else if (!pr) ribbon(line, width + (width >= 12 ? 5 : 3), g, 0.12, shift(-0.05), pave, paveI);
     else {
       ribbon(offsetLine(line, -pr.side * (width / 2 + 1.4)), 2.8, g, 0.12, shift(-0.05), pave, paveI);   // the pavement on the outer side only
-      if (!bridge) {   // the median on the inner side: this half's share of the kerb, and of the planted strip
+    } }
+    if (pr && !bridge && (draw || (wantBollards && pr.D < 20 && pr.side > 0))) {
+      {   // the median on the inner side: this half's share of the kerb, and of the planted strip
         const ml = resample(line, 4), ko = offsetLine(line, pr.side * (width / 2 + MED / 4)), go = offsetLine(line, pr.side * (width / 2 + MED / 2 - 0.2));
         for (let i = 0; i + 1 < ml.length && i + 1 < ko.length && i + 1 < go.length; i++) {
           const a = ml[i], b = ml[i + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, oh = otherHalf((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (b[0] - a[0]) / L, (b[1] - a[1]) / L, ri);
           if (oh > pr.D * 1.35 || oh < width / 2) continue;   // the halves part here (a junction, a slip road): no median
-          if (pr.D >= 20) { ribbon([ko[i], ko[i + 1]], MED / 2, g, 0.36, null, kerb, kerbI); ribbon([go[i], go[i + 1]], 0.4, g, 0.4, null, green, greenI); }
+          if (pr.D >= 20) { if (draw) { ribbon([ko[i], ko[i + 1]], MED / 2, g, 0.36, null, kerb, kerbI); ribbon([go[i], go[i + 1]], 0.4, g, 0.4, null, green, greenI); } }
           else {   // a low striped kerb down the middle, orange bollards on it (as at Miramar)
-            const n0 = kbU.length; ribbon([ko[i], ko[i + 1]], MED / 2, g, 0.3, null, kb, kbI, i * 4, kbU); for (let q = n0; q < kbU.length; q++) kbT.push(redKerb(nameI) ? 1 : 0);
-            if (pr.side > 0) for (let t = 0; t < 1; t += 0.75) { const x = go[i][0] + (go[i + 1][0] - go[i][0]) * t, z = go[i][1] + (go[i + 1][1] - go[i][1]) * t; bollards.push(new THREE.Matrix4().makeTranslation(x, g.groundAt(x, z) + 0.3, z)); }
+            if (draw) { const n0 = kbU.length; ribbon([ko[i], ko[i + 1]], MED / 2, g, 0.3, null, kb, kbI, i * 4, kbU); for (let q = n0; q < kbU.length; q++) kbT.push(redKerb(nameI) ? 1 : 0); }
+            if (wantBollards && pr.side > 0) for (let t = 0; t < 1; t += 0.75) { const x = go[i][0] + (go[i + 1][0] - go[i][0]) * t, z = go[i][1] + (go[i + 1][1] - go[i][1]) * t; bollards.push(new THREE.Matrix4().makeTranslation(x, g.groundAt(x, z) + 0.3, z)); }
           }
         }
       }
     }
-    if (bridge) ribbon(line, width, g, 0.2, deck, bAs, bAsI); else ribbon(line, width, g, 0.2, deck, asph, asphI);
+    if (draw) { if (bridge) ribbon(line, width, g, 0.2, deck, bAs, bAsI); else ribbon(line, width, g, 0.2, deck, asph, asphI); }
     // road markings as on the real road (OpenStreetMap's type, lanes and one-way), the Indian way:
     //  - the lanes and side streets (residential, service, unclassified): none, as in Goa
     //  - a two-lane two-way road: one broken white centre line
@@ -169,7 +199,7 @@ export function* roadSteps(d: PanjimData, g: Ground): Generator<void, { group: T
     //  - a one-way carriageway (each half of a divided road like D. B. Marg): broken white lines between its lanes
     //  - trunk, primary and secondary roads: solid white edge lines as well
     const main = cls <= 7, oneway = (flags & 4) !== 0, round = (flags & 2) !== 0;
-    if (main && !round && width >= 6) {
+    if (draw && main && !round && width >= 6) {
       const L = lanes > 0 ? lanes : oneway ? (cls <= 3 ? 2 : 1) : cls <= 1 ? 4 : 2, lw = width / L;
       const broken = (off: number) => { const pl = resample(offsetLine(line, off), 1.5); for (let i = 0; i + 2 < pl.length; i += 5) if (!onOther((pl[i][0] + pl[i + 2][0]) / 2, (pl[i][1] + pl[i + 2][1]) / 2, ri)) ribbon([pl[i], pl[i + 1], pl[i + 2]], 0.2, g, 0.28, shift(0.05), dash, dashI, i * 1.5); };   // 3 m of line, 4.5 m gap
       const solid = (off: number, P: number[], I: number[], w2 = 0.2) => { const el = resample(offsetLine(line, off), 3); for (let i = 0; i + 1 < el.length; i++) if (!onOther((el[i][0] + el[i + 1][0]) / 2, (el[i][1] + el[i + 1][1]) / 2, ri)) ribbon([el[i], el[i + 1]], w2, g, 0.28, shift(0.05), P, I, i * 3); };
@@ -192,7 +222,7 @@ export function* roadSteps(d: PanjimData, g: Ground): Generator<void, { group: T
       else if (pr) solid(pr.side * (width / 2 - 0.45), yel, yelI, 0.16);
     }
     let s0 = 0;
-    for (let i = 1; i < line.length; i++) {
+    if (wantSegs) for (let i = 1; i < line.length; i++) {
       const ax = line[i - 1][0], az = line[i - 1][1], bx = line[i][0], bz = line[i][1], len = Math.hypot(bx - ax, bz - az), from = s0;
       const deckAt = prof ? (X: number, Z: number) => prof(from + Math.max(0, Math.min(len, ((X - ax) * (bx - ax) + (Z - az) * (bz - az)) / (len || 1)))) : undefined;
       segs.push({ ax, az, bx, bz, half: width / 2 + 1, deck: prof ? Math.max(prof(from), prof(from + len)) : null, deckAt });
@@ -201,19 +231,23 @@ export function* roadSteps(d: PanjimData, g: Ground): Generator<void, { group: T
   }
   let fpn = 0;
   for (const [f, flags] of d.p) { if (++fpn % 40 === 0) yield;
+    if (!wantSegs && !drawPath(fpn - 1)) continue;
     const line = pts(f).map(([x, y]) => [x * T, y * T] as [number, number]);
     if (line.length < 2) continue;
-    ribbon(line, 2.2, g, 0.16, (flags & 2) ? Math.max(4, g.heightAt(...line[0]) + 0.3) : null, path, pathI);
-    for (let i = 1; i < line.length; i++) segs.push({ ax: line[i - 1][0], az: line[i - 1][1], bx: line[i][0], bz: line[i][1], half: 1.6, deck: null });
+    if (drawPath(fpn - 1)) ribbon(line, 2.2, g, 0.16, (flags & 2) ? Math.max(4, g.heightAt(...line[0]) + 0.3) : null, path, pathI);
+    if (wantSegs) for (let i = 1; i < line.length; i++) segs.push({ ax: line[i - 1][0], az: line[i - 1][1], bx: line[i][0], bz: line[i][1], half: 1.6, deck: null });
   }
   yield;
-  const pv = meshOf(pave, paveI, NEW_LOOK ? 0xd6cbb6 : 0xa65a46, 1), as = meshOf(asph, asphI, NEW_LOOK ? 0x6a6c71 : 0x5c5e62, 2), mk = meshOf(dash, dashI, NEW_LOOK ? 0xfbf8f0 : 0xf2efe6, 3), yk = meshOf(yel, yelI, 0xf2c230, 3);
-  wear(pv.material as THREE.Material, 'pavement'); wear(as.material as THREE.Material, 'asphalt'); wear(mk.material as THREE.Material, 'paint');   // worn, as Panjim's are
-  wear(yk.material as THREE.Material, 'paint'); yield;
-  group.add(pv, meshOf(path, pathI, 0xcdb98e, 1), as, mk, yk, meshOf(kerb, kerbI, 0xe2dccd, 4), meshOf(green, greenI, 0x5e9440, 5), kerbMesh(kb, kbI, kbU, kbT));
+  // (worn, as Panjim's are; each layer only if this part has any of it)
+  const layers: [number[], number[], number, number, Parameters<typeof wear>[1] | undefined][] = [
+    [pave, paveI, NEW_LOOK ? 0xd6cbb6 : 0xa65a46, 1, 'pavement'], [path, pathI, 0xcdb98e, 1, undefined], [asph, asphI, NEW_LOOK ? 0x6a6c71 : 0x5c5e62, 2, 'asphalt'],
+    [dash, dashI, NEW_LOOK ? 0xfbf8f0 : 0xf2efe6, 3, 'paint'], [yel, yelI, 0xf2c230, 3, 'paint'], [kerb, kerbI, 0xe2dccd, 4, undefined], [green, greenI, 0x5e9440, 5, undefined]];
+  for (const [P, I, col, off, look] of layers) if (I.length) group.add(meshOf(P, I, col, off, look));
+  if (kbI.length) group.add(kerbMesh(kb, kbI, kbU, kbT));
+  yield;
   // bridge decks: solid (they write depth), so the streets, markings and kerbs under a flyover do not show through it
   for (const [P, I, col] of [[bPv, bPvI, NEW_LOOK ? 0xcfc6b4 : 0xa65a46], [bAs, bAsI, NEW_LOOK ? 0x6a6c71 : 0x5c5e62]] as [number[], number[], number][]) {
-    if (!I.length) continue; const m = meshOf(P, I, col, 3); (m.material as THREE.Material).depthWrite = true; if (col !== 0xcfc6b4 && col !== 0xa65a46) wear(m.material as THREE.Material, 'asphalt'); group.add(m);
+    if (!I.length) continue; group.add(meshOf(P, I, col, 3, col !== 0xcfc6b4 && col !== 0xa65a46 ? 'asphalt' : undefined, true));
   }
   // the orange bollards on the narrow medians (one instanced mesh)
   if (bollards.length) {
@@ -293,4 +327,29 @@ export class StreetIndex {
     }
     return null;
   }
+}
+
+/** A map's own roads, built as the child comes near them (the houses and the ground are too: world/lazy.ts). The street
+ *  layout (for walking, the traffic and the ground) and the median bollards come at once, for the whole map; the road
+ *  surfaces, pavements and paint a square at a time, a few milliseconds a frame, nearest first. `ready` is called on
+ *  each square's meshes before they join the scene. */
+export function lazyRoads(d: PanjimData, g: Ground, ready: (part: THREE.Group) => void = () => {}): { group: THREE.Group; segs: Seg[]; lazy: LazyChunks } {
+  const it = roadSteps(d, g, { roads: new Set(), paths: new Set() }); let r = it.next(); while (!r.done) r = it.next();
+  const { group, segs } = r.value, lazy = new LazyChunks();
+  // each road and footpath to the square its middle (of its outline's box) is in
+  const cells = new Map<number, { cx: number; cz: number; roads: Set<number>; paths: Set<number> }>();
+  const cellOf = (f: number[]) => {
+    let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9;
+    for (let i = 0; i < f.length; i += 2) { x0 = Math.min(x0, f[i]); x1 = Math.max(x1, f[i]); z0 = Math.min(z0, f[i + 1]); z1 = Math.max(z1, f[i + 1]); }
+    const i = Math.floor((x0 + x1) / 2 * T / SQUARE), j = Math.floor((z0 + z1) / 2 * T / SQUARE), k = (i + 512) * 4096 + j + 512;
+    let c = cells.get(k); if (!c) cells.set(k, c = { cx: (i + 0.5) * SQUARE, cz: (j + 0.5) * SQUARE, roads: new Set(), paths: new Set() });
+    return c;
+  };
+  d.r.forEach(([f], i) => cellOf(f).roads.add(i));
+  d.p.forEach(([f], i) => cellOf(f).paths.add(i));
+  for (const [k, c] of cells) lazy.add(k, c.cx, c.cz, function* () {
+    const part = yield* roadSteps(d, g, { roads: c.roads, paths: c.paths, segs: false, bollards: false });
+    ready(part.group); for (const layer of [...part.group.children]) group.add(layer);
+  });
+  return { group, segs, lazy };
 }
