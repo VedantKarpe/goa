@@ -3,8 +3,8 @@
     "C:\\Program Files\\Blender Foundation\\Blender 5.1\\blender.exe" -b --python tools/blender_secretariat.py
 
 The walls rise from the building's OpenStreetMap outline (way 405523397, mapped as 'Goa Museum', beside the
-Abade Faria statue on Dayanand Bandodkar Marg). The look (two whitewashed storeys, tall shuttered windows, a
-hipped tile roof, a pedimented porch toward the river) is an impression to be checked against photographs.
+Abade Faria statue on Dayanand Bandodkar Marg). The look, from photographs: two whitewashed storeys with ochre-yellow trim, a
+deep two-level verandah on dark iron columns toward the river, a high hipped roof of dark tiles.
 Metres; Blender x = east, y = north; the origin is the outline's centre (15.50067 N, 73.83003 E) at ground level.
 """
 import bpy, bmesh, json, math, os, pathlib
@@ -70,12 +70,13 @@ def rbox(cx, cy, ang, w, d, z0, z1, h):
     o = bpy.context.active_object; o.scale = (w, d, z1 - z0); o.data.materials.append(mat(h)); return own(o)
 
 
-WHITE, TRIM, LAT, TILE, SHUT, GLASS = '#f7f4ec', '#e2dccf', '#a85a34', '#a8492b', '#3d5a44', '#2c3442'
+WHITE, TRIM, LAT, TILE, SHUT, GLASS = '#f7f4ec', '#e0b43a', '#e0b43a', '#7b4636', '#3a3f46', '#2c3442'   # white, ochre-yellow trim and plinth, dark tiles (photographs)
+OCHRE, IRON, DOOR = '#e0b43a', '#3a3f46', '#7a3a22'
 prism(OUTLINE, 0, 1.0, LAT)                                   # a laterite plinth
 prism(OUTLINE, 1.0, WH, WHITE)                                # the whitewashed walls
 prism([(x * 1.004, y * 1.004) for x, y in OUTLINE], WH - 0.9, WH, TRIM)    # the cornice
 prism([(x * 1.004, y * 1.004) for x, y in OUTLINE], FLOOR + 0.6, FLOOR + 1.1, TRIM)   # the band between floors
-hip_roof([(x * 1.03, y * 1.03) for x, y in OUTLINE], WH, 5.5, 0.55, TILE)
+hip_roof([(x * 1.03, y * 1.03) for x, y in OUTLINE], WH, 6.5, 0.55, TILE)
 # windows: tall shuttered openings in white frames along every wall, both floors
 cx0 = sum(x for x, y in OUTLINE) / len(OUTLINE); cy0 = sum(y for x, y in OUTLINE) / len(OUTLINE)
 for i in range(len(OUTLINE)):
@@ -91,18 +92,32 @@ for i in range(len(OUTLINE)):
             z0 = f * FLOOR + 2.2
             rbox(wx, wy, ang, 1.9, 0.3, z0 - 0.3, z0 + 3.6, TRIM)
             rbox(wx + nx * 0.1, wy + ny * 0.1, ang, 1.4, 0.3, z0, z0 + 3.2, SHUT if (k + f) % 3 else GLASS)
-# the porch at the middle of the river front: four columns and a pediment
-(ax, ay), (bx, by) = OUTLINE[0], OUTLINE[1]
-L = math.hypot(bx - ax, by - ay); ux, uy = (bx - ax) / L, (by - ay) / L; nx, ny = -uy, ux
-mx, my = (ax + bx) / 2, (ay + by) / 2; ang = math.atan2(uy, ux)
-for k in (-1.5, -0.5, 0.5, 1.5):
-    rbox(mx + ux * k * 3.2 + nx * 4.5, my + uy * k * 3.2 + ny * 4.5, ang, 0.9, 0.9, 1.0, FLOOR + 0.6, WHITE)
-rbox(mx + nx * 2.4, my + ny * 2.4, ang, 12.5, 5.2, FLOOR + 0.6, FLOOR + 1.4, TRIM)
-me = bpy.data.meshes.new('ped'); bm = bmesh.new()
-pa, pb = Vector((mx - ux * 6.6 + nx * 4.9, my - uy * 6.6 + ny * 4.9, FLOOR + 1.4)), Vector((mx + ux * 6.6 + nx * 4.9, my + uy * 6.6 + ny * 4.9, FLOOR + 1.4))
-pc = Vector((mx + nx * 4.9, my + ny * 4.9, FLOOR + 4.2))
-bm.faces.new([bm.verts.new(pa), bm.verts.new(pb), bm.verts.new(pc)]); bm.to_mesh(me); bm.free()
-o = bpy.data.objects.new('ped', me); bpy.context.collection.objects.link(o); o.modifiers.new('t', 'SOLIDIFY').thickness = 0.6; o.data.materials.append(mat(WHITE)); own(o)
+# the river front (checked against photographs): a deep verandah on slender dark iron columns along the whole face,
+# an iron-railed balcony on the upper floor under its own lean-to of tiles below the main roof, and the wooden door
+# in the middle. (No pedimented porch: the first impression had one, the photographs don't.)
+for i in range(len(OUTLINE)):
+    (ax, ay), (bx, by) = OUTLINE[i], OUTLINE[(i + 1) % len(OUTLINE)]
+    L = math.hypot(bx - ax, by - ay); ux, uy = (bx - ax) / L, (by - ay) / L; nx, ny = uy, -ux
+    if (ax + bx) / 2 * nx + (ay + by) / 2 * ny < cx0 * nx + cy0 * ny: nx, ny = -nx, -ny
+    if ny < 0.5 or L < 5: continue                     # the faces toward the river (north)
+    ang = math.atan2(uy, ux); D = 3.4; n = max(2, round(L / 4.6))
+    mx, my = (ax + bx) / 2 + nx * D / 2, (ay + by) / 2 + ny * D / 2
+    rbox(mx, my, ang, L, D, 0, 1.0, OCHRE)                                   # the verandah's floor on its plinth
+    rbox(mx, my, ang, L, D, FLOOR + 0.6, FLOOR + 1.0, WHITE)                 # the balcony floor
+    ox, oy = (ax + bx) / 2 + nx * (D - 0.15), (ay + by) / 2 + ny * (D - 0.15)
+    rbox(ox, oy, ang, L, 0.12, FLOOR + 1.0, FLOOR + 2.1, IRON)               # the iron railing
+    rbox(ox, oy, ang, L, 0.2, FLOOR + 2.05, FLOOR + 2.2, IRON)
+    for k in range(n + 1):                                                    # columns, both floors
+        t = k / n; px, py = ax + (bx - ax) * t + nx * (D - 0.25), ay + (by - ay) * t + ny * (D - 0.25)
+        rbox(px, py, ang, 0.35, 0.35, 1.0, FLOOR + 0.6, IRON)
+        rbox(px, py, ang, 0.28, 0.28, FLOOR + 1.0, WH - 2.4, IRON)
+    # the lean-to over the balcony: from the wall below the cornice down and out past the columns
+    me = bpy.data.meshes.new('lean'); z0, z1 = WH - 1.1, WH - 2.6
+    me.from_pydata([(ax, ay, z0), (bx, by, z0), (bx + nx * (D + 0.6), by + ny * (D + 0.6), z1), (ax + nx * (D + 0.6), ay + ny * (D + 0.6), z1)], [], [(0, 1, 2, 3)])
+    o = bpy.data.objects.new('lean', me); bpy.context.collection.objects.link(o); o.modifiers.new('t', 'SOLIDIFY').thickness = 0.3; o.data.materials.append(mat(TILE)); own(o)
+    if i == 0:                                                                # the door, in the middle of the long front
+        rbox((ax + bx) / 2 + nx * 0.2, (ay + by) / 2 + ny * 0.2, ang, 2.6, 0.3, 1.0, 4.8, OCHRE)
+        rbox((ax + bx) / 2 + nx * 0.3, (ay + by) / 2 + ny * 0.3, ang, 2.0, 0.3, 1.0, 4.4, DOOR)
 root.scale = (1, 1, ZX)
 
 sc = bpy.context.scene

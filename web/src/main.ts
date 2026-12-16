@@ -173,7 +173,10 @@ async function start() {
     if (l.name === 'atalsetu') continue;   // built from its plan in world/bridges.ts
     const m = rawModel(l.name); if (!m) continue;
     const X = x * T, Z = y * T, sg = si.at(X, Z), deck = sg?.deckAt ? sg.deckAt(X, Z) : sg?.deck;
-    m.position.set(X, deck ?? g.heightAt(X, Z), Z); m.traverse(o => { o.receiveShadow = true; }); scene.add(m);
+    // the Immaculate Conception up on its terrace: its zig-zag steps (four flights, 9.2 m, modelled 62 m west of its point)
+    // come down to the square, not into the ground (the 30 m ground heights smooth its hillock away)
+    const lift = l.name === 'church' ? Math.max(0, g.heightAt(X - 63, Z + 4) + 9.2 - g.heightAt(X, Z)) : 0;
+    m.position.set(X, (deck ?? g.heightAt(X, Z)) + lift, Z); m.traverse(o => { o.receiveShadow = true; }); scene.add(m);
   } };
   // (the landmarks download alongside the build: placed the moment they are all here, usually before the game starts)
   void lmReady.then(() => { placeLandmarks(); renderer.shadowMap.needsUpdate = true; });

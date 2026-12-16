@@ -60,7 +60,7 @@ def arch(xf, y, w, z0, zt, h, depth=0.4):
     n = 10; pts = [(xf - 0.02, y - w / 2, z0), (xf - 0.02, y + w / 2, z0)]
     for k in range(n + 1):
         a = k / n * math.pi; pts.append((xf - 0.02, y + w / 2 * math.cos(a), zt + w / 2 * math.sin(a)))
-    mesh(pts, [list(range(len(pts)))], h)
+    mesh(pts, [list(range(len(pts)))], h, 0.12)   # (with a thickness: a bare face showed only from inside the wall)
 
 
 for o in list(bpy.data.objects): bpy.data.objects.remove(o, do_unlink=True)
