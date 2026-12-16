@@ -71,8 +71,12 @@ function joinRegion(d: PanjimData, g: Region) {
   d.H += g.H;
 }
 
-/** The map: the home piece (Panjim and around) and the pieces of Goa that join on to it, downloaded together. */
+/** The map: the home piece (Panjim and around) and the pieces of Goa that join on to it, downloaded together, its
+ *  heights taken down to the bare earth (bareEarth). */
 export async function loadPanjim(progress: (f: number) => void = () => {}): Promise<PanjimData> {
+  const d = await loadMap(progress); bareEarth(d); return d;
+}
+async function loadMap(progress: (f: number) => void): Promise<PanjimData> {
   const base = import.meta.env.BASE_URL;
   // a separate piece of Goa (a day trip: ?map=selaulim): its own map file, nothing joined on
   const away = new URLSearchParams(location.search).get('map');
@@ -99,6 +103,67 @@ export function inPoly(p: [number, number][], x: number, y: number): boolean {
   for (let i = 0, j = p.length - 1; i < p.length; j = i++)
     if ((p[i][1] > y) !== (p[j][1] > y) && x < (p[j][0] - p[i][0]) * (y - p[i][1]) / (p[j][1] - p[i][1] + 1e-12) + p[i][0]) s = !s;
   return s;
+}
+
+/** ?bare=off: the heights as Copernicus measured them, tree tops and roofs included (to compare). */
+const BARE = typeof location === 'undefined' || !location.search.includes('bare=off');
+
+/** The heights are Copernicus GLO-30's, a surface model: it measures the tops of the trees and the roofs, not the
+ *  ground. A palm belt behind a beach stood 8 m over the sand, a town 5 to 10 m over its streets, a road through the
+ *  forest ran in a trench the depth of the trees. This takes them down to the bare earth, once, on the whole map (before
+ *  it is cut into blocks, so the blocks meet), in three ways, the biggest cut winning:
+ *  - things narrower than about 200 m standing up from the land round them (a grove, a block of houses): taken off,
+ *    up to 18 m, less on a steep slope (where that test also bites into the hill itself);
+ *  - wide groves and towns on the low, level coastal plain: the same with a window about 500 m across, up to 15 m;
+ *  - mapped forest and plantations (OpenStreetMap): their canopy, 12 m and 6 m, eased in over a hundred metres at their
+ *    edges (a forest wider than any window stood as a plateau of tree tops).
+ *  The cut is smoothed so it never leaves a step, and never goes below the lowest ground round about. Run once per map
+ *  (marked on it); any height grid (Copernicus, CartoDEM) goes through it the same. */
+export function bareEarth(d: PanjimData) {
+  const D = d as PanjimData & { bare?: number };
+  if (D.bare || !BARE || RAW_GROUND || d.wl !== undefined || !d.elev?.length) return;
+  D.bare = 1;
+  const w = d.ew, h = d.eh, n = w * h, cell = d.eg * T, E = Float32Array.from(d.elev);
+  // a min or max over a square r cells out, done along the rows then the columns
+  const pass = (A: Float32Array, r: number, mx: boolean) => {
+    const B = new Float32Array(n), C = new Float32Array(n), sg = mx ? -1 : 1;   // (a max is a min of the negated heights)
+    for (let j = 0; j < h; j++) { const o = j * w; for (let i = 0; i < w; i++) { let v = 1e9; const k1 = i + r < w ? i + r : w - 1; for (let k = i - r > 0 ? i - r : 0; k <= k1; k++) { const a = sg * A[o + k]; if (a < v) v = a; } B[o + i] = v; } }
+    for (let i = 0; i < w; i++) for (let j = 0; j < h; j++) { let v = 1e9; const k1 = j + r < h ? j + r : h - 1; for (let k = j - r > 0 ? j - r : 0; k <= k1; k++) { const a = B[k * w + i]; if (a < v) v = a; } C[j * w + i] = sg * v; }
+    return C;
+  };
+  const open = (r: number) => pass(pass(E, r, false), r, true);   // the land with everything narrower than 2r + 1 cells taken off
+  const blur = (A: Float32Array, times: number) => {   // 1-2-1 across, then down (the edges keep their own weight)
+    let a = A;
+    for (let t = 0; t < times; t++) {
+      const b = new Float32Array(n), c = new Float32Array(n);
+      for (let j = 0; j < h; j++) { const o = j * w; for (let i = 0; i < w; i++) { const l = i > 0 ? a[o + i - 1] : a[o + i], r = i < w - 1 ? a[o + i + 1] : a[o + i]; b[o + i] = (l + 2 * a[o + i] + r) / 4; } }
+      for (let j = 0; j < h; j++) { const o = j * w, u = j > 0 ? o - w : o, dn = j < h - 1 ? o + w : o; for (let i = 0; i < w; i++) c[o + i] = (b[u + i] + 2 * b[o + i] + b[dn + i]) / 4; }
+      a = c;
+    }
+    return a;
+  };
+  const slope = (A: Float32Array, i: number, j: number) => {
+    const a = (x: number, y: number) => A[Math.max(0, Math.min(h - 1, y)) * w + Math.max(0, Math.min(w - 1, x))];
+    return Math.hypot(a(i + 1, j) - a(i - 1, j), a(i, j + 1) - a(i, j - 1)) / (2 * cell);
+  };
+  const o2 = open(2), o6 = open(6), low = pass(E, 4, false);   // low: the lowest height within about 160 m
+  // how much of each height cell is mapped forest or plantation (its tiles in the map's rows)
+  const cover = new Float32Array(n), g = d.eg;   // (each tile counted in the height cell nearest it)
+  const cnt = new Float32Array(n);
+  for (let y = 0; y < d.H; y++) { const row = d.rows[y], j = Math.min(h - 1, Math.round(y / g)); for (let x = 0; x < d.W; x++) { const c = row.charCodeAt(x), k = j * w + Math.min(w - 1, Math.round(x / g)); cover[k] += c === 70 ? 12 : c === 80 ? 6 : 0; cnt[k]++; } }   // (F, P)
+  for (let k = 0; k < n; k++) if (cnt[k]) cover[k] /= cnt[k];
+  const canopy = blur(cover, 2);
+  const cut = new Float32Array(n);
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const k = j * w + i, s2 = slope(o2, i, j), s6 = slope(o6, i, j);
+    const small = Math.min(E[k] - o2[k], 18) * Math.max(0.2, Math.min(1, 1 - s2 / 0.4));
+    const wide = o6[k] < 30 && s6 < 0.06 ? Math.min(E[k] - o6[k], 15) * Math.max(0, Math.min(1, (30 - o6[k]) / 10)) * (1 - s6 / 0.06) : 0;
+    cut[k] = Math.max(small, wide, canopy[k]);
+  }
+  const cs = blur(cut, 2);
+  const out = new Array<number>(n);
+  for (let k = 0; k < n; k++) out[k] = Math.round(Math.max(0, E[k] - cs[k], low[k] - 0.5) * 10) / 10;
+  d.elev = out;
 }
 
 /** Water up on the land at its own height (?ponds=off: all water at sea level, as before, for comparisons). */
@@ -195,11 +260,12 @@ export class Ground {
       }
       const raw = this.rawHeight(i, j) - (d.wl ?? 0), flat = RAW_GROUND || d.ovt || d.wl !== undefined ? raw : raw < 12 ? raw * 0.33 : 4 + (raw - 12);   // true heights on the accurate maps; the old ones flatten the lowlands
       let h = flat * EXAG * Math.min(1, dm / 3) + 0.6;
-      // the low shore rises gently from the water: a beach about 1 in 30, other low land 1 in 7 (the heights there are a
-      // surface model's: bumps of a few metres from trees and huts made beaches stand above the sea in a step). High
-      // ground (a headland, a fort on its cliff) keeps its own heights.
+      // the low shore rises gently from the water: a beach about 1 in 30; a river bank or other low shore 1 in 20 for its
+      // first 60 m (the Mandovi's and the Zuari's banks are a few metres over the water, not a 10 m bank), then 1 in 7
+      // (the heights there are a surface model's: bumps of a few metres from trees and huts made beaches stand above the
+      // sea in a step). High ground (a headland, a fort on its cliff) keeps its own heights.
       if (d.wl === undefined && !RAW_GROUND && dm < 99 && !nearCliff) {
-        const m = Math.max(0, dm - 0.5) * T, cap = 0.6 + m * (sand ? 0.033 : 0.14), k = Math.max(0, Math.min(1, (25 - raw) / 10));
+        const m = Math.max(0, dm - 0.5) * T, cap = sand ? 0.6 + m * 0.033 : 0.6 + Math.min(m, 60) * 0.05 + Math.max(0, m - 60) * 0.14, k = Math.max(0, Math.min(1, (25 - raw) / 10));
         if (h > cap) h = h + (cap - h) * k;
       }
       // an inland pond's ground: a little under its own level (its shore a gentle dip, not a pit to the sea)
@@ -227,9 +293,11 @@ export class Ground {
   }
 
   /** Streets lie flat in the ground: each street's height is smoothed along its length, and the ground under it (and a
-   *  little either side) is set to that, so a road never tilts sideways or cuts into a bank. Bridges keep their decks. */
+   *  little either side) is set to that, so a road never tilts sideways or cuts into a bank. Past that the ground eases
+   *  back to its own height over the next 40 m (it met the road in a step: on a hillside a road stood on a shelf with a
+   *  bank above it and a drop below). Bridges keep their decks. */
   private levelStreets(d: PanjimData) {
-    const W = this.W, w = W + 1, C = this.corner, best = new Float32Array(C.length).fill(1e9), tgt = new Float32Array(C.length);
+    const W = this.W, w = W + 1, C = this.corner, best = new Float32Array(C.length).fill(1e9), tgt = new Float32Array(C.length), edge = new Float32Array(C.length), BLEND = 2;
     for (const [f, width, flags] of d.r) {
       if (flags & 1) continue;                                          // a bridge: its own deck
       const p = pts(f), S: [number, number][] = [];
@@ -237,14 +305,21 @@ export class Ground {
       if (!S.length) continue;
       const span = flags & 48 ? 40 : 8;   // on an embankment or in a cutting (OpenStreetMap): a steadier line over the dips and rises (about 400 m)
       const raw = S.map(([x, y]) => this.heightAt(x * T, y * T)), hs = raw.map((_, k) => { let s = 0, n = 0; for (let q = Math.max(0, k - span); q <= Math.min(raw.length - 1, k + span); q++) { s += raw[q]; n++; } return s / n; });   // smoothed along the street (about 80 m)
-      const r = width / 2 / T + 0.75;
+      const r = width / 2 / T + 0.75, R = r + BLEND;
       S.forEach(([x, y], k) => {
-        for (let j = Math.max(0, Math.floor(y - r)); j <= Math.min(this.H, Math.ceil(y + r)); j++) for (let i = Math.max(0, Math.floor(x - r)); i <= Math.min(W, Math.ceil(x + r)); i++) {
-          const dd = Math.hypot(i - x, j - y), idx = j * w + i; if (dd < r && dd < best[idx]) { best[idx] = dd; tgt[idx] = hs[k]; }
+        for (let j = Math.max(0, Math.floor(y - R)); j <= Math.min(this.H, Math.ceil(y + R)); j++) for (let i = Math.max(0, Math.floor(x - R)); i <= Math.min(W, Math.ceil(x + R)); i++) {
+          const dd = Math.hypot(i - x, j - y), idx = j * w + i;
+          if (dd < R && dd - r < best[idx] - edge[idx]) { best[idx] = dd; edge[idx] = r; tgt[idx] = hs[k]; }   // (the nearest road, measured from its edge)
         }
       });
     }
-    for (let idx = 0; idx < C.length; idx++) if (best[idx] < 1e9 && (d.wl !== undefined ? C[idx] > -1 : C[idx] > 0)) C[idx] = d.wl !== undefined ? tgt[idx] : Math.max(0.6, tgt[idx]);   // a lake map's valleys lie below the water
+    for (let idx = 0; idx < C.length; idx++) {
+      if (best[idx] >= 1e9 || !(d.wl !== undefined ? C[idx] > -1 : C[idx] > 0)) continue;   // (a lake map's valleys lie below the water)
+      const t = d.wl !== undefined ? tgt[idx] : Math.max(0.6, tgt[idx]), past = best[idx] - edge[idx];
+      if (past <= 0) { C[idx] = t; continue; }
+      const u = 1 - past / BLEND, f = u * u * (3 - 2 * u);   // eased: level at the road, the ground's own height 40 m out
+      C[idx] = C[idx] + (t - C[idx]) * f;
+    }
   }
 
   /** The surveyed height in metres at tile position (x, y). */
