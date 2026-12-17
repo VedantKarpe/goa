@@ -104,7 +104,7 @@ async function start() {
   // draw at least 1.5x the screen's pixels (2x on phones) so edges come out smooth
   const basePR = LIGHT ? Math.min(1.5, devicePixelRatio) : Math.min(2, Math.max(1.5, devicePixelRatio));   // phones: a quarter of the pixels of 2x (they were getting hot)
   renderer.setPixelRatio(basePR);
-  let pixelMode = location.search.includes('pixel'); try { pixelMode ||= localStorage.getItem('rk-pixel') === '1'; } catch { /* private mode */ }
+  let pixelMode = location.search.includes('pixel');   // ?pixel only: the button and the saved choice are gone (17 Dec 2026)
   const pixelPR = () => Math.min(1, 360 / Math.max(1, app.clientHeight));   // about 360 pixels from top to bottom, whatever the screen
   renderer.toneMapping = THREE.NoToneMapping;   // flat, bold cartoon colour (no film grading)
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = LIGHT ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
@@ -588,25 +588,10 @@ async function start() {
   const ambience = new Ambience(), music = new Music();
   const churches = (d.named ?? []).filter(q => q[0] === 'church').map(q => [q[2] * T, q[3] * T] as [number, number]);
   let where = { sea: 0, road: 0, trees: 0, church: 0, night: 0, minute: 0 }, whereT = 0;
-  // pixel-art mode (▦): the world drawn about 360 pixels tall and scaled up with hard pixels; kept on this device only
-  const bPixel = document.getElementById('bPixel')!;
-  const setPixel = (on: boolean) => {
-    pixelMode = on; try { localStorage.setItem('rk-pixel', on ? '1' : '0'); } catch { /* private mode */ }
-    renderer.domElement.style.imageRendering = on ? 'pixelated' : '';
-    if (!on) renderer.setPixelRatio(basePR);
-    look.setPixel(on); resize(); bPixel.classList.toggle('off', !on);
-  };
-  bPixel.addEventListener('click', e => { (e.currentTarget as HTMLElement).blur(); setPixel(!pixelMode); });
-  setPixel(pixelMode);
-  // the view: the street view (low behind the child, down the street) or the top view (high over the town, like a mobile
-  // game's map). A press swaps them where you stand; the choice is kept on this device
-  const bView = document.getElementById('bView')!;
-  const setTopView = (on: boolean) => {
-    rig.setTop(on); bView.textContent = on ? '🚶 Street view' : '🗺️ Top view';
-    try { localStorage.setItem('rk-view', on ? 'top' : 'street'); } catch { /* private mode */ }
-  };
-  bView.addEventListener('click', e => { (e.currentTarget as HTMLElement).blur(); setTopView(!rig.top); });
-  { let top = false; try { top = localStorage.getItem('rk-view') === 'top'; } catch { /* private mode */ } if (top) setTopView(true); else bView.textContent = '🗺️ Top view'; }
+  // pixel-art mode: the world drawn about 360 pixels tall and scaled up with hard pixels. Its button went on 17 Dec 2026
+  // (the owner's call); ?pixel still shows it. The top view's button went too: the game is always the street view.
+  if (pixelMode) { renderer.domElement.style.imageRendering = 'pixelated'; look.setPixel(true); resize(); }
+  try { localStorage.removeItem('rk-pixel'); localStorage.removeItem('rk-view'); } catch { /* private mode */ }
   const bSound = document.getElementById('bSound')!, bMusic = document.getElementById('bMusic')!;
   const showAudio = () => { bSound.textContent = isSoundOn() ? '🔊' : '🔇'; bMusic.textContent = music.on ? '🎵' : '🎵'; bMusic.classList.toggle('off', !music.on); bSound.classList.toggle('off', !isSoundOn()); };
   bSound.addEventListener('click', e => { (e.currentTarget as HTMLElement).blur(); unlockAudio(); setSound(!isSoundOn()); showAudio(); });
