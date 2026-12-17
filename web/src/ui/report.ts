@@ -64,7 +64,7 @@ export class Reporter {
   private async getToken(): Promise<string | null> {
     this.prepare(); await this.script?.catch(() => null); if (!window.turnstile) return null;
     if (this.token) { const t = this.token; this.token = null; return t; }
-    return new Promise(res => { this.waiting.push(res); setTimeout(() => { const i = this.waiting.indexOf(res); if (i >= 0) { this.waiting.splice(i, 1); res(null); } }, 30000); });
+    return new Promise(res => { this.waiting.push(res); setTimeout(() => { const i = this.waiting.indexOf(res); if (i >= 0) { this.waiting.splice(i, 1); res(null); } }, this.ts.classList.contains('ask') ? 120000 : 30000); });   // more time when it asks for a tick
   }
 
   /** Send one report; the words to show the player. */
@@ -85,11 +85,14 @@ export class Reporter {
   askRow(t: Target) {
     if (!this.on || !t.place_id || this.asked(t.place_id)) return '';
     this.prepare();
-    return `<div class="rk"><span>Does it look right?</span><button data-rk="up" aria-label="Looks right">👍</button><button data-rk="down" aria-label="Something's off">👎</button></div>`;
+    let first = false; try { first = !localStorage.getItem('rk-hint'); localStorage.setItem('rk-hint', '1'); } catch { /* private mode */ }   // the hint: once per device
+    return `<div class="rk"><span>Does it look like the real place?</span><button data-rk="up" aria-label="Looks right">👍</button><button data-rk="down" aria-label="Something's off">👎</button></div>`
+      + (first ? `<p class="rkh">You know Goa best, patrao. If something here doesn't match the real place, tap 👎 and tell us. We fix it.</p>` : '');
   }
   /** Wire the row inside `root` (after the card's HTML is set). */
   wire(root: HTMLElement, t: Target) {
     const row = root.querySelector<HTMLElement>('.rk'); if (!row) return;
+    const hint = root.querySelector('.rkh'); row.addEventListener('click', () => hint?.remove());
     row.querySelector('[data-rk="up"]')!.addEventListener('click', async () => { row.innerHTML = '<span>…</span>'; const [, msg] = await this.send(t, 'up'); row.innerHTML = `<span>${esc(msg)}</span>`; });
     row.querySelector('[data-rk="down"]')!.addEventListener('click', () => { row.remove(); root.classList.remove('open'); this.open(t); });   // the report card takes the place card's spot
   }

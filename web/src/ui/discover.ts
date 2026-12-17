@@ -152,10 +152,10 @@ export class Discover {
       : p.map !== null && p.map !== this.mapKey ? `<button data-a="fly" class="go">✈ Fly there</button>` : '';
     const trip = this.onTrip ? '<button data-a="trip">＋ My trip</button>' : '';
     this.card.innerHTML = `<div class="dh"><i>${kicon}</i><div><b>${esc(p.name)}</b><em>${kname} · ${esc(p.where)}</em></div><button class="x" aria-label="Close">✕</button></div>
-      ${p.found ? '<div class="new">✓ Found!</div>' : ''}${p.checked ? '<div class="chk">✓ Checked by locals</div>' : ''}<p class="line">${esc(p.line)}</p>
+      ${p.found ? '<div class="new">✓ Found!</div>' : ''}${p.checked ? '<div class="chk">✓ Checked by locals</div>' : ''}${p.found && p.here && this.reporter ? this.reporter.askRow(this.target(p)) : ''}<p class="line">${esc(p.line)}</p>
       ${open && p.facts.length ? `<ul>${p.facts.map(f => `<li>${esc(f)}</li>`).join('')}</ul>` : !open ? '<p class="lock">Find it to read its facts.</p>' : ''}
       ${!p.here && p.map === null ? '<p class="lock">Just outside Goa, past the border.</p>' : ''}
-      ${acts || trip ? `<div class="da">${trip}${acts}</div>` : ''}${p.found && p.here && this.reporter ? this.reporter.askRow(this.target(p)) : ''}`;
+      ${acts || trip ? `<div class="da">${trip}${acts}</div>` : ''}`;
     this.card.classList.add('open');
     if (p.found && p.here) this.reporter?.wire(this.card, this.target(p));
     this.card.querySelector('.x')!.addEventListener('click', () => this.hideCard());
