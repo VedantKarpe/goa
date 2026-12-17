@@ -172,6 +172,16 @@ export function* roadSteps(d: PanjimData, g: Ground, part: RoadPart = {}): Gener
   const wantSegs = part.segs !== false, wantBollards = part.bollards !== false;
   const pave: number[] = [], paveI: number[] = [], asph: number[] = [], asphI: number[] = [], path: number[] = [], pathI: number[] = [], dash: number[] = [], dashI: number[] = [], yel: number[] = [], yelI: number[] = [], kerb: number[] = [], kerbI: number[] = [], green: number[] = [], greenI: number[] = [], kb: number[] = [], kbI: number[] = [], kbU: number[] = [], bAs: number[] = [], bAsI: number[] = [], bPv: number[] = [], bPvI: number[] = [], kbT: number[] = [], bollards: THREE.Matrix4[] = [], trk: number[] = [], trkI: number[] = [], trkS: number[] = [];
   const segs: Seg[] = [];
+  // out in the country a road's shoulder is red laterite earth, not a footpath (Borim, NH566): told by how many houses
+  // stand round it, 100 m squares (a town's roads keep their pavements)
+  const verge: number[] = [], vergeI: number[] = [], VC = 100, houses = new Map<number, number>();
+  for (const b of d.b) { const [x, y] = pts(b[0])[0], k = Math.floor(x * T / VC) * 65536 + Math.floor(y * T / VC); houses.set(k, (houses.get(k) ?? 0) + 1); }
+  const country = (line: [number, number][]) => {
+    let n = 0, m = 0;
+    for (const [x, z] of resample(line, 50)) { const cx = Math.floor(x / VC), cz = Math.floor(z / VC); m++;
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) n += houses.get((cx + a) * 65536 + cz + b) ?? 0; }
+    return m > 0 && n / m < 45;   // a village or open country: under ~45 houses in the 300 m square round each point (a town centre has 100+)
+  };
   const { grid, pair, profiles } = preps.get(d) ?? (yield* prepSteps(d, g)), C = 25;
   const onOther = (x: number, z: number, self: number) => {
     for (const [ax, az, bx, bz, h, ri] of grid.get(Math.floor(x / C) * 65536 + Math.floor(z / C)) ?? []) {
@@ -207,7 +217,7 @@ export function* roadSteps(d: PanjimData, g: Ground, part: RoadPart = {}): Gener
     const draw = drawRoad(ri);
     if (draw) {
     if (bridge) ribbon(line, width + 1.6, g, 0.12, shift(-0.05), bPv, bPvI);   // a deck: its own solid surface (hides what is under it)
-    else if (!pr) ribbon(line, width + (width >= 12 ? 5 : 3), g, 0.12, shift(-0.05), pave, paveI);
+    else if (!pr) { const cy = country(line); ribbon(line, width + (width >= 12 ? 5 : 3), g, 0.12, shift(-0.05), cy ? verge : pave, cy ? vergeI : paveI); }
     else {
       ribbon(offsetLine(line, -pr.side * (width / 2 + 1.4)), 2.8, g, 0.12, shift(-0.05), pave, paveI);   // the pavement on the outer side only
     } }
@@ -276,7 +286,7 @@ export function* roadSteps(d: PanjimData, g: Ground, part: RoadPart = {}): Gener
   yield;
   // (worn, as Panjim's are; each layer only if this part has any of it)
   const layers: [number[], number[], number, number, Parameters<typeof wear>[1] | undefined][] = [
-    [pave, paveI, NEW_LOOK ? 0xd6cbb6 : 0xa65a46, 1, 'pavement'], [path, pathI, 0xcdb98e, 1, undefined], [asph, asphI, NEW_LOOK ? 0x6a6c71 : 0x5c5e62, 2, 'asphalt'],
+    [pave, paveI, NEW_LOOK ? 0xd6cbb6 : 0xa65a46, 1, 'pavement'], [verge, vergeI, 0x9a5634, 1, undefined], [path, pathI, 0xcdb98e, 1, undefined], [asph, asphI, NEW_LOOK ? 0x6a6c71 : 0x5c5e62, 2, 'asphalt'],
     [dash, dashI, NEW_LOOK ? 0xfbf8f0 : 0xf2efe6, 3, 'paint'], [yel, yelI, 0xf2c230, 3, 'paint'], [kerb, kerbI, 0xe2dccd, 4, undefined], [green, greenI, 0x5e9440, 5, undefined]];
   for (const [P, I, col, off, look] of layers) if (I.length) group.add(meshOf(P, I, col, off, look));
   if (kbI.length) group.add(kerbMesh(kb, kbI, kbU, kbT));
