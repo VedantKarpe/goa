@@ -4,6 +4,7 @@
 // far hills and the sea show through, in the same haze.
 import * as THREE from 'three';
 import { withCanopy } from './canopy';
+import { satTexture } from './terrain';
 import { T, type PanjimData } from './data';
 import { LIGHT } from './look';
 import { goaMap } from './goaPic';
@@ -102,7 +103,7 @@ export async function buildHorizon(d: PanjimData): Promise<THREE.Group | null> {
 /** The whole map as seen from high up: its picture (the minimap's: fields, water, houses and roads) draped over the
  *  ground on a 100 m grid. It is drawn behind the town with the far land, so past where the town is drawn in detail
  *  (and from the plane high up) the taluka below still shows its roads, villages and rivers. */
-export function buildOverview(d: PanjimData, g: { groundAt(x: number, z: number): number; isWet(x: number, z: number): boolean }, base: HTMLCanvasElement): THREE.Mesh {
+export function buildOverview(d: PanjimData, g: { groundAt(x: number, z: number): number; isWet(x: number, z: number): boolean }, base: HTMLCanvasElement, satKey: string | null = null): THREE.Mesh {
   const k = Math.min(1, 2048 / Math.max(base.width, base.height)), cv = document.createElement('canvas');
   cv.width = Math.round(base.width * k); cv.height = Math.round(base.height * k); cv.getContext('2d')!.drawImage(base, 0, 0, cv.width, cv.height);
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 16;
@@ -115,7 +116,30 @@ export function buildOverview(d: PanjimData, g: { groundAt(x: number, z: number)
   for (let j = 0; j + 1 < ny; j++) for (let i = 0; i + 1 < nx; i++) { const a = j * nx + i; idx.push(a, a + nx, a + 1, a + 1, a + nx, a + nx + 1); }
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); geo.setIndex(idx);
   const om = new THREE.MeshBasicMaterial({ map: tex, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
-  om.onBeforeCompile = sh => withCanopy(sh); om.customProgramCacheKey = () => 'overview-canopy';   // the woods with their crowns
+  // the land's own colours from the satellite (Sentinel-2, 10 m), as the 3D ground has them: the Ghats' dark forest varying
+  // wood to wood, red-brown laterite clearings and mine scars, dry tan plateaus, olive fields. Water, roads and houses keep
+  // the map picture's paint (17 Dec 2026: the user's satellite references)
+  const st = satKey ? satTexture(satKey) : null;
+  om.onBeforeCompile = sh => {
+    withCanopy(sh);
+    if (!st) return;
+    sh.uniforms.uSat = { value: st.tex }; sh.uniforms.uSatOn = st.on; sh.uniforms.uSatWH = { value: new THREE.Vector2(d.W * T, d.H * T) };
+    sh.fragmentShader = 'uniform sampler2D uSat; uniform float uSatOn; uniform vec2 uSatWH;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      if (uSatOn > 0.5) {
+        vec3 t = texture2D(map, vMapUv).rgb;
+        float land = step(t.b * 1.05, t.g) * (1.0 - smoothstep(0.35, 0.55, dot(t, vec3(0.33))));   // not water (blue), not roads or houses (pale)
+        vec2 su = vec2(vCanWp.x / uSatWH.x, 1.0 - vCanWp.z / uSatWH.y);
+        vec3 sp = texture2D(uSat, su).rgb; float sL = dot(sp, vec3(0.3, 0.55, 0.15)); vec3 h2 = sp / max(sL, 1e-4);
+        float gr = h2.g - 0.5 * (h2.r + h2.b), rd = h2.r - h2.g;
+        vec3 pc = vec3(0.40, 0.34, 0.24);                                                   // dry tan ground
+        pc = mix(pc, vec3(0.44, 0.22, 0.11), smoothstep(0.55, 0.85, rd) * smoothstep(0.3, 0.1, gr));   // red-brown laterite
+        pc = mix(pc, vec3(0.22, 0.30, 0.10), smoothstep(-0.06, 0.04, gr));                  // fields and scrub, olive
+        float lightW = clamp(sL / 0.06, 0.6, 1.3);                                          // the forest's own light and dark
+        pc = mix(pc, vec3(0.05, 0.15, 0.045) * lightW, smoothstep(0.44, 0.52, gr));         // deep forest green
+        diffuseColor.rgb = mix(diffuseColor.rgb, pc, 0.85 * land);
+      }`);
+  };
+  om.customProgramCacheKey = () => st ? 'overview-sat' : 'overview-canopy';   // the woods with their crowns
   const m = new THREE.Mesh(geo, om); m.name = 'overview'; m.frustumCulled = false; m.renderOrder = 1;
   return m;
 }

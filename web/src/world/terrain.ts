@@ -70,7 +70,7 @@ export interface SatRef { key: string; ox: number; oz: number; w: number; h: num
 // the satellite pictures of the ground (Copernicus Sentinel-2, 7 February 2026, 10 m a pixel: public/data/sat), one per
 // piece, loaded once and shared by every square of ground on it
 const satCache = new Map<string, { tex: THREE.Texture; on: { value: number } }>();
-function satTexture(key: string) {
+export function satTexture(key: string) {
   let s = satCache.get(key);
   if (!s) {
     const on = { value: 0 };
@@ -300,10 +300,14 @@ ${KHAZAN_GLSL}` + sh.fragmentShader.replace('#include <color_fragment>', `#inclu
           vec2 wob = (vec2(gn(vGW.xz * 0.06), gn(vGW.xz * 0.06 + 17.0)) - 0.5) * 16.0 / uSatXf.zw;
           vec3 sp = texture2D(uSat, vSatUv + wob).rgb; float sL = dot(sp, vec3(0.3, 0.55, 0.15)); vec3 h2 = sp / max(sL, 1e-4);
           float gr = h2.g - 0.5 * (h2.r + h2.b), rd = h2.r - h2.g;
-          vec3 pc = vec3(0.44, 0.43, 0.34);                                          // dry ground, lanes, the town
-          pc = mix(pc, vec3(0.52, 0.27, 0.15), smoothstep(0.8, 0.95, rd) * smoothstep(0.3, 0.15, gr));   // red laterite earth (bright red from space is mostly roofs: only the reddest bare ground)
-          pc = mix(pc, vec3(0.34, 0.46, 0.15), smoothstep(-0.06, 0.04, gr));          // grass and fields
-          pc = mix(pc, vec3(0.15, 0.35, 0.10), smoothstep(0.44, 0.52, gr));          // woods and green paddy
+          // (tones from the user's satellite references, 17 Dec 2026: warm and dry, never neon; dark deep forest)
+          vec3 pc = mix(vec3(0.46, 0.40, 0.30), vec3(0.42, 0.40, 0.35), gn(vGW.xz * 0.01 + 4.0));   // dry tan ground, lanes, the town's grey-beige
+          pc = mix(pc, vec3(0.50, 0.28, 0.16), smoothstep(0.55, 0.85, rd) * smoothstep(0.3, 0.1, gr));   // red-brown laterite (the plateaus, clearings and mine scars; the reddest, roofs, stay out by gr)
+          pc = mix(pc, vec3(0.31, 0.39, 0.15), smoothstep(-0.06, 0.04, gr));          // grass and fields, olive
+          float hill = smoothstep(60.0, 350.0, vGW.y);                                // up in the Ghats the forest is darker still
+          vec3 wood = mix(vec3(0.07, 0.22, 0.06), vec3(0.14, 0.31, 0.09), gfbm(vGW.xz * 0.004 + 9.0));   // canopy varying wood to wood
+          wood *= 1.0 - 0.25 * hill;
+          pc = mix(pc, wood, smoothstep(0.44, 0.52, gr));                             // woods and green paddy
           pc *= 0.93 + 0.14 * fine;
           col = mix(col, pc, 0.85 * (1.0 - steep * 0.6));
         }` : ''}
@@ -380,10 +384,12 @@ ${KHAZAN_GLSL}` + sh.fragmentShader.replace('#include <color_fragment>', `#inclu
         vec3 white = mix(vec3(0.72, 0.8, 0.83), vec3(0.97, 0.98, 0.98), smoothstep(0.45, 0.8, max(st, ropes)));
         wcol = mix(wcol, white, clamp(foam, 0.0, 1.0));
         wcol = mix(wcol, vec3(0.6, 0.66, 0.62), (1.0 - smoothstep(0.5, 0.6, vWp)) * 0.4);   // wet stones where it laps the bank
-        ${PAINTED ? `if (fall < 0.5) {   // the painted test: ponds and creeks as the sea, flat turquoise with a painted white rim
-          wcol = mix(vec3(0.30, 0.86, 0.82), vec3(0.04, 0.62, 0.76), smoothstep(0.55, 0.9, vWp)) * (0.96 + 0.08 * step(0.55, rip));
+        ${PAINTED ? `if (fall < 0.5) {   // the painted look: ponds, tanks and creeks green-teal, clear and lighter at the edge where the
+          // laterite shows through, deep green-teal in the middle (forest pools and village tanks in the user's photos: not the
+          // sea's turquoise), and a thin pale rim
+          wcol = mix(vec3(0.30, 0.36, 0.22), vec3(0.06, 0.26, 0.22), smoothstep(0.55, 0.9, vWp)) * (0.96 + 0.08 * step(0.55, rip));
           float rimE = vWp + (gn(vGW.xz * 0.2 + uTime * 0.1) - 0.5) * 0.08;
-          wcol = mix(wcol, vec3(0.97, 0.99, 1.0), 1.0 - smoothstep(0.56, 0.6, rimE));
+          wcol = mix(wcol, vec3(0.62, 0.66, 0.6), 0.7 * (1.0 - smoothstep(0.56, 0.6, rimE)));
         }` : ''}
         col = mix(col, wcol * mix(vec3(0.7), vec3(1.0), vAo), wat);
       }

@@ -27,7 +27,7 @@ vec3 canopy(vec3 c, vec3 t, vec3 wp) {
   vec2 q = wp.xz / 9.0;
   float crowns = canN(q) * 0.62 + canN(q * 2.3 + 7.1) * 0.38;
   float shade = mix(0.93, 0.7 + 0.55 * crowns, amp);
-  vec3 olive = vec3(0.62, 1.0, 0.3) * c.g * 1.05;                            // the full trees' olive, as bright as the picture's green
+  vec3 olive = vec3(0.34, 1.0, 0.25) * c.g * 0.7;                            // deep forest green, as Goa's woods are from the air (was a lime olive)
   vec3 w = mix(c, olive, 0.75) * shade;
   float spots = step(0.8, canN(wp.xz / 6.0)) * amp;                          // single trees over the fields
   vec3 o = mix(c, olive * 0.75, spots * 0.75);

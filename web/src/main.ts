@@ -549,7 +549,7 @@ async function start() {
   // the far land and sea round the map, drawn behind the game (loaded after the town: the game starts without it)
   let horizon: THREE.Group | null = null;
   let sharp: SharpLand | null = null;   // from high up, the pieces round this one as sharp as its own overview
-  if (HORIZON) buildHorizon(d).then(h => { if (!h) return; horizon = h; const far = new THREE.Scene(); far.add(h); const ov = buildOverview(d, g, map.base); far.add(ov); (h.userData.mats as THREE.Material[]).push(ov.material as THREE.Material); sharp = new SharpLand(d, h.userData.heightAt, h.userData.mats); far.add(sharp.group); look.addFar(far); });
+  if (HORIZON) buildHorizon(d).then(h => { if (!h) return; horizon = h; const far = new THREE.Scene(); far.add(h); const ov = buildOverview(d, g, map.base, (d as { away?: string }).away ? null : d.piece ? `r${d.piece.r}c${d.piece.c}` : 'r0c0'); far.add(ov); (h.userData.mats as THREE.Material[]).push(ov.material as THREE.Material); sharp = new SharpLand(d, h.userData.heightAt, h.userData.mats); far.add(sharp.group); look.addFar(far); });
   const resize = () => {
     if (pixelMode) renderer.setPixelRatio(pixelPR());
     renderer.setSize(app.clientWidth, app.clientHeight, false); look.setSize(app.clientWidth, app.clientHeight, renderer.getPixelRatio());
@@ -955,6 +955,14 @@ async function start() {
     if (plane.flying) fog.near = Math.max(fog.near, camRaw * 1.2);   // high up: the haze starts further out, so the taluka shows
     fog.far = horizon ? 2 * Math.max(cullFar, camRaw * 4) - fog.near : cullFar - 150;
     { const hz = Math.max(0.5, Math.min(1, weather.now.vis / 15000)); fog.near *= hz; fog.far *= 0.4 + 0.6 * hz; }   // thick air: the haze closes in   // with the far land behind, the haze is half way at the town's edge (look.ts bends the rest)
+    const hzA = Math.max(0.5, Math.min(1, weather.now.vis / 15000));   // (thick air brings even the plane's haze in)
+    if (plane.flying) {   // in the air the ground is at least the plane's height away: the haze is measured from there, so the land
+      // below keeps its own colours (the Ghats' dark forest, the paddy's patchwork, as from space) and only the far
+      // horizon softens. Was: above 500 m the 3D is drawn to 80 m only, and the haze, worked out from that, ended
+      // nearer than it began, greying out everything under the plane (17 Dec 2026)
+      fog.near = Math.max(fog.near, plane.above * 4 * hzA);
+      fog.far = Math.max(fog.far, fog.near + plane.above * 30);
+    }
     if (horizon) { lightHorizon(horizon, day.dark, look.dusk); look.setClip(px, pz, cullFar); }
     let near = '', nd = 1e9;
     for (const p of places) { const dd = Math.hypot(p.X - px, p.Z - pz); if (dd < nd) { nd = dd; near = p.n; } }
