@@ -61,7 +61,7 @@ export function satLand(sh: { fragmentShader: string; uniforms: Record<string, {
     float water = step(t.g * 1.05 + 0.01, t.b);                                  // the map's water (blue) keeps its paint
     float pale = smoothstep(0.35, 0.6, dot(t, vec3(0.33)));                      // roads and towns: shown faintly over the land
     vec3 sp = texture2D(uSat, vMapUv).rgb;
-    vec3 pc = satGrade(sp);
+    vec3 pc = satGrade(sp) * diffuse;                                            // (diffuse: the material's colour, which lightHorizon darkens at night)
     diffuseColor.rgb = mix(diffuseColor.rgb, pc, (1.0 - water) * (1.0 - 0.45 * pale));
   }`);
 }
