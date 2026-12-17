@@ -65,6 +65,7 @@ import { buildPromenade } from './world/promenade';
 import { Neighbours, nbStats } from './world/neighbours';
 import { SharpLand } from './world/sharpLand';
 import { Crops } from './world/crops';
+import { Rowboat } from './entities/rowboat';
 import { Cows } from './entities/cows';
 import { Rentals } from './entities/rentals';
 import { donaPaulaLand, shiftDP } from './areas/donapaulaLand';
@@ -182,7 +183,8 @@ async function start() {
   } };
   // (the landmarks download alongside the build: placed the moment they are all here, usually before the game starts)
   void lmReady.then(() => { placeLandmarks(); renderer.shadowMap.needsUpdate = true; });
-  const crops = new Crops(d, g, LIGHT); scene.add(crops.mesh);   // rice and grass on the khazan fields round the player
+  const crops = new Crops(d, g, LIGHT); scene.add(crops.mesh);
+  const rowboat = new Rowboat(); scene.add(rowboat.obj);   // walk into the river or the sea: a canoe   // rice and grass on the khazan fields round the player
   const treeGroup = buildTrees(d, g, bi, si, blds.list, d.piece ? [d.piece.c * d.W * T, -d.piece.r * d.H * T] : [0, 0]); scene.add(treeGroup);   // (where this piece lies in Goa: its trees match the neighbours' view of them)
   if (tsm) { clearCompound(tsm, treeGroup); if (treeGroup.userData.far) clearCompound(tsm, treeGroup.userData.far as THREE.Object3D); }   // the temple's lawn: no forest on it
   // the scenery that never moves, placed once instead of every frame (world/freeze.ts): the stutter flying over towns
@@ -827,6 +829,8 @@ async function start() {
       // walk: screen directions turned to the ground under the current view
       const m = input.move(), run = input.has('shift') ? 2 : 1;
       speed = Math.hypot(m.x, m.y) * 32 * run * bikes.boost;
+      const boatWater = (x: number, z: number) => g.landAt(x, z) < 0.5 && !si.at(x, z) && x > T && z > T && x < (d.W - 1) * T && z < (d.H - 1) * T;
+      if (!rowboat.on && !bikes.riding && boatWater(px, pz)) rowboat.board();   // (back from a save, or set down on the water)
       if (speed > 0) { walkTo = null; guide.walking(dt); }
       else if (walkTo) {   // on the way to something tapped
         const dx = walkTo.x - px, dz = walkTo.z - pz, L = Math.hypot(dx, dz);
@@ -837,12 +841,23 @@ async function start() {
           w.then();
         } }
       }
-      stepT -= dt; if (speed > 0 && !bikes.riding && stepT <= 0) { stepT = 0.36; sfx.step(); }
-      if (speed > 0) {
+      stepT -= dt; if (speed > 0 && !bikes.riding && !rowboat.on && stepT <= 0) { stepT = 0.36; sfx.step(); }
+      if (speed > 0 && rowboat.on) {   // paddling: anywhere on the river or the sea; onto a bank (or a jetty, a street) and you step out
+        const w = rig.screenToGround(m.x, m.y), L = Math.hypot(w.x, w.z) || 1, k = 0.45;
+        child.heading = Math.atan2(w.z, w.x);
+        const nx = px + (w.x / L) * speed * k * dt, nz = pz + (w.z / L) * speed * k * dt;
+        if (boatWater(nx, nz)) { px = nx; pz = nz; }
+        else if (move.free(nx, nz)) { rowboat.leave(); px = nx; pz = nz; hud.whisper('Back on dry land, patrao.', 3); }
+        else { const sx = px + (w.x / L) * speed * k * dt, sz = pz; if (boatWater(sx, sz)) px = sx; else if (boatWater(px, nz)) pz = nz; }   // slide along a wall or a pier
+      } else if (speed > 0) {
         const w = rig.screenToGround(m.x, m.y), L = Math.hypot(w.x, w.z) || 1;
         child.heading = Math.atan2(w.z, w.x);
         const ox = px, oz = pz;
         [px, pz] = move.step(px, pz, (w.x / L) * speed * dt, (w.z / L) * speed * dt);
+        if (!bikes.riding && Math.hypot(px - ox, pz - oz) < speed * dt * 0.3) {   // stopped at the water's edge: into the canoe
+          const ax = px + (w.x / L) * 2.5, az = pz + (w.z / L) * 2.5;
+          if (boatWater(ax, az)) { px = ax; pz = az; rowboat.board(); hud.whisper('Hop in, patrao! A canoe. Paddle about, and paddle back to the bank to get out.', 5); }
+        }
         // walked into the edge of the map: say so, rather than seeming stuck
         const nearEdge = px < T * 4 || pz < T * 4 || px > (d.W - 4) * T || pz > (d.H - 4) * T;
         edgeT -= dt;
@@ -857,11 +872,13 @@ async function start() {
       }
     }
     const gy = move.standY(px, pz);
-    const py = plane.flying ? plane.y : held ? held.y : drive.riding ? gy + 1.2 : traffic.riding ? traffic.riding.obj.position.y + 2.2 : bikes.riding ? gy + 0.6 : gy;
+    if (rowboat.on && (plane.flying || drive.riding || traffic.riding || held)) rowboat.leave();
+    const py = plane.flying ? plane.y : held ? held.y : rowboat.on ? rowboat.seat : drive.riding ? gy + 1.2 : traffic.riding ? traffic.riding.obj.position.y + 2.2 : bikes.riding ? gy + 0.6 : gy;
     bikes.follow(px, gy + 0.15, pz, child.heading, performance.now() / 1000);
     child.obj.position.set(px, py, pz);
     const lampLit = st.lamp;   // the child's torch (L turns it off)
-    child.update(dt, speed, night && lampLit);
+    rowboat.update(dt, px, pz, child.heading, speed > 0);
+    child.update(dt, rowboat.on ? 0 : speed, night && lampLit);
     child.obj.rotation.z = hurtT > 0 ? Math.sin(hurtT * 30) * 0.15 : 0; hurtT = Math.max(0, hurtT - dt);
 
     day.update(dt, scene, hemi, sun, px, pz);
