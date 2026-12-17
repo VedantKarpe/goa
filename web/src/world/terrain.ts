@@ -17,8 +17,8 @@ const SUB = 4;
 /** The khazan plots, in the graphics card: which plot a ground point is in, shared by the ground's patchwork and the
  *  crops growing on it (crops.ts) so the two always agree. Fields come in blocks of 480 m, each its grid turned its own
  *  way about the block's corner; plots 58 x 21 m. Returns (kind 0..1, shade 0..1, metres to the plot's edge); q: the
- *  point in the block's turned grid. Kinds: under 0.34 olive, 0.54 dry olive, 0.68 ochre stubble, 0.84 bare brown
- *  earth, the rest green rice. */
+ *  point in the block's turned grid; the rice rows run along q.x. Kinds: under 0.22 olive (half grown), 0.55 lush
+ *  lime-green rice, 0.67 dry olive, 0.79 ochre stubble, 0.9 bare brown earth, the rest flooded and ploughed. */
 export const KHAZAN_GLSL = `
 float khH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 vec3 khazanPlot(vec2 w, out vec2 q) {
@@ -315,14 +315,16 @@ ${KHAZAN_GLSL}` + sh.fragmentShader.replace('#include <color_fragment>', `#inclu
         vec2 q; vec3 kp = khazanPlot(vGW.xz, q);                                           // (each block its grid turned about its own
         vec2 cs = vec2(58.0, 21.0);                                                        // corner: turned about the map's, it twisted into arcs)
         float hh = kp.x, h2 = kp.y;
-        vec3 plot = hh < 0.34 ? vec3(0.27, 0.34, 0.14) : hh < 0.54 ? vec3(0.37, 0.38, 0.20) : hh < 0.68 ? vec3(0.44, 0.38, 0.20) : hh < 0.84 ? vec3(0.32, 0.26, 0.16) : vec3(0.19, 0.32, 0.11);
+        vec3 plot = hh < 0.22 ? vec3(0.25, 0.35, 0.12) : hh < 0.55 ? vec3(0.17, 0.40, 0.06) : hh < 0.67 ? vec3(0.37, 0.38, 0.20) : hh < 0.79 ? vec3(0.44, 0.38, 0.20) : hh < 0.9 ? vec3(0.32, 0.26, 0.16) : vec3(0.25, 0.22, 0.15);
         plot *= 0.9 + 0.2 * h2;
+        if (hh >= 0.9) { vec3 vdf = normalize(cameraPosition - vGW); plot = mix(plot * 0.8, vec3(0.42, 0.46, 0.46), 0.08 + 0.35 * pow(1.0 - clamp(vdf.y, 0.0, 1.0), 3.0)); }   // flooded for ploughing: muddy water with the sky in it
         float pm = max(length(vec2(dFdx(q.x), dFdy(q.x))), length(vec2(dFdx(q.y), dFdy(q.y))));   // metres per pixel here
         // far off a plot is a pixel or two: its own colour would shimmer in rings, so it melts into the fields' mean,
         // broken only by the slow patches of greener and drier ground
-        vec3 mean = mix(vec3(0.27, 0.33, 0.15), vec3(0.37, 0.35, 0.19), gfbm(vGW.xz * 0.006 + 2.0));
+        vec3 mean = mix(vec3(0.22, 0.36, 0.11), vec3(0.34, 0.35, 0.18), gfbm(vGW.xz * 0.006 + 2.0));
         vec2 cpx = fwidth(q / cs); plot = mix(plot, mean, smoothstep(0.22, 0.55, max(cpx.x, cpx.y)));   // (a plot under ~3 pixels across)
-        plot *= 1.0 + (0.12 * gn(vec2(q.x * 0.9, q.y * 0.08)) - 0.06) * (1.0 - smoothstep(0.4, 1.0, pm));   // furrows along the plot, only up close
+        plot *= 1.0 + 0.09 * sin(q.y * 8.976) * (1.0 - smoothstep(0.06, 0.2, pm)) * step(hh, 0.79);   // the planted rows (0.7 m apart), only up close
+        plot *= 1.0 + (0.1 * gn(vec2(q.x * 0.9, q.y * 0.08)) - 0.05) * (1.0 - smoothstep(0.4, 1.0, pm));
         float bund = (1.0 - smoothstep(0.5, 0.5 + max(0.8, pm), kp.z)) * (1.0 - smoothstep(1.5, 4.0, pm));   // earth bunds, ~1 m, fading out before they alias
         plot = mix(plot, vec3(0.22, 0.21, 0.13), bund * 0.7);
         vec2 big = q / vec2(232.0, 168.0), fb = min(fract(big), 1.0 - fract(big)) * vec2(232.0, 168.0);   // channels every few plots

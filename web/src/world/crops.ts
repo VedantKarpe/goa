@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { T, type Ground, type PanjimData } from './data';
 import { KHAZAN_GLSL } from './terrain';
 
-const STEP = 1.1;   // metres between tufts (each jittered within its square)
+const STEP = 0.9;   // metres between tufts (each jittered within its square)
 
 /** One tuft: eleven blades fanning out from a point, darker at the foot. About 0.6 m tall at scale 1. */
 function tuftGeo(): THREE.BufferGeometry {
@@ -35,7 +35,7 @@ export class Crops {
   private readonly m = new THREE.Matrix4();
 
   constructor(private d: PanjimData, private g: Ground, light = false) {
-    this.radius = light ? 60 : 90;
+    this.radius = light ? 50 : 75;
     const max = Math.ceil(Math.PI * this.radius * this.radius / (STEP * STEP));
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
     mat.onBeforeCompile = sh => {
@@ -44,15 +44,21 @@ export class Crops {
         vec3 foot = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
         vec2 q; vec3 kp = khazanPlot(foot.xz, q);
         float k = kp.x, tall;
-        if (k < 0.34) { tall = 0.75; vCrop = vec3(0.24, 0.36, 0.12); }        // olive: a crop half grown
-        else if (k < 0.54) { tall = 0.5; vCrop = vec3(0.36, 0.40, 0.18); }   // dry olive: shorter, yellowing
-        else if (k < 0.68) { tall = 0.3; vCrop = vec3(0.50, 0.42, 0.20); }   // ochre: golden stubble after the harvest
-        else if (k < 0.84) { tall = 0.0; vCrop = vec3(0.0); }                 // brown: ploughed, bare
-        else { tall = 1.05; vCrop = vec3(0.16, 0.34, 0.09); }                 // green: rice standing tall
+        if (k < 0.22) { tall = 0.7; vCrop = vec3(0.24, 0.38, 0.11); }         // olive: a crop half grown
+        else if (k < 0.55) { tall = 1.0; vCrop = vec3(0.16, 0.54, 0.04); }   // lush rice, bright lime green (photos of Goan fields)
+        else if (k < 0.67) { tall = 0.5; vCrop = vec3(0.36, 0.40, 0.18); }   // dry olive: shorter, yellowing
+        else if (k < 0.79) { tall = 0.3; vCrop = vec3(0.50, 0.42, 0.20); }   // ochre: golden stubble after the harvest
+        else { tall = 0.0; vCrop = vec3(0.0); }                               // bare, or flooded for ploughing
+        vec3 rowOff = vec3(0.0);
+        if (k < 0.79) {   // planted in rows 0.7 m apart, along the plot (q.x): each tuft slides across onto its row
+          float dy = (floor(q.y / 0.7) + 0.5) * 0.7 - q.y, pa = 0.45 + (khH(floor(foot.xz / 480.0) + 7.7) - 0.5) * 1.4;
+          vec2 off = vec2(-sin(pa), cos(pa)) * dy;   // (q.y = -sin(pa) w.x + cos(pa) w.z: the grid's y axis, in the world)
+          rowOff = inverse(mat3(modelMatrix * instanceMatrix)) * vec3(off.x, 0.0, off.y);
+        }
         vCrop *= 0.9 + 0.2 * kp.y;
         tall *= smoothstep(0.6, 1.4, kp.z);                                    // none on the bunds
         tall *= 1.0 - smoothstep(0.75, 1.0, distance(foot.xz, uCentre.xz) / uCentre.y);   // thinning out at the edge of the ring
-        transformed *= tall;`);
+        transformed = transformed * tall + rowOff;`);
       sh.fragmentShader = 'varying vec3 vCrop;\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= vCrop * 1.6;');
     };
     mat.customProgramCacheKey = () => 'khazan-crops';
