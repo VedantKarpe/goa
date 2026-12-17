@@ -1,0 +1,20 @@
+# The virtual-goa Cloudflare Pages project. `npx wrangler@4 pages deploy dist --project-name virtual-goa` reads this:
+# it is the source of the site's bindings and settings (the dashboard's are then read-only).
+name = "virtual-goa"
+pages_build_output_dir = "dist"
+compatibility_date = "2026-11-20"
+
+# Goa's public data (db/README.md): places, events, stories, public contacts. Public data only, no player data.
+[[d1_databases]]
+binding = "DB"
+database_name = "goa-public"
+database_id = "5fe2530f-cad9-462f-b104-3ad3686e5be3"
+
+# Cloudflare Access for /admin and /api/admin (functions/_lib/auth.js). Until these are filled in, every write is
+# refused. None of them is secret: the team name, the Access application's audience tag, the owner's email, and the
+# agents' service-token Client IDs ("<client id>=<name>"). The service tokens' secrets never go here.
+[vars]
+ACCESS_TEAM = ""
+ACCESS_AUD = ""
+ADMIN_EMAILS = ""
+ADMIN_TOKENS = ""
