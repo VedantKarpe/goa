@@ -19,3 +19,9 @@ export const goaMap: Promise<{ m: GoaMapInfo; idx: GoaPieceInfo[]; img: HTMLImag
   json<GoaMapInfo>('map.json'), json<GoaPieceInfo[]>('index.json'),
   picWanted.then(() => new Promise<HTMLImageElement>((ok, no) => { const img = new Image(); img.onload = () => ok(img); img.onerror = no; img.src = base + 'map.jpg'; })),   // (not img.decode(): it never finished while the tab was in the background)
 ]).then(([m, idx, img]) => ({ m, idx, img })).catch(() => null);
+
+/** All of Goa from space on the same grid as map.jpg (tools/goa_sat.py): the far land's colours from the plane. Asked
+ *  for after map.jpg, so it never slows the start. Null on a day trip or if it cannot load. */
+export const goaSat: Promise<HTMLImageElement | null> = away ? Promise.resolve(null) : goaMap.then(g => !g ? null : new Promise<HTMLImageElement | null>(ok => {
+  const img = new Image(); img.onload = () => ok(img); img.onerror = () => ok(null); img.src = base + 'sat.jpg';
+}));

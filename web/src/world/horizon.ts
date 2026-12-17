@@ -3,16 +3,21 @@
 // the sky, and the game is drawn over it: wherever the game has nothing (past the haze, past the map's edge) the
 // far hills and the sea show through, in the same haze.
 import * as THREE from 'three';
-import { withCanopy, seaTone } from './canopy';
+import { withCanopy, seaTone, satLand, SAT_GRADE } from './canopy';
 import { satTexture } from './terrain';
 import { T, type PanjimData } from './data';
 import { LIGHT } from './look';
-import { goaMap } from './goaPic';
+import { goaMap, goaSat } from './goaPic';
 
 interface Far { s: number; w: number; n: number; e: number; nx: number; ny: number; h: number[] }
 
 const SEA = new THREE.Color(0x1c4560),   // slate blue, as the Arabian Sea off Goa from space (was 0x2b7891)
   SHORE = new THREE.Color(0xa7a06a), LOW = new THREE.Color(0x6f9450), MID = new THREE.Color(0x527d43), HIGH = new THREE.Color(0x4d6e55);
+
+const FAR_NOISE = `float farH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float farN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(farH(i), farH(i + vec2(1, 0)), f.x), mix(farH(i + vec2(0, 1)), farH(i + vec2(1, 1)), f.x), f.y); }
+`;
 
 export async function buildHorizon(d: PanjimData): Promise<THREE.Group | null> {
   let f: Far;
@@ -53,14 +58,34 @@ export async function buildHorizon(d: PanjimData): Promise<THREE.Group | null> {
     for (let k = 0; k < nx * ny; k++) { uv[k * 2] = (pos[k * 3] / T + goa.dx - goa.x0) / goa.tw; uv[k * 2 + 1] = 1 - (pos[k * 3 + 2] / T + goa.dy - goa.y0) / goa.th; }
     geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     mat.map = goa.tex;
+    // and all of Goa from space (tools/goa_sat.py), once it is in: the land in its satellite colours to the horizon
+    const satOn = { value: 0 }, satTex = new THREE.Texture();
+    satTex.colorSpace = THREE.SRGBColorSpace; satTex.anisotropy = 16;
+    goaSat.then(img => { if (img) { satTex.image = img; satTex.needsUpdate = true; satOn.value = 1; } });
     mat.onBeforeCompile = sh => {
+      sh.uniforms.uGoaSat = { value: satTex }; sh.uniforms.uGoaSatOn = satOn;
       sh.vertexShader = 'attribute float aLit; varying float vLit;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vLit = aLit;');
-      sh.fragmentShader = 'varying float vLit;\n' + sh.fragmentShader.replace('#include <map_fragment>', '').replace('#include <color_fragment>', `
+      sh.fragmentShader = 'varying float vLit; uniform sampler2D uGoaSat; uniform float uGoaSatOn;\n' + SAT_GRADE + FAR_NOISE + sh.fragmentShader.replace('#include <map_fragment>', '').replace('#include <color_fragment>', `
         vec4 goaC = texture2D(map, vMapUv);
-        goaC.rgb = mix(goaC.rgb, vec3(0.011, 0.058, 0.117), step(goaC.g + 0.05, goaC.b) * step(0.06, goaC.b));   // the picture's sea in the sea's slate
+        float goaWater = step(goaC.g + 0.05, goaC.b) * step(0.06, goaC.b);
+        goaC.rgb = mix(goaC.rgb, vec3(0.011, 0.058, 0.117), goaWater);   // the picture's sea in the sea's slate
+        vec3 sp = texture2D(uGoaSat, vMapUv).rgb; float hasSat = uGoaSatOn * step(0.004, sp.r + sp.g + sp.b);   // black: no satellite there
+        goaC.rgb = mix(goaC.rgb, satGrade(sp), hasSat * (1.0 - goaWater) * (1.0 - 0.45 * smoothstep(0.35, 0.6, dot(goaC.rgb, vec3(0.33)))));
         float inGoa = step(0.0, vMapUv.x) * step(vMapUv.x, 1.0) * step(0.0, vMapUv.y) * step(vMapUv.y, 1.0) * step(0.18, goaC.r + goaC.g + goaC.b);
+        // past Goa's map (the Konkan to the north, Karnataka's Ghats east and south) there is no picture: a patchwork in
+        // the satellite's own colours instead of one flat green, dark forest and olive with red laterite clearings, more
+        // forest the higher it is, lit by the slopes (17 Dec 2026: the user's "plain green surface" from Vazare)
+        if ((inGoa < 0.5 || (hasSat < 0.5 && goaWater < 0.5 && uGoaSatOn > 0.5)) && vColor.b < vColor.g * 0.9) {   // (land: the sea's vertex colour is bluer)
+          vec2 q = vCanWp.xz;
+          float n1 = farN(q / 2600.0) * 0.55 + farN(q / 800.0 + 7.3) * 0.3 + farN(q / 230.0 + 1.7) * 0.15;
+          float n2 = farN(q / 300.0 + 3.1) * 0.7 + farN(q / 90.0 + 5.9) * 0.3;
+          vec3 fc = mix(vec3(0.04, 0.09, 0.032), vec3(0.13, 0.15, 0.065), smoothstep(0.45, 0.7, n1));      // forest to olive
+          fc = mix(fc, vec3(0.27, 0.15, 0.085), smoothstep(0.64, 0.74, n2) * smoothstep(0.4, 0.62, n1));   // small laterite clearings
+          fc = mix(fc, vec3(0.04, 0.09, 0.032), smoothstep(250.0, 700.0, vCanWp.y) * 0.6);                 // the high Ghats wooded
+          goaC.rgb = fc; inGoa = 1.0;   // drawn as the picture is (shaded by the slope below)
+        }
         diffuseColor.rgb *= mix(vColor, goaC.rgb * vLit, inGoa);`);
-      withCanopy(sh, 'diffuseColor.rgb *= mix(vColor, goaC.rgb * vLit, inGoa);', 'goaC.rgb * inGoa');   // the woods with their crowns, matching the 3D trees where they meet
+      withCanopy(sh, 'diffuseColor.rgb *= mix(vColor, goaC.rgb * vLit, inGoa);', 'texture2D(map, vMapUv).rgb * inGoa');   // (woods found from the map's paint)   // the woods with their crowns, matching the 3D trees where they meet
     };
     mat.customProgramCacheKey = () => 'horizon-goa';
   }
@@ -119,27 +144,11 @@ export function buildOverview(d: PanjimData, g: { groundAt(x: number, z: number)
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); geo.setIndex(idx);
   const om = new THREE.MeshBasicMaterial({ map: tex, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
   // the land's own colours from the satellite (Sentinel-2, 10 m), as the 3D ground has them: the Ghats' dark forest varying
-  // wood to wood, red-brown laterite clearings and mine scars, dry tan plateaus, olive fields. Water, roads and houses keep
-  // the map picture's paint (17 Dec 2026: the user's satellite references)
+  // wood to wood, red-brown laterite and the pale mine pits, olive fields, straight from the picture (canopy.ts satLand)
   const st = satKey ? satTexture(satKey) : null;
   om.onBeforeCompile = sh => {
+    if (st) satLand(sh, st.tex, st.on);
     withCanopy(sh); seaTone(sh);
-    if (!st) return;
-    sh.uniforms.uSat = { value: st.tex }; sh.uniforms.uSatOn = st.on; sh.uniforms.uSatWH = { value: new THREE.Vector2(d.W * T, d.H * T) };
-    sh.fragmentShader = 'uniform sampler2D uSat; uniform float uSatOn; uniform vec2 uSatWH;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
-      if (uSatOn > 0.5) {
-        vec3 t = texture2D(map, vMapUv).rgb;
-        float land = step(t.b * 1.05, t.g) * (1.0 - smoothstep(0.35, 0.55, dot(t, vec3(0.33))));   // not water (blue), not roads or houses (pale)
-        vec2 su = vec2(vCanWp.x / uSatWH.x, 1.0 - vCanWp.z / uSatWH.y);
-        vec3 sp = texture2D(uSat, su).rgb; float sL = dot(sp, vec3(0.3, 0.55, 0.15)); vec3 h2 = sp / max(sL, 1e-4);
-        float gr = h2.g - 0.5 * (h2.r + h2.b), rd = h2.r - h2.g;
-        vec3 pc = vec3(0.40, 0.34, 0.24);                                                   // dry tan ground
-        pc = mix(pc, vec3(0.44, 0.22, 0.11), smoothstep(0.55, 0.85, rd) * smoothstep(0.3, 0.1, gr));   // red-brown laterite
-        pc = mix(pc, vec3(0.22, 0.30, 0.10), smoothstep(-0.06, 0.04, gr));                  // fields and scrub, olive
-        float lightW = clamp(sL / 0.06, 0.6, 1.3);                                          // the forest's own light and dark
-        pc = mix(pc, vec3(0.05, 0.15, 0.045) * lightW, smoothstep(0.44, 0.52, gr));         // deep forest green
-        diffuseColor.rgb = mix(diffuseColor.rgb, pc, 0.85 * land);
-      }`);
   };
   om.customProgramCacheKey = () => st ? 'overview-sat' : 'overview-canopy';   // the woods with their crowns
   const m = new THREE.Mesh(geo, om); m.name = 'overview'; m.frustumCulled = false; m.renderOrder = 1;

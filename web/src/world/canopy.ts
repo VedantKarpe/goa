@@ -40,6 +40,32 @@ export function seaTone(sh: { fragmentShader: string }) {
   sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.011, 0.058, 0.117), step(diffuseColor.g + 0.05, diffuseColor.b) * step(0.06, diffuseColor.b));');
 }
 
+/** The satellite picture's colour as the game shows it: a touch brighter (the dark woods lifted a little), and a
+ *  touch less red than the raw picture, which the painted grade would push to orange. */
+export const SAT_GRADE = `vec3 satGrade(vec3 sp) {
+  vec3 pc = pow(sp, vec3(0.9)) * 2.2;
+  float l = dot(pc, vec3(0.3, 0.55, 0.15));
+  return mix(vec3(l), pc, 0.85) * vec3(0.97, 1.0, 1.0);
+}
+`;
+
+/** The land in its satellite colours (Sentinel-2, 10 m) on a map picture whose uv is the piece's own, as the satellite
+ *  picture's is: the Ghats' dark forest, red laterite, the pale pits of the Bicholim mines, olive fields, much as Goa looks
+ *  from space (17 Dec 2026, the user's satellite references). The map picture's own paint stays for the water, and its
+ *  roads and towns show through faintly. Call it before withCanopy and seaTone, so the colour here is the last word. */
+export function satLand(sh: { fragmentShader: string; uniforms: Record<string, { value: unknown }> }, tex: unknown, on: { value: number }) {
+  sh.uniforms.uSat = { value: tex }; sh.uniforms.uSatOn = on;
+  sh.fragmentShader = 'uniform sampler2D uSat; uniform float uSatOn;\n' + SAT_GRADE + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+  if (uSatOn > 0.5) {
+    vec3 t = texture2D(map, vMapUv).rgb;
+    float water = step(t.g * 1.05 + 0.01, t.b);                                  // the map's water (blue) keeps its paint
+    float pale = smoothstep(0.35, 0.6, dot(t, vec3(0.33)));                      // roads and towns: shown faintly over the land
+    vec3 sp = texture2D(uSat, vMapUv).rgb;
+    vec3 pc = satGrade(sp);
+    diffuseColor.rgb = mix(diffuseColor.rgb, pc, (1.0 - water) * (1.0 - 0.45 * pale));
+  }`);
+}
+
 /** Puts the canopy on a material: `after` is the fragment chunk the colour is final after; `texel` the map picture's pixel. */
 export function withCanopy(sh: { vertexShader: string; fragmentShader: string; uniforms: Record<string, { value: unknown }> }, after = '#include <map_fragment>', texel = 'texture2D(map, vMapUv).rgb') {
   sh.uniforms.uCanopy = canopyAmount;
