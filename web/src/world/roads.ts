@@ -89,26 +89,28 @@ export function buildRoads(d: PanjimData, g: Ground): { group: THREE.Group; segs
 interface Prep { grid: Map<number, [number, number, number, number, number, number][]>; pair: Map<number, { D: number; side: number }>; profiles: ReturnType<typeof bridgeProfiles> }
 const preps = new WeakMap<PanjimData, Prep>();
 function* prepSteps(d: PanjimData, g: Ground): Generator<void, Prep> {
-  const profiles = bridgeProfiles(d, g);
+  const profiles = bridgeProfiles(d, g); yield;
   // where roads lie on top of each other (dual carriageways, slip roads, service roads at a big junction), only the
   // road actually underneath keeps its markings: otherwise every road's dashes are painted across the others
   const C = 25, grid = new Map<number, [number, number, number, number, number, number][]>();
-  d.r.forEach(([f, w], ri) => {
-    const q = pts(f).map(([x, y]) => [x * T, y * T]);
+  for (let ri = 0; ri < d.r.length; ri++) {   // (a step every 60 roads: Panjim's block was one 150 ms step, flying in)
+    if (ri % 60 === 59) yield;
+    const [f, w] = d.r[ri], q = pts(f).map(([x, y]) => [x * T, y * T]);
     for (let i = 1; i < q.length; i++) {
       const sg: [number, number, number, number, number, number] = [q[i - 1][0], q[i - 1][1], q[i][0], q[i][1], w * ROAD_K / 2, ri];
       for (let x = Math.floor((Math.min(sg[0], sg[2]) - 12) / C); x <= Math.floor((Math.max(sg[0], sg[2]) + 12) / C); x++)
         for (let z = Math.floor((Math.min(sg[1], sg[3]) - 12) / C); z <= Math.floor((Math.max(sg[1], sg[3]) + 12) / C); z++) { const k = x * 65536 + z; let a = grid.get(k); if (!a) grid.set(k, a = []); a.push(sg); }
     }
-  });
+  }
   // divided roads: OpenStreetMap draws each direction of a main road as its own one-way line. Pair each with the one
   // running the other way beside it (within 35 m) and note how far apart they are and on which side the other lies:
   // the two halves are sized to fit side by side, with a raised median between them.
   const pair = new Map<number, { D: number; side: number }>();
-  for (let i = 0; i < d.r.length; i++) { const [f, , fl, cl] = d.r[i]; if (i % 40 === 39) yield;
+  let work = 0;   // (a step every so many points looked at, not every so many roads: a long main road is hundreds)
+  for (let i = 0; i < d.r.length; i++) { const [f, , fl, cl] = d.r[i]; if (i % 40 === 39 || work > 300) { work = 0; yield; }
     if (!(fl & 4) || cl > 7 || cl % 2 === 1 || (fl & 3)) continue;   // main roads only, not their slip roads
     const q = pts(f).map(([x, y]) => [x * T, y * T] as [number, number]); if (q.length < 2) continue;
-    const S = resample(q, 20), Ds: number[] = []; let side = 0;
+    const S = resample(q, 20), Ds: number[] = []; let side = 0; work += S.length;
     for (let k = 0; k < S.length; k++) {
       const [x, z] = S[k], a = S[Math.max(0, k - 1)], b = S[Math.min(S.length - 1, k + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, dx = (b[0] - a[0]) / L, dz = (b[1] - a[1]) / L;
       let best = 1e9, nx = 0, nz = 0;
@@ -163,6 +165,8 @@ export function* roadSteps(d: PanjimData, g: Ground, part: RoadPart = {}): Gener
     ri++; if (ri % 8 === 7) yield;
     const line = pts(f).map(([x, y]) => [x * T, y * T] as [number, number]);
     if (line.length < 2) continue;
+    let run = 0; for (let i = 1; i < line.length; i++) run += Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]);
+    const long = run > 800;   // (a long road, Atal Setu's carriageways: its parts a step each, not 120 ms in one go)
     const pq = pair.get(ri), bridge = (flags & 1) !== 0;
     const one = !!pq && pq.D < 13;            // the two halves of one ordinary road (OSM splits some): meet in the middle, a broken centre line
     const pr = one ? undefined : pq;          // a real dual carriageway: a median between the halves
@@ -192,6 +196,7 @@ export function* roadSteps(d: PanjimData, g: Ground, part: RoadPart = {}): Gener
       }
     }
     if (draw) { if (bridge) ribbon(line, width, g, 0.2, deck, bAs, bAsI); else ribbon(line, width, g, 0.2, deck, asph, asphI); }
+    if (long) yield;
     // road markings as on the real road (OpenStreetMap's type, lanes and one-way), the Indian way:
     //  - the lanes and side streets (residential, service, unclassified): none, as in Goa
     //  - a two-lane two-way road: one broken white centre line
@@ -203,13 +208,14 @@ export function* roadSteps(d: PanjimData, g: Ground, part: RoadPart = {}): Gener
       const L = lanes > 0 ? lanes : oneway ? (cls <= 3 ? 2 : 1) : cls <= 1 ? 4 : 2, lw = width / L;
       const broken = (off: number) => { const pl = resample(offsetLine(line, off), 1.5); for (let i = 0; i + 2 < pl.length; i += 5) if (!onOther((pl[i][0] + pl[i + 2][0]) / 2, (pl[i][1] + pl[i + 2][1]) / 2, ri)) ribbon([pl[i], pl[i + 1], pl[i + 2]], 0.2, g, 0.28, shift(0.05), dash, dashI, i * 1.5); };   // 3 m of line, 4.5 m gap
       const solid = (off: number, P: number[], I: number[], w2 = 0.2) => { const el = resample(offsetLine(line, off), 3); for (let i = 0; i + 1 < el.length; i++) if (!onOther((el[i][0] + el[i + 1][0]) / 2, (el[i][1] + el[i + 1][1]) / 2, ri)) ribbon([el[i], el[i + 1]], w2, g, 0.28, shift(0.05), P, I, i * 3); };
-      if (one) { for (let k = 1; k < L; k++) broken(-width / 2 + k * lw); broken(pq!.side * width / 2); }   // its lane lines, and its half of the centre line
-      else if (oneway) for (let k = 1; k < L; k++) broken(-width / 2 + k * lw);                          // between the lanes of one direction
+      if (one) { for (let k = 1; k < L; k++) { broken(-width / 2 + k * lw); if (long) yield; } broken(pq!.side * width / 2); }   // its lane lines, and its half of the centre line
+      else if (oneway) for (let k = 1; k < L; k++) { broken(-width / 2 + k * lw); if (long) yield; }                          // between the lanes of one direction
       else if (L <= 2) broken(0);                                                                   // the centre line
-      else { solid(-0.22, yel, yelI, 0.16); solid(0.22, yel, yelI, 0.16); for (let k = 1; k < L / 2; k++) { broken(k * lw); broken(-k * lw); } }
+      else { solid(-0.22, yel, yelI, 0.16); solid(0.22, yel, yelI, 0.16); if (long) yield; for (let k = 1; k < L / 2; k++) { broken(k * lw); broken(-k * lw); if (long) yield; } }
       // the painted kerb (black and white) along the outer edges, left out across side-street mouths
       if (!bridge) for (const sd of [-1, 1]) {
         if ((pr || one) && sd === (pr ?? pq)!.side) continue;
+        if (long) yield;
         const kl = resample(offsetLine(line, sd * (width / 2 + 0.2)), 6);
         let along = 0;
         for (let i = 0; i + 1 < kl.length; i++) {
@@ -218,6 +224,7 @@ export function* roadSteps(d: PanjimData, g: Ground, part: RoadPart = {}): Gener
           along += seg;
         }
       }
+      if (long) yield;
       if (cls <= 5 && width >= 9) for (const sd of [-1, 1]) solid(sd * (width / 2 - 0.55), pr && sd === pr.side ? yel : dash, pr && sd === pr.side ? yelI : dashI);   // edge lines on the main roads (yellow by the median)
       else if (pr) solid(pr.side * (width / 2 - 0.45), yel, yelI, 0.16);
     }
@@ -242,7 +249,7 @@ export function* roadSteps(d: PanjimData, g: Ground, part: RoadPart = {}): Gener
   const layers: [number[], number[], number, number, Parameters<typeof wear>[1] | undefined][] = [
     [pave, paveI, NEW_LOOK ? 0xd6cbb6 : 0xa65a46, 1, 'pavement'], [path, pathI, 0xcdb98e, 1, undefined], [asph, asphI, NEW_LOOK ? 0x6a6c71 : 0x5c5e62, 2, 'asphalt'],
     [dash, dashI, NEW_LOOK ? 0xfbf8f0 : 0xf2efe6, 3, 'paint'], [yel, yelI, 0xf2c230, 3, 'paint'], [kerb, kerbI, 0xe2dccd, 4, undefined], [green, greenI, 0x5e9440, 5, undefined]];
-  for (const [P, I, col, off, look] of layers) if (I.length) group.add(meshOf(P, I, col, off, look));
+  for (const [P, I, col, off, look] of layers) if (I.length) { group.add(meshOf(P, I, col, off, look)); yield; }   // (a step each: all seven at once was 150 ms for Panjim's block)
   if (kbI.length) group.add(kerbMesh(kb, kbI, kbU, kbT));
   yield;
   // bridge decks: solid (they write depth), so the streets, markings and kerbs under a flyover do not show through it
@@ -267,6 +274,7 @@ function* chunkSteps(mesh: THREE.Mesh): Generator<void, THREE.Group> {
   const geo = mesh.geometry, idx = geo.index!, pos = geo.attributes.position, out = new THREE.Group(); out.name = mesh.name;
   const buckets = new Map<string, number[]>();
   for (let t = 0; t < idx.count; t += 3) {
+    if (t % 60000 === 59997) yield;
     const a = idx.getX(t), b = idx.getX(t + 1), c = idx.getX(t + 2);
     const k = `${Math.floor((pos.getX(a) + pos.getX(b) + pos.getX(c)) / 3 / SQUARE)},${Math.floor((pos.getZ(a) + pos.getZ(b) + pos.getZ(c)) / 3 / SQUARE)}`;
     let l = buckets.get(k); if (!l) buckets.set(k, l = []); l.push(a, b, c);

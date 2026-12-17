@@ -31,16 +31,17 @@ interface Block {
 const BX = 158, BY = 160;
 
 /** The longest the game stood still while building a block (ms, for testing). */
-export const nbStats = { worst: 0, steps: {} as Record<string, number> };
+export const nbStats = { worst: 0, steps: {} as Record<string, number>, slow: [] as [string, number, number][] };   // (slow: the single steps over 40 ms: which builder, which step, how long)
 const note = (step: string, t: number) => { const dt = performance.now() - t; nbStats.steps[step] = Math.max(nbStats.steps[step] ?? 0, Math.round(dt)); nbStats.worst = Math.max(nbStats.worst, dt); };
 /** Wait for the next frame (a timer alone came straight back, and the building took most of every frame on phones);
  *  the timeout keeps it going in a tab that is not drawing. */
 const later = () => new Promise<void>(r => { let done = false; const go = () => { if (!done) { done = true; r(); } }; requestAnimationFrame(go); setTimeout(go, 120); });
 /** Run a stepped builder a few milliseconds at a time, letting the game draw its frames in between. */
 async function run<R>(it: Generator<void, R>, budget: number, step: string): Promise<R> {
+  let n = 0;
   for (;;) {
     const t = performance.now();
-    while (performance.now() - t < budget) { const r = it.next(); if (r.done) { note(step, t); return r.value; } }
+    while (performance.now() - t < budget) { const t1 = performance.now(), r = it.next(), dt = performance.now() - t1; if (dt > 40 && nbStats.slow.length < 20) nbStats.slow.push([step, n, Math.round(dt)]); n++; if (r.done) { note(step, t); return r.value; } }
     note(step, t); await later();
   }
 }
