@@ -153,7 +153,7 @@ next day; it never charges. When that happens the game uses its static files.
 | | Free allowance | What this uses |
 |---|---|---|
 | Static files (the whole game) | unlimited | everything except the API |
-| Pages Functions (shared with Workers) | 100,000 requests a day | 1 per game start (`/api/bundle`, kept by the browser for 5 min), plus the admin's own requests. **`/api/planes` (live planes, already there) uses 240 an hour per player and is by far the biggest user.** |
+| Pages Functions (shared with Workers) | 100,000 requests a day | 1 per game start (`/api/bundle`, kept by the browser for 5 min), plus the admin's own requests. (The live planes, which asked every 15 seconds, were taken out on 17 Dec 2026: the bundle is now the only function the game calls.) |
 | D1 | 5 GB stored, 5 million rows read and 100,000 written a day | about 0.3 MB stored. Reads: about 25 rows per bundle, and only when the edge cache misses (about once per 5 minutes per edge location). Writes: admin edits only. |
 | Edge cache (Cache API) | free | every public answer |
 | Cloudflare Access | free up to 50 users | the owner and an agent token |

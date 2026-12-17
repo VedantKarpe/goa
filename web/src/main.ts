@@ -85,7 +85,6 @@ import { Weather, goaMinutes } from './systems/weather';
 import { Clouds } from './world/clouds';
 import { Birds } from './entities/birds';
 import { Trawlers } from './entities/trawlers';
-import { Airliners } from './entities/airliners';
 import { Happenings, rainbow } from './systems/happenings';
 
 async function start() {
@@ -506,8 +505,8 @@ async function start() {
   // the live weather over Goa (systems/weather.ts): rain when it really rains, the clouds, the wind, the haze, storms;
   // the ☔ button still makes it rain (or stop) whatever the sky says
   const weather = new Weather(); let rainByHand = false;
-  const clouds = new Clouds(), birds = new Birds(d, g), trawlers = new Trawlers(d, g), airliners = new Airliners(d);
-  scene.add(birds.group, trawlers.group, clouds.mesh, airliners.group);
+  const clouds = new Clouds(), birds = new Birds(d, g), trawlers = new Trawlers(d, g);
+  scene.add(birds.group, trawlers.group, clouds.mesh);
   // happenings: the day's catch, weddings, feasts, zatras, football, dolphins (systems/happenings.ts), planned each game
   // day from the real churches, temples and beaches of this map
   const happenings = new Happenings(d, g, c => people.build(c), () => [...map.activities, ...map.worship]
@@ -515,7 +514,7 @@ async function start() {
   happenings.say = t => hud.whisper(t, 7, true); scene.add(happenings.group);
   const bow = rainbow(); scene.add(bow); let bowT = 0, wasRaining = false, hDay = -1, hLastMin = 0, liveT = 0;
   const applyWeather = () => { const w = weather.now; if (!rainByHand) rain.set(weather.raining); clouds.cover = w.cloud; clouds.wind = w.wind; clouds.windTo = w.windTo; clouds.heavy = weather.raining ? 1 : w.cloud > 0.8 ? 0.4 : 0; };
-  weather.onChange = applyWeather; applyWeather(); weather.start(); airliners.start();
+  weather.onChange = applyWeather; applyWeather(); weather.start();
   void monsoon;
   btn('bRain', () => { rainByHand = true; rain.set(!rain.on); hud.whisper(rain.on ? 'Monsoon! Paus ailo, the rain has come. Everything turns green and every road becomes a river.' : 'The rain stops. Steam rises off the roads.', 5, true); });
   btn('bAuto', () => {
@@ -604,7 +603,7 @@ async function start() {
   const smallStuff = [bikes.group, cows.group, pumps.group, traffic.group, drive.group, pets.group];   // (people show and hide themselves)
   const shopTag = document.createElement('div'); shopTag.id = 'shopTag'; document.body.appendChild(shopTag);
   shopTag.style.cssText = 'position:fixed;left:50%;top:14px;transform:translateX(-50%);background:#7a1e1ee6;color:#fff4d8;font:600 14px Georgia,serif;padding:4px 12px;border-radius:6px;border:2px solid #f2c230;display:none;pointer-events:none;z-index:5';
-  (window as unknown as { rk: unknown }).rk = { happenings, map, weather, clouds, birds, trawlers, airliners, rail, spray, disc, blist: blds.list, segs: roads.segs, farTrees, treeGroup, places2, nbrs, nbStats, plane, ferries, bubbles, guide, passport, get walkTo() { return walkTo; }, look, rentals, areaMgr, cows, THREE, d, g, si, bi, signals, scene, renderer, rig, child, day, traffic, people, crowd, quests, st, move, get drive() { return drive; }, carStep: (x: number, z: number, dx: number, dz: number) => carStep(x, z, dx, dz), get pos() { return [px, pz]; }, set pos(v: number[]) { px = v[0]; pz = v[1]; } };
+  (window as unknown as { rk: unknown }).rk = { happenings, map, weather, clouds, birds, trawlers, rail, spray, disc, blist: blds.list, segs: roads.segs, farTrees, treeGroup, places2, nbrs, nbStats, plane, ferries, bubbles, guide, passport, get walkTo() { return walkTo; }, look, rentals, areaMgr, cows, THREE, d, g, si, bi, signals, scene, renderer, rig, child, day, traffic, people, crowd, quests, st, move, get drive() { return drive; }, carStep: (x: number, z: number, dx: number, dz: number) => carStep(x, z, dx, dz), get pos() { return [px, pz]; }, set pos(v: number[]) { px = v[0]; pz = v[1]; } };
   // (development only: ?audit=r0c0,r1c0,...: run the roads/buildings/ground audit on each piece in turn, results to the local receiver)
   if (import.meta.env.DEV && location.search.includes('audit=')) setTimeout(async () => {
     const list = (new URLSearchParams(location.search).get('audit') ?? '').split(',').filter(Boolean), src = localStorage.getItem('goaAuditSrc');
@@ -763,10 +762,10 @@ async function start() {
     if (title) rig.turn(dt * 0.07);   // the start screen: the camera circles slowly
     photo.update(dt); rain.update(dt, rig.camera.position); look.wet += ((rain.on ? 1 : 0) - look.wet) * Math.min(1, dt * 0.5); day.wet = look.wet;
     const night = day.night;
-    // the sky and the sea: the weather, clouds, birds, the trawlers, the airliners. On the ground the clouds, boats and
+    // the sky and the sea: the weather, clouds, birds, the trawlers. On the ground the clouds, boats and
     // planes are drawn with the far land behind everything (the camera's reach is short there); flying, among the rest
     { const far = look.far ?? scene, sky = plane.flying ? scene : far;
-      if (clouds.mesh.parent !== sky) sky.add(clouds.mesh); if (trawlers.group.parent !== sky) sky.add(trawlers.group); if (airliners.group.parent !== far) far.add(airliners.group);
+      if (clouds.mesh.parent !== sky) sky.add(clouds.mesh); if (trawlers.group.parent !== sky) sky.add(trawlers.group);
       weather.update(dt); clouds.update(dt, px, pz, day.min);
       // a new game day (the clock went round midnight, or the first frame): plan its happenings
       if (hDay < 0 || day.min < hLastMin - 600) { hDay = hDay < 0 ? dayNo : hDay + 1; happenings.plan(hDay); } hLastMin = day.min;
@@ -775,7 +774,7 @@ async function start() {
       // a rainbow when the real rain stops by day (or a light shower with the sun out): opposite the sun, for a while
       { const r = weather.raining; if (wasRaining && !r) bowT = 240; if (r && weather.now.rain < 1.5 && weather.now.cloud < 0.85) bowT = Math.max(bowT, 30); wasRaining = r;
         bowT -= dt; const show = bowT > 0 && !night && day.min > 420 && day.min < 1080;
-        bow.visible = show; if (show) { const east = day.min > 720 ? 1 : -1, u = bow.material as THREE.ShaderMaterial; bow.position.set(px + east * 4500, 0, pz - 1200); bow.rotation.set(0, east * Math.PI / 2, 0); u.uniforms.uA.value = Math.min(1, bowT / 30); } } birds.update(dt, px, pz, night); trawlers.update(dt, px, pz, night); airliners.update(dt, rig.camera.position); }
+        bow.visible = show; if (show) { const east = day.min > 720 ? 1 : -1, u = bow.material as THREE.ShaderMaterial; bow.position.set(px + east * 4500, 0, pz - 1200); bow.rotation.set(0, east * Math.PI / 2, 0); u.uniforms.uA.value = Math.min(1, bowT / 30); } } birds.update(dt, px, pz, night); trawlers.update(dt, px, pz, night); }
     // a night passes three times faster than a day
     day.rate = goldenWas ? 0 : night ? 3 : 2;   // (held still at golden hour while the camera is open)
     let speed = 0;
