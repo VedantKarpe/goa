@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { loadPanjim, T, pieceKey } from './world/data';
 import { showLoader, loaderStep, loaderBar, hideLoader } from './ui/loader';
-import { buildTerrain, groundShade, buildWater, buildStreams, waterTime } from './world/terrain';
+import { buildTerrain, groundShade, buildWater, buildStreams, waterTime, ringFade } from './world/terrain';
 import { StreetIndex, lazyRoads } from './world/roads';
 import { buildBridges } from './world/bridges';
 import { buildHorizon, lightHorizon, buildOverview } from './world/horizon';
@@ -963,7 +963,7 @@ async function start() {
       fog.near = Math.max(fog.near, plane.above * 4 * hzA);
       fog.far = Math.max(fog.far, fog.near + plane.above * 30);
     }
-    if (horizon) { lightHorizon(horizon, day.dark, look.dusk); look.setClip(px, pz, cullFar); }
+    if (horizon) { lightHorizon(horizon, day.dark, look.dusk); look.setClip(px, pz, cullFar); ringFade.value.set(px, pz, cullFar); }
     let near = '', nd = 1e9;
     for (const p of places) { const dd = Math.hypot(p.X - px, p.Z - pz); if (dd < nd) { nd = dd; near = p.n; } }
     map.reveal(px, pz, plane.flying ? 30 : 12); map.route = places2.target ? places2.path : [];

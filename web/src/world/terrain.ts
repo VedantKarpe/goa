@@ -199,6 +199,10 @@ export function buildTerrain(d: PanjimData, g: Ground, solidAt: (X: number, Z: n
 
 /** The water's clock (seconds), advanced by the game each frame. */
 export const waterTime = { value: 0 };
+/** Where the detailed 3D land ends (x, z, radius; radius 0: everywhere), set by main with the clip ring. The ground
+ *  dissolves over the ring's outer quarter into the map picture drawn behind it, so there is no edge where the two meet
+ *  (the user, 17 Dec 2026: the line seen from the plane once the haze no longer hid it). */
+export const ringFade = { value: new THREE.Vector3(0, 0, 0) };
 /** Past this piece's edges the sea sheet is water only where the picture of all of Goa (40 m a pixel) has water: the
  *  real sea and rivers of the next piece until its own ground comes in. It used to take each edge tile and stretch it
  *  out 2 km, so a river at the edge became a straight-edged band of water over the land (17 Dec 2026). Until the
@@ -252,16 +256,20 @@ float wn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
 function groundDetail(mat: THREE.MeshLambertMaterial, sat: SatRef | null) {
   const st = sat ? satTexture(sat.key) : null;
   mat.onBeforeCompile = sh => {
-    sh.uniforms.uTime = waterTime;
+    sh.uniforms.uTime = waterTime; sh.uniforms.uRing = ringFade;
     sh.uniforms.uSat = { value: st?.tex ?? null }; sh.uniforms.uSatOn = st?.on ?? { value: 0 };
     sh.uniforms.uSatXf = { value: new THREE.Vector4(sat?.ox ?? 0, sat?.oz ?? 0, sat?.w ?? 1, sat?.h ?? 1) };
     sh.vertexShader = 'attribute float aoc; attribute float wpk; uniform vec4 uSatXf; varying vec2 vSatUv; attribute vec2 wfl; attribute vec2 sdw; attribute vec2 pmg; varying vec2 vPm; varying vec2 vSd; varying float vAo; varying float vWp; varying vec2 vFl; varying vec3 vGW; varying vec3 vGN;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vAo = aoc; vWp = wpk; vFl = wfl; vSd = sdw; vPm = pmg; vSatUv = (position.xz + uSatXf.xy) / uSatXf.zw; vGW = (modelMatrix * vec4(position, 1.0)).xyz; vGN = normalize(mat3(modelMatrix) * normal);');
-    sh.fragmentShader = `uniform sampler2D uSat; uniform float uSatOn; uniform vec4 uSatXf; varying vec2 vSatUv; varying vec2 vPm; varying vec2 vSd; varying float vAo; varying float vWp; varying vec2 vFl; varying vec3 vGW; varying vec3 vGN; uniform float uTime;
+    sh.fragmentShader = `uniform vec3 uRing; uniform sampler2D uSat; uniform float uSatOn; uniform vec4 uSatXf; varying vec2 vSatUv; varying vec2 vPm; varying vec2 vSd; varying float vAo; varying float vWp; varying vec2 vFl; varying vec3 vGW; varying vec3 vGN; uniform float uTime;
 float gh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float gn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(gh(i), gh(i + vec2(1, 0)), f.x), mix(gh(i + vec2(0, 1)), gh(i + vec2(1, 1)), f.x), f.y); }
 float gfbm(vec2 p) { return gn(p) * 0.5 + gn(p * 2.03) * 0.25 + gn(p * 4.01) * 0.125 + gn(p * 8.0) * 0.0625; }
-${KHAZAN_GLSL}` + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+${KHAZAN_GLSL}` + sh.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+      if (uRing.z > 0.0) {   // dissolving into the map picture towards the edge of the detailed land (a fine dither: no seam)
+        float fk = smoothstep(uRing.z * 0.72, uRing.z * 0.98, length(vGW.xz - uRing.xy));
+        if (fk > 0.0 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < fk) discard;
+      }`).replace('#include <color_fragment>', `#include <color_fragment>
       vec3 base = diffuseColor.rgb;
       float green = clamp((base.g - max(base.r, base.b)) * 6.0, 0.0, 1.0);          // how grassy this ground is (not sand, not road)
       float big = gfbm(vGW.xz * 0.012), mid = gfbm(vGW.xz * 0.06), fine = gn(vGW.xz * 0.9);
