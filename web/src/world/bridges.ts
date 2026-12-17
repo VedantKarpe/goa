@@ -7,7 +7,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { T, pts, bridgeProfiles, atalMain, pointOn, type PanjimData, type Ground } from './data';
 
-const CONCRETE = 0xd4cfc4, UNDER = 0xa9a49a, MAST = 0xf2f0ea, CABLE = 0xece0b0, POLE = 0x8a8f96;
+const CONCRETE = 0xd4cfc4, UNDER = 0xa9a49a, OCHRE = 0xc49a4c,   // (the old river bridges' parapets are painted ochre, as at Borim)
+  MAST = 0xf2f0ea, CABLE = 0xece0b0, POLE = 0x8a8f96;
 
 function tint(geo: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
   const g = geo.index ? geo.toNonIndexed() : geo, c = new THREE.Color(hex), a = new Float32Array(g.attributes.position.count * 3);
@@ -63,7 +64,7 @@ export function buildBridges(d: PanjimData, g: Ground, glow: THREE.Material): TH
       const depth = Math.min(atal ? (onMain(mx, mz) ? 3.5 : 2.6) : 1.5, clear - 0.2);
       add(along(ax, ay, az, bx, by, bz, -depth, -0.06, -hw * 0.82, hw * 0.82, UNDER));   // the box under the deck, narrower than it
       add(along(ax, ay, az, bx, by, bz, -0.9, -0.06, -hw, hw, CONCRETE));                // the deck slab's edges
-      for (const sd of [-1, 1]) add(along(ax, ay, az, bx, by, bz, -0.06, 0.95, sd > 0 ? hw - 0.35 : -hw, sd > 0 ? hw : -hw + 0.35, CONCRETE));   // parapet
+      for (const sd of [-1, 1]) add(along(ax, ay, az, bx, by, bz, -0.06, 0.95, sd > 0 ? hw - 0.35 : -hw, sd > 0 ? hw : -hw + 0.35, atal ? CONCRETE : OCHRE));   // parapet (Atal Setu's in its white concrete)
     }
     // piers: every span's length, wherever the deck is high enough over the ground to need one (none under the main
     // bridge's cables, which hang from the pylons)
