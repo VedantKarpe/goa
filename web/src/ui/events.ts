@@ -42,7 +42,7 @@ function locate(d: PanjimData, e: Partial<GoaEvent>): { x: number; z: number } |
 
 export async function loadEvents(d: PanjimData, now = new Date()): Promise<GoaEvent[]> {
   let raw: Partial<GoaEvent>[] = [];
-  raw = await publicData<Partial<GoaEvent>[]>('/api/events', 'data/events.json') ?? [];   // (the API leaves out events that are over; the check below still holds for the file)
+  raw = await publicData<Partial<GoaEvent>[]>('events', 'data/events.json') ?? [];   // (the API leaves out events that are over; the check below still holds for the file)
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const out: GoaEvent[] = [];
   for (const e of raw) {
@@ -54,11 +54,11 @@ export async function loadEvents(d: PanjimData, now = new Date()): Promise<GoaEv
   out.sort((a, b) => Number(b.on) - Number(a.on) || a.from.localeCompare(b.from));
   // stories: no dates, they stay on the map
   let st: Partial<GoaEvent>[] = [];
-  st = await publicData<Partial<GoaEvent>[]>('/api/stories', 'data/stories.json') ?? [];
+  st = await publicData<Partial<GoaEvent>[]>('stories', 'data/stories.json') ?? [];
   for (const e of st) { const at = locate(d, e); if (at) out.push({ ...(e as GoaEvent), from: e.from ?? '', to: e.to ?? '', type: 'story', ...at, on: true }); }
   // businesses: shacks, cafés, small shops with a listing of their own
   let bz: Partial<GoaEvent>[] = [];
-  bz = await publicData<Partial<GoaEvent>[]>('/api/businesses', 'data/businesses.json') ?? [];
+  bz = await publicData<Partial<GoaEvent>[]>('businesses', 'data/businesses.json') ?? [];
   for (const e of bz) { const at = locate(d, e); if (at) out.push({ ...(e as GoaEvent), from: '', to: '', type: 'business', ...at, on: true }); }
   return out;
 }

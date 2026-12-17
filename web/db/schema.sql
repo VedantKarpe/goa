@@ -1,11 +1,14 @@
 -- Virtual Goa's public data: places, events, stories and public contacts. PUBLIC DATA ONLY.
 -- Nothing about players is ever stored here: no accounts, no progress, no names, no positions. Player progress
--- stays in each player's own browser (localStorage). The game only reads this database (functions/api/*), never writes.
+-- stays in each player's own browser (localStorage). The game only reads this database (functions/api/*), never writes;
+-- only the owner (the admin page) and the agents they allow (a service token) write, through functions/api/admin, behind
+-- Cloudflare Access.
 --
 -- Each table keeps the fields the API filters or sorts on as columns; anything else a record carries goes in
 -- `extra` (JSON), so a record comes back out exactly as it went in (the game's files and the API give the same shape).
 
 -- (children first, so a re-run never trips over the links between tables)
+DROP TABLE IF EXISTS changes;
 DROP TABLE IF EXISTS contacts;
 DROP TABLE IF EXISTS stories;
 DROP TABLE IF EXISTS events;
@@ -17,7 +20,9 @@ CREATE TABLE themes (
   title   TEXT NOT NULL,
   icon    TEXT NOT NULL DEFAULT '',
   credit  TEXT NOT NULL DEFAULT '',  -- data credit shown with the theme (e.g. OpenStreetMap contributors)
-  sort    INTEGER NOT NULL DEFAULT 0
+  sort    INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+  deleted_at TEXT                    -- soft delete: set = hidden from the game; clear it to bring the record back
 );
 
 CREATE TABLE places (
@@ -37,10 +42,14 @@ CREATE TABLE places (
   partner_name TEXT NOT NULL DEFAULT '',
   credit       TEXT NOT NULL DEFAULT '',
   sort    INTEGER NOT NULL DEFAULT 0,
-  extra   TEXT NOT NULL DEFAULT '{}'
+  extra   TEXT NOT NULL DEFAULT '{}',
+  changed INTEGER NOT NULL DEFAULT 0,   -- 1: edited in the admin since the static files were last baked (the game gets it from the API)
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+  deleted_at TEXT                    -- soft delete: set = hidden from the game; clear it to bring the record back
 );
 CREATE INDEX places_theme ON places(theme, sort);
 CREATE INDEX places_taluka ON places(taluka);
+CREATE INDEX places_changed ON places(changed);   -- (the game's bundle reads only the edited places: a few rows, not all of them)
 
 CREATE TABLE events (
   id        TEXT PRIMARY KEY,
@@ -51,7 +60,9 @@ CREATE TABLE events (
   lat       REAL,
   lon       REAL,
   sort      INTEGER NOT NULL DEFAULT 0,
-  extra     TEXT NOT NULL DEFAULT '{}'   -- where, place, blurb, url, sample ...
+  extra     TEXT NOT NULL DEFAULT '{}',   -- where, place, blurb, url, sample ...
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+  deleted_at TEXT                    -- soft delete: set = hidden from the game; clear it to bring the record back
 );
 CREATE INDEX events_to ON events(date_to);
 
@@ -62,7 +73,9 @@ CREATE TABLE stories (
   lat     REAL,
   lon     REAL,
   sort    INTEGER NOT NULL DEFAULT 0,
-  extra   TEXT NOT NULL DEFAULT '{}'     -- where, by, blurb, text ...
+  extra   TEXT NOT NULL DEFAULT '{}',     -- where, by, blurb, text ...
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+  deleted_at TEXT                    -- soft delete: set = hidden from the game; clear it to bring the record back
 );
 
 -- Public contacts: only what a business or place publishes itself (official phone, WhatsApp, email, website,
@@ -80,6 +93,23 @@ CREATE TABLE contacts (
   instagram TEXT,
   hours     TEXT,
   sort      INTEGER NOT NULL DEFAULT 0,
-  extra     TEXT NOT NULL DEFAULT '{}'           -- where, beach, blurb, speciality, pitch, price, photos ...
+  extra     TEXT NOT NULL DEFAULT '{}',           -- where, beach, blurb, speciality, pitch, price, photos ...
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+  deleted_at TEXT                    -- soft delete: set = hidden from the game; clear it to bring the record back
 );
 CREATE INDEX contacts_kind ON contacts(kind, sort);
+
+-- Every change made through the admin page or the admin API: who (an admin's email, or an agent's service token
+-- name), what, when, and the record before and after, so any change, an agent's included, can be undone. Never deleted.
+CREATE TABLE changes (
+  id      INTEGER PRIMARY KEY AUTOINCREMENT,
+  at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+  who     TEXT NOT NULL,
+  action  TEXT NOT NULL,                 -- create | update | delete | restore | undo
+  tbl     TEXT NOT NULL,
+  rid     TEXT NOT NULL,
+  before  TEXT,                          -- the whole row as it was (JSON), null when created
+  after   TEXT,                          -- the whole row as it is now (JSON)
+  note    TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX changes_rec ON changes(tbl, rid, id);

@@ -1,4 +1,5 @@
 // GET /api/businesses -> businesses.json's shape: shacks, cafés and small shops with a listing, and their public contacts
-import { serve, contact } from './_public.js';
+import { serve } from './_public.js';
+import { reads } from '../_lib/records.js';
 
-export const onRequest = serve(async (db) => (await db.prepare("SELECT * FROM contacts WHERE kind = 'business' ORDER BY sort").all()).results.map(contact));
+export const onRequest = serve((db) => reads.businesses(db));

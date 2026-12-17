@@ -51,7 +51,7 @@ export class Discover {
     const [clat, clon] = this.d.centre, kx = 111320 * Math.cos((this.d.kxLat ?? clat) * Math.PI / 180), ky = 110540;
     const got = await Promise.all(THEMES.map(async ([name, col]) => {
       try {
-        const th = await publicData<Theme>(`/api/places?theme=${name}`, `data/themes/${name}.json`); if (!th) return null;
+        const th = await publicData<Theme>(`theme:${name}`, `data/themes/${name}.json`); if (!th) return null;
         for (const p of th.places) {
           p.theme = th; p.x = (p.at[1] - clon) * kx + this.d.W * T / 2; p.z = (clat - p.at[0]) * ky + this.d.H * T / 2;
           p.here = p.map === this.mapKey && p.x > 0 && p.z > 0 && p.x < this.d.W * T && p.z < this.d.H * T; p.found = false;

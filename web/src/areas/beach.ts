@@ -144,7 +144,7 @@ export function build(ctx: AreaContext, which = 'Calangute'): AreaInstance {
       lines: ['Massage, madam? Back, legs, head, everything. Your shoulders are like stone, I can see from here.', 'Twenty years on this beach. I have seen the shacks come and go every season.', 'Don\'t sleep in the sun after lunch, patrao. Nap in the shade like a sensible Goan.'] },
   ];
   // shacks with a listing: their name on the board, and the waiter pitches its speciality
-  publicData<any[]>('/api/businesses', 'data/businesses.json').then(b => b ?? []).then((bz: { title: string; beach?: string; shack?: number; speciality?: string; pitch?: string }[]) => {
+  publicData<any[]>('businesses', 'data/businesses.json').then(b => b ?? []).then((bz: { title: string; beach?: string; shack?: number; speciality?: string; pitch?: string }[]) => {
     for (const z of bz) {
       if (z.beach !== B || !z.shack) continue;
       const sign = signs.get(z.shack); if (!sign) continue;

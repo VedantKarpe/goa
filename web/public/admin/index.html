@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Virtual Goa · Public data admin</title>
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="admin.css">
+</head>
+<body>
+<header>
+  <h1>Virtual Goa · Public data</h1>
+  <span class="note">Public data only: places, events, stories, public contacts. No player data.</span>
+  <span id="who"></span>
+</header>
+<nav id="tabs"></nav>
+<main>
+  <section id="listPane">
+    <div class="bar"><input id="q" type="search" placeholder="Search"><label><input id="showHidden" type="checkbox"> hidden too</label><button id="newBtn">New</button></div>
+    <ul id="list"></ul>
+  </section>
+  <section id="editPane">
+    <div id="status"></div>
+    <form id="form" autocomplete="off"></form>
+    <div id="map"></div>
+    <div class="actions"><button id="saveBtn" class="primary">Save</button><button id="hideBtn">Hide</button><button id="restoreBtn">Bring back</button></div>
+    <h3>History</h3>
+    <ul id="history"></ul>
+  </section>
+  <section id="logPane" hidden>
+    <ul id="log"></ul>
+  </section>
+</main>
+<script src="vendor/leaflet/leaflet.js"></script>
+<script src="admin.js"></script>
+</body>
+</html>
