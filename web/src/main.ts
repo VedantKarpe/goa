@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { loadPanjim, T, pieceKey } from './world/data';
 import { showLoader, loaderStep, loaderBar, hideLoader } from './ui/loader';
-import { buildTerrain, groundShade, buildWater, buildStreams, waterTime, ringFade } from './world/terrain';
+import { buildTerrain, groundShade, buildWater, buildStreams, waterTime, ringFade, satHooks } from './world/terrain';
 import { StreetIndex, lazyRoads } from './world/roads';
 import { buildBridges } from './world/bridges';
 import { buildHorizon, lightHorizon, buildOverview } from './world/horizon';
@@ -118,6 +118,7 @@ async function start() {
   if (PACE) renderer.shadowMap.autoUpdate = false;
   app.appendChild(renderer.domElement);
 
+  satHooks.loaded = t => renderer.initTexture(t);   // (each piece's satellite picture to the card as it arrives)
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x9cc3d8);
   const hemi = new THREE.HemisphereLight(0xcfe3f5, 0x6a5a38, 1.1);
@@ -195,7 +196,7 @@ async function start() {
   scene.matrixAutoUpdate = false; scene.updateMatrix();   // (the scene itself never moves: else it forces all of the below to update every frame)
   freeze(treeGroup); freeze(terrain); freeze(blds.group); freeze(roads.group);
   // the pieces of Goa round this one, drawn past its edges as the child comes near them (not on a day trip)
-  const nbrs = (d as { away?: string }).away ? null : new Neighbours(d.piece ?? { r: 0, c: 0 }, d.W, d.H, LIGHT); if (nbrs) { scene.add(nbrs.group); freeze(nbrs.group); }   // (its blocks never move once placed)
+  const nbrs = (d as { away?: string }).away ? null : new Neighbours(d.piece ?? { r: 0, c: 0 }, d.W, d.H, LIGHT, LIGHT || PACE); if (nbrs) { scene.add(nbrs.group); freeze(nbrs.group); }   // (its blocks never move once placed)
   const inPiece = (x: number, z: number) => x >= 0 && z >= 0 && x < d.W * T && z < d.H * T;
   await loaderStep(88, 'Parking the cars, waking up the people…');
 
@@ -748,7 +749,7 @@ async function start() {
     obs.moving.push(() => traffic.list.flatMap(v => carCircles(v.x, v.z, Math.atan2(v.hz, v.hx), v.len, R[v.kind] ?? 0.6, v)));
     obs.moving.push(() => drive.list.flatMap(c => carCircles(c.x, c.z, c.h, 7, 1.4, c)));
     obs.moving.push(() => cows.list.map(c => ({ x: c.x, z: c.z, r: 1 })));
-    if (nbrs) { const had = new Set<string>(); nbrs.onBlock = (t, k, all) => { warm(renderer, all, rig.camera, scene, look.clipPlanes); if (!had.has(k)) { had.add(k); obs.addFrom(t, 0.5); } }; }   // the trunks on the next pieces of Goa too (each block once: they stand in the same place when it comes back)
+    if (nbrs) { nbrs.onBlock = (t, _k, all) => { warm(renderer, all, rig.camera, scene, look.clipPlanes); obs.addFrom(t, 0.5); }; nbrs.onDrop = t => obs.forget(t); }   // the trunks on the next pieces of Goa too (forgotten again when the block is dropped)
     move.obs = obs; move.alive = c => !(c.tag && typeof c.tag === 'object' && 'start' in (c.tag as object)) || (c.tag as { mesh: unknown }).mesh !== null;   // a kerb car driven away is gone
   }
   void railReady.then(() => { warm(renderer, rail.group, rig.camera, scene, look.clipPlanes); warmMaterials(renderer, (rail as unknown as { mats: THREE.Material[] }).mats, rig.camera, scene, look.clipPlanes); });   // (the tracks come a little later, a stretch at a time as you near it: theirs too)
@@ -801,7 +802,7 @@ async function start() {
       plane.climb = Math.max(-1, Math.min(1, -m.y * (Math.abs(m.y) > 0.15 ? 1 : 0) + (input.has('r') || input.btnClimb > 0 ? 1 : 0) - (input.has('f') || input.btnClimb < 0 ? 1 : 0)));
       const said = plane.update(dt, w ? plane.h + m.x * 1.2 : null, input.has('shift') || input.btnBoost, (x, z) => inPiece(x, z) ? g.groundAt(x, z) : nbrs?.groundAt(x, z) ?? 0,   // past this piece: the streamed-in land of the rest of Goa
         (x, z) => (x > T * 6 && z > T * 6 && x < (d.W - 6) * T && z < (d.H - 6) * T) || (nbrs ? !!nbrs.pieceAt(x, z) : !!edgeWay(x, z, T * 6)),   // over Goa: fly on
-        (x, z) => { for (let r = 0; r < 160; r += 4) for (let a = 0; a < 6.28; a += r ? 4 / r : 7) { const qx = x + Math.cos(a) * r, qz = z + Math.sin(a) * r; if (inPiece(qx, qz) ? move.free(qx, qz) && !g.isWet(qx, qz) : move.free(qx, qz)) return [qx, qz]; } return null; });
+        (x, z) => { for (let r = 0; r < 160; r += 4) for (let a = 0; a < 6.28; a += r ? 4 / r : 7) { const qx = x + Math.cos(a) * r, qz = z + Math.sin(a) * r; if (inPiece(qx, qz) ? move.clear(qx, qz, 2) && !g.isWet(qx, qz) : move.clear(qx, qz, 2)) return [qx, qz]; } return null; });   // (landing: clear of trunks too, not set down inside a palm grove)
       if (said && said !== 'landed') hud.whisper(said, 3);
       if (plane.flying) { px = plane.x; pz = plane.z; child.heading = plane.h; rig.chase(plane.h, dt * 1.5); rig.flyHeight(plane.above); if (!nbrs) { const way = edgeWay(px, pz, T * 3); if (way) travel(way[0], way[1]); } }   // the view swings round behind the plane; the rest of Goa streams in round it (no loading while flying)
     } else if (held) {

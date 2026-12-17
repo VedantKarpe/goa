@@ -327,7 +327,14 @@ export function goanDetails(out: THREE.BufferGeometry[], p: [number, number][], 
   }
 }
 
+/** The houses all at once (the piece you are on, under the loader). */
 export function buildBuildings(d: PanjimData, g: Ground, segs: { ax: number; az: number; bx: number; bz: number; half: number }[] = []): { group: THREE.Group; list: Building[]; lazy: LazyChunks } {
+  const it = buildingSteps(d, g, segs); for (;;) { const r = it.next(); if (r.done) return r.value; }
+}
+
+/** The same a few houses a step (world/neighbours.ts: a block of the next piece, built while the game runs; Panjim's
+ *  in one go was a 120 ms frame on a phone, flying in). */
+export function* buildingSteps(d: PanjimData, g: Ground, segs: { ax: number; az: number; bx: number; bz: number; half: number }[] = []): Generator<void, { group: THREE.Group; list: Building[]; lazy: LazyChunks }> {
   // which side of a house faces the street: the edge whose middle is nearest a street (a coarse grid over the streets)
   const SG = new Map<number, { ax: number; az: number; bx: number; bz: number; half: number }[]>();
   for (const sg of segs) for (let t = 0; t <= 1; t += 0.25) { const x = sg.ax + (sg.bx - sg.ax) * t, z = sg.az + (sg.bz - sg.az) * t, k = Math.floor(x / 40) * 4096 + Math.floor(z / 40); let a = SG.get(k); if (!a) SG.set(k, a = []); if (!a.includes(sg)) a.push(sg); }
@@ -356,8 +363,9 @@ export function buildBuildings(d: PanjimData, g: Ground, segs: { ax: number; az:
     return 0.2 + 0.55 * Math.max(0, Math.min(1, (s / 9 - 10) / 25));   // a village a fifth flat; a town centre three quarters
   };
   // real footprints (Overture) stay as they are; ?plain: the old boxes, for comparisons
-  (location.search.includes('plain') || d.ovt ? d.b : terraces(d.b, d.named ?? [], fq ? [fq[1], fq[2]] : undefined)).forEach(   // ?plain: the old boxes, for comparisons
-    (e, idx) => {
+  const allB = location.search.includes('plain') || d.ovt ? d.b : terraces(d.b, d.named ?? [], fq ? [fq[1], fq[2]] : undefined);   // ?plain: the old boxes, for comparisons
+  yield;
+  const one = (e: (typeof allB)[number], idx: number) => {
     const [f, lv, kind, area] = e, rec = (e as unknown[])[5] as CivicRec | undefined;
     const p = pts(f).map(([x, y]) => [x * T, y * T] as [number, number]);
     if (p.length < 3) return;
@@ -525,7 +533,9 @@ export function buildBuildings(d: PanjimData, g: Ground, segs: { ax: number; az:
     let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9;
     for (const [x, z] of p) { x0 = Math.min(x0, x); z0 = Math.min(z0, z); x1 = Math.max(x1, x); z1 = Math.max(z1, z); }
     list.push({ p, bb: [x0, z0, x1, z1], base, top: base + h, quarter, wall: wall.getHex() });
-  });
+  };
+  for (let idx = 0; idx < allB.length; idx++) { one(allB[idx], idx); if (idx % 40 === 39) yield; }
+  yield;
   const group = new THREE.Group(); group.name = 'buildings';
   const mat = facadeMaterial(facadeTexture(), windowsLit), ink = new THREE.LineBasicMaterial({ color: 0x1a120c, transparent: true, opacity: 0.8 });
   const lazy = new LazyChunks();
