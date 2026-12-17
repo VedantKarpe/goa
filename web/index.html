@@ -69,6 +69,9 @@
       #objective { top: 74px; font-size: 13px; max-width: calc(100vw - 150px); left: 8px; transform: none; text-align: left; }
       #say { top: 116px; bottom: auto; left: 8px; right: 8px; transform: none; max-width: none; font-size: 16px; }
     }
+  /* the × on the message strips (hud.ts): the strips themselves still let taps through to the game */
+  .msgX { pointer-events: auto; margin-left: 8px; padding: 0 6px; border: 0; border-radius: 50%; background: rgba(255,255,255,.14); color: #fff; font: 700 15px/20px system-ui, sans-serif; cursor: pointer; vertical-align: middle; }
+  .msgX:hover { background: rgba(255,255,255,.3); }
 </style>
 </head>
 <body>
