@@ -14,6 +14,21 @@ const TILE_COL: Record<string, [number, number, number]> = {
 
 const SUB = 4;
 
+/** The khazan plots, in the graphics card: which plot a ground point is in, shared by the ground's patchwork and the
+ *  crops growing on it (crops.ts) so the two always agree. Fields come in blocks of 480 m, each its grid turned its own
+ *  way about the block's corner; plots 58 x 21 m. Returns (kind 0..1, shade 0..1, metres to the plot's edge); q: the
+ *  point in the block's turned grid. Kinds: under 0.34 olive, 0.54 dry olive, 0.68 ochre stubble, 0.84 bare brown
+ *  earth, the rest green rice. */
+export const KHAZAN_GLSL = `
+float khH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+vec3 khazanPlot(vec2 w, out vec2 q) {
+  vec2 blk = floor(w / 480.0); float pa = 0.45 + (khH(blk + 7.7) - 0.5) * 1.4;
+  q = mat2(cos(pa), -sin(pa), sin(pa), cos(pa)) * (w - blk * 480.0);
+  vec2 cs = vec2(58.0, 21.0), cell = floor(q / cs), f = fract(q / cs), ed = min(f, 1.0 - f) * cs;
+  return vec3(khH(cell + 0.37), khH(cell * 1.7 + 9.1), min(ed.x, ed.y));
+}
+`;
+
 /** A beach's sand by its latitude, from photographs: Calangute and Baga golden-orange, Miramar beige-tan with a grey
  *  cast, Colva, Palolem and the south pale cream. */
 function sandAt(lat: number): [number, number, number] {
@@ -246,7 +261,7 @@ float gh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float gn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(gh(i), gh(i + vec2(1, 0)), f.x), mix(gh(i + vec2(0, 1)), gh(i + vec2(1, 1)), f.x), f.y); }
 float gfbm(vec2 p) { return gn(p) * 0.5 + gn(p * 2.03) * 0.25 + gn(p * 4.01) * 0.125 + gn(p * 8.0) * 0.0625; }
-` + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+${KHAZAN_GLSL}` + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
       vec3 base = diffuseColor.rgb;
       float green = clamp((base.g - max(base.r, base.b)) * 6.0, 0.0, 1.0);          // how grassy this ground is (not sand, not road)
       float big = gfbm(vGW.xz * 0.012), mid = gfbm(vGW.xz * 0.06), fine = gn(vGW.xz * 0.9);
@@ -297,11 +312,9 @@ float gfbm(vec2 p) { return gn(p) * 0.5 + gn(p * 2.03) * 0.25 + gn(p * 4.01) * 0
       // strips between a fine grid of earth bunds, cut by the odd dark channel (Borim, Chorao, Divar from the air). The
       // grid turns from block to block; its lines fade out where they would be finer than a pixel (17 Dec 2026)
       if (vPm.x > 0.02) {
-        vec2 blk = floor(vGW.xz / 480.0);                                                  // each block of fields its own way (a grid
-        float pa = 0.45 + (gh(blk + 7.7) - 0.5) * 1.4;                                     // turned about the block's own corner: turned
-        vec2 q = mat2(cos(pa), -sin(pa), sin(pa), cos(pa)) * (vGW.xz - blk * 480.0);      // about the map's, it twisted into arcs)
-        vec2 cs = vec2(58.0, 21.0), cell = floor(q / cs), f = fract(q / cs);
-        float hh = gh(cell + 0.37), h2 = gh(cell * 1.7 + 9.1);
+        vec2 q; vec3 kp = khazanPlot(vGW.xz, q);                                           // (each block its grid turned about its own
+        vec2 cs = vec2(58.0, 21.0);                                                        // corner: turned about the map's, it twisted into arcs)
+        float hh = kp.x, h2 = kp.y;
         vec3 plot = hh < 0.34 ? vec3(0.27, 0.34, 0.14) : hh < 0.54 ? vec3(0.37, 0.38, 0.20) : hh < 0.68 ? vec3(0.44, 0.38, 0.20) : hh < 0.84 ? vec3(0.32, 0.26, 0.16) : vec3(0.19, 0.32, 0.11);
         plot *= 0.9 + 0.2 * h2;
         float pm = max(length(vec2(dFdx(q.x), dFdy(q.x))), length(vec2(dFdx(q.y), dFdy(q.y))));   // metres per pixel here
@@ -310,8 +323,7 @@ float gfbm(vec2 p) { return gn(p) * 0.5 + gn(p * 2.03) * 0.25 + gn(p * 4.01) * 0
         vec3 mean = mix(vec3(0.27, 0.33, 0.15), vec3(0.37, 0.35, 0.19), gfbm(vGW.xz * 0.006 + 2.0));
         vec2 cpx = fwidth(q / cs); plot = mix(plot, mean, smoothstep(0.22, 0.55, max(cpx.x, cpx.y)));   // (a plot under ~3 pixels across)
         plot *= 1.0 + (0.12 * gn(vec2(q.x * 0.9, q.y * 0.08)) - 0.06) * (1.0 - smoothstep(0.4, 1.0, pm));   // furrows along the plot, only up close
-        vec2 ed = min(f, 1.0 - f) * cs;                                                    // metres to the plot's edge
-        float bund = (1.0 - smoothstep(0.5, 0.5 + max(0.8, pm), min(ed.x, ed.y))) * (1.0 - smoothstep(1.5, 4.0, pm));   // earth bunds, ~1 m, fading out before they alias
+        float bund = (1.0 - smoothstep(0.5, 0.5 + max(0.8, pm), kp.z)) * (1.0 - smoothstep(1.5, 4.0, pm));   // earth bunds, ~1 m, fading out before they alias
         plot = mix(plot, vec3(0.22, 0.21, 0.13), bund * 0.7);
         vec2 big = q / vec2(232.0, 168.0), fb = min(fract(big), 1.0 - fract(big)) * vec2(232.0, 168.0);   // channels every few plots
         float chan = (1.0 - smoothstep(1.2, 1.2 + max(1.0, pm), min(fb.x, fb.y))) * step(0.45, gh(floor(big) + 3.3)) * (1.0 - smoothstep(3.0, 7.0, pm));

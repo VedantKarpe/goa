@@ -64,6 +64,7 @@ import { Signals } from './systems/signals';
 import { buildPromenade } from './world/promenade';
 import { Neighbours, nbStats } from './world/neighbours';
 import { SharpLand } from './world/sharpLand';
+import { Crops } from './world/crops';
 import { Cows } from './entities/cows';
 import { Rentals } from './entities/rentals';
 import { donaPaulaLand, shiftDP } from './areas/donapaulaLand';
@@ -181,6 +182,7 @@ async function start() {
   } };
   // (the landmarks download alongside the build: placed the moment they are all here, usually before the game starts)
   void lmReady.then(() => { placeLandmarks(); renderer.shadowMap.needsUpdate = true; });
+  const crops = new Crops(d, g, LIGHT); scene.add(crops.mesh);   // rice and grass on the khazan fields round the player
   const treeGroup = buildTrees(d, g, bi, si, blds.list, d.piece ? [d.piece.c * d.W * T, -d.piece.r * d.H * T] : [0, 0]); scene.add(treeGroup);   // (where this piece lies in Goa: its trees match the neighbours' view of them)
   if (tsm) { clearCompound(tsm, treeGroup); if (treeGroup.userData.far) clearCompound(tsm, treeGroup.userData.far as THREE.Object3D); }   // the temple's lawn: no forest on it
   // the scenery that never moves, placed once instead of every frame (world/freeze.ts): the stutter flying over towns
@@ -1015,7 +1017,8 @@ async function start() {
       for (const m of (treeGroup.userData.far as THREE.Group).children) { const c = m.userData.cell as [number, number]; m.visible = farTree > 0 && Math.hypot(c[0] - px, c[1] - pz) < farTree + 680; }   // (none at all over 500 m)
       nbrs?.update(px, pz, far, treeR + 170, far + 400, plane.flying && plane.above > 500 ? 0 : far, [tcx, tcz]);
       nbrs?.treeDetail(fine, farOff);
-      sharp?.update(px, pz, plane.flying);   // any height: low over the coast the next piece's ground may not be in yet, and the far land's 40 m picture smears there (was above 350 m only)
+      sharp?.update(px, pz, plane.flying);
+      crops.update(px, pz, !plane.flying);   // any height: low over the coast the next piece's ground may not be in yet, and the far land's 40 m picture smears there (was above 350 m only)
       for (const gr of smallStuff) for (const o of gr.children) o.visible = Math.hypot(o.position.x - px, o.position.z - pz) < near || o.position.lengthSq() === 0;
     }
     // the squares of houses and ground coming into view: one at a time, nearest first, while the frame has time (phones:
