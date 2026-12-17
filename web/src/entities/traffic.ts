@@ -50,12 +50,15 @@ export class Traffic {
   private seed = 99;
   private rnd = () => (this.seed = (this.seed * 16807) % 2147483647) / 2147483647;
   private mids: { e: number; x: number; z: number }[];
+  /** Where its streets are (min x, min z, max x, max z): walked out past them (into the next piece of Goa), no new ones. */
+  private box = [Infinity, Infinity, -Infinity, -Infinity];
   signals: Signals | null = null;
   onEvent: (kind: 'crash' | 'honk' | 'hop' | 'drop', text: string) => void = () => {};
 
   constructor(private net: Network, private g: Ground, public count = 42) {
     this.group.name = 'traffic';
     this.mids = net.edges.map((E, e) => { const m = E.line[Math.floor(E.line.length / 2)]; return { e, x: m[0], z: m[1] }; });
+    for (const m of this.mids) { this.box[0] = Math.min(this.box[0], m.x); this.box[1] = Math.min(this.box[1], m.z); this.box[2] = Math.max(this.box[2], m.x); this.box[3] = Math.max(this.box[3], m.z); }
     // potholes: dark patches on a few streets (vehicles slow down for them)
     const potGeo = new THREE.CircleGeometry(1.4, 10).rotateX(-Math.PI / 2), potMat = new THREE.MeshLambertMaterial({ color: 0x1e1c1a, polygonOffset: true, polygonOffsetFactor: -4 });
     for (let i = 0; i < 160; i++) {
@@ -67,6 +70,7 @@ export class Traffic {
   }
 
   private spawn(cx: number, cz: number, far: boolean) {
+    if (cx < this.box[0] - 320 || cz < this.box[1] - 320 || cx > this.box[2] + 320 || cz > this.box[3] + 320) return;   // (each look was every street in town, four times a frame)
     const near = this.mids.filter(m => { const d = Math.hypot(m.x - cx, m.z - cz); return far ? d > 180 && d < 320 : d < 300; });
     if (!near.length) return;
     const m = near[Math.floor(this.rnd() * near.length)], E = this.net.edges[m.e];

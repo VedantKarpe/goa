@@ -19,6 +19,10 @@ interface Block {
   key: string; group: THREE.Group; ox: number; oz: number; w: number; h: number; g: Ground;
   terrain: THREE.Group; roads: THREE.Group; blds: { group: THREE.Group; lazy: LazyChunks }; trees: THREE.Group;
   shade: (X: number, Z: number) => number;
+  /** Its streets and houses: walking, driving and standing on it (block metres). */
+  si: StreetIndex; bi: BuildingIndex;
+  /** Its towns and villages (block tiles), for the name of where you are. */
+  places: [string, number, number][];
   /** Its map picture (the minimap draws it: as sharp as the piece you are on). */
   pic: HTMLCanvasElement;
 }
@@ -57,6 +61,8 @@ export class Neighbours {
   private live = new Map<string, Block>();
   private loading = '';
   private pieces: PieceInfo[] = [];
+  /** A block has come in: its trees (to bump into, as on this piece), its key and the whole of it (to get ready to draw). */
+  onBlock: (trees: THREE.Group, key: string, all: THREE.Group) => void = () => {};
 
   /** `here`: the piece being played (row, column on the Goa grid); `W`, `H`: its size in tiles. */
   constructor(private here: { r: number; c: number }, private W: number, private H: number, private light: boolean) {
@@ -78,6 +84,28 @@ export class Neighbours {
   groundAt(x: number, z: number): number | null { const a = this.blockAt(x, z); return a ? a.b.g.groundAt(a.x, a.z) : null; }
   /** Water there? (null: nothing built there yet) */
   wetAt(x: number, z: number): boolean | null { const a = this.blockAt(x, z); return a ? a.b.g.isWet(a.x, a.z) : null; }
+  /** Open ground to walk on past this piece: a street, or dry land clear of the houses (false where nothing is built yet:
+   *  you wait at the edge for a moment rather than walk into nothing). The same rules as systems/movement.ts. */
+  freeAt(x: number, z: number, body: number): boolean {
+    const a = this.blockAt(x, z); if (!a) return false;
+    if (a.b.si.at(a.x, a.z)) return true;
+    if (a.b.g.isWet(a.x, a.z)) return false;
+    return !a.b.bi.solid(a.x, a.z, body);
+  }
+  /** The height to stand at past this piece: a bridge's deck, or the ground (null: nothing built there yet). */
+  standAt(x: number, z: number): number | null {
+    const a = this.blockAt(x, z); if (!a) return null;
+    const s = a.b.si.at(a.x, a.z);
+    return s && s.deck !== null ? (s.deckAt ? s.deckAt(a.x, a.z) : s.deck) : Math.max(0.2, a.b.g.heightAt(a.x, a.z));
+  }
+  /** A street there, past this piece? */
+  streetAt(x: number, z: number): boolean { const a = this.blockAt(x, z); return !!a && !!a.b.si.at(a.x, a.z); }
+  /** The nearest town or village past this piece, within `within` metres (empty if none is loaded). */
+  placeNear(x: number, z: number, within = 4000): string {
+    let best = '', bd = within;
+    for (const b of this.live.values()) for (const [n, tx, ty] of b.places) { const dd = Math.hypot(b.ox + tx * T - x, b.oz + ty * T - z); if (dd < bd) { bd = dd; best = n; } }
+    return best;
+  }
 
   /** The blocks in sight, nearest first, with the child's spot in each and how far to build (set by update). */
   private near: { n: Block; x: number; z: number; d: number; r: number }[] = [];
@@ -164,7 +192,8 @@ export class Neighbours {
       group.add(terrain, water, roads.group, blds.group, trees); if (d.streams?.length) group.add(buildStreams(d, g));
       this.group.add(group);
       const pic = document.createElement('canvas'); paintMap(pic, d, this.light ? 3 : 4); await later();   // its map picture, once
-      this.live.set(key, { key, group, ox, oz, w: d.W * T, h: d.H * T, g, terrain, roads: roads.group, blds, trees, shade, pic });
+      this.live.set(key, { key, group, ox, oz, w: d.W * T, h: d.H * T, g, terrain, roads: roads.group, blds, trees, shade, si, bi, places: d.places ?? [], pic });
+      this.onBlock(trees, key, group);
     } catch (e) { console.warn('block', key, e); }
     this.loading = '';
   }
