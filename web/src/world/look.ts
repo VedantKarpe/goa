@@ -91,6 +91,8 @@ export class Look {
   /** With the far land behind, the game is drawn only within this ring round the child (an octagon of planes): past it
    *  the far land shows, not the bare water sheet and the roads lying on it. */
   private clip: THREE.Plane[] = [];
+  /** The ring's planes (world/warm.ts gets shaders ready with the same number). */
+  get clipPlanes() { return this.clip; }
   setClip(x: number, z: number, r: number) {
     if (!this.far) return;
     if (!this.clip.length) for (let i = 0; i < 8; i++) this.clip.push(new THREE.Plane());

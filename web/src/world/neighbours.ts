@@ -19,6 +19,10 @@ interface Block {
   key: string; group: THREE.Group; ox: number; oz: number; w: number; h: number; g: Ground;
   terrain: THREE.Group; roads: THREE.Group; blds: { group: THREE.Group; lazy: LazyChunks }; trees: THREE.Group;
   shade: (X: number, Z: number) => number;
+  /** Its streets and houses: walking, driving and standing on it (block metres). */
+  si: StreetIndex; bi: BuildingIndex;
+  /** Its towns and villages (block tiles), for the name of where you are. */
+  places: [string, number, number][];
   /** Its map picture (the minimap draws it: as sharp as the piece you are on). */
   pic: HTMLCanvasElement;
 }
@@ -27,16 +31,17 @@ interface Block {
 const BX = 158, BY = 160;
 
 /** The longest the game stood still while building a block (ms, for testing). */
-export const nbStats = { worst: 0, steps: {} as Record<string, number> };
+export const nbStats = { worst: 0, steps: {} as Record<string, number>, slow: [] as [string, number, number][] };   // (slow: the single steps over 40 ms: which builder, which step, how long)
 const note = (step: string, t: number) => { const dt = performance.now() - t; nbStats.steps[step] = Math.max(nbStats.steps[step] ?? 0, Math.round(dt)); nbStats.worst = Math.max(nbStats.worst, dt); };
 /** Wait for the next frame (a timer alone came straight back, and the building took most of every frame on phones);
  *  the timeout keeps it going in a tab that is not drawing. */
 const later = () => new Promise<void>(r => { let done = false; const go = () => { if (!done) { done = true; r(); } }; requestAnimationFrame(go); setTimeout(go, 120); });
 /** Run a stepped builder a few milliseconds at a time, letting the game draw its frames in between. */
 async function run<R>(it: Generator<void, R>, budget: number, step: string): Promise<R> {
+  let n = 0;
   for (;;) {
     const t = performance.now();
-    while (performance.now() - t < budget) { const r = it.next(); if (r.done) { note(step, t); return r.value; } }
+    while (performance.now() - t < budget) { const t1 = performance.now(), r = it.next(), dt = performance.now() - t1; if (dt > 40 && nbStats.slow.length < 20) nbStats.slow.push([step, n, Math.round(dt)]); n++; if (r.done) { note(step, t); return r.value; } }
     note(step, t); await later();
   }
 }
@@ -57,6 +62,8 @@ export class Neighbours {
   private live = new Map<string, Block>();
   private loading = '';
   private pieces: PieceInfo[] = [];
+  /** A block has come in: its trees (to bump into, as on this piece), its key and the whole of it (to get ready to draw). */
+  onBlock: (trees: THREE.Group, key: string, all: THREE.Group) => void = () => {};
 
   /** `here`: the piece being played (row, column on the Goa grid); `W`, `H`: its size in tiles. */
   constructor(private here: { r: number; c: number }, private W: number, private H: number, private light: boolean) {
@@ -78,6 +85,28 @@ export class Neighbours {
   groundAt(x: number, z: number): number | null { const a = this.blockAt(x, z); return a ? a.b.g.groundAt(a.x, a.z) : null; }
   /** Water there? (null: nothing built there yet) */
   wetAt(x: number, z: number): boolean | null { const a = this.blockAt(x, z); return a ? a.b.g.isWet(a.x, a.z) : null; }
+  /** Open ground to walk on past this piece: a street, or dry land clear of the houses (false where nothing is built yet:
+   *  you wait at the edge for a moment rather than walk into nothing). The same rules as systems/movement.ts. */
+  freeAt(x: number, z: number, body: number): boolean {
+    const a = this.blockAt(x, z); if (!a) return false;
+    if (a.b.si.at(a.x, a.z)) return true;
+    if (a.b.g.isWet(a.x, a.z)) return false;
+    return !a.b.bi.solid(a.x, a.z, body);
+  }
+  /** The height to stand at past this piece: a bridge's deck, or the ground (null: nothing built there yet). */
+  standAt(x: number, z: number): number | null {
+    const a = this.blockAt(x, z); if (!a) return null;
+    const s = a.b.si.at(a.x, a.z);
+    return s && s.deck !== null ? (s.deckAt ? s.deckAt(a.x, a.z) : s.deck) : Math.max(0.2, a.b.g.heightAt(a.x, a.z));
+  }
+  /** A street there, past this piece? */
+  streetAt(x: number, z: number): boolean { const a = this.blockAt(x, z); return !!a && !!a.b.si.at(a.x, a.z); }
+  /** The nearest town or village past this piece, within `within` metres (empty if none is loaded). */
+  placeNear(x: number, z: number, within = 4000): string {
+    let best = '', bd = within;
+    for (const b of this.live.values()) for (const [n, tx, ty] of b.places) { const dd = Math.hypot(b.ox + tx * T - x, b.oz + ty * T - z); if (dd < bd) { bd = dd; best = n; } }
+    return best;
+  }
 
   /** The blocks in sight, nearest first, with the child's spot in each and how far to build (set by update). */
   private near: { n: Block; x: number; z: number; d: number; r: number }[] = [];
@@ -164,7 +193,8 @@ export class Neighbours {
       group.add(terrain, water, roads.group, blds.group, trees); if (d.streams?.length) group.add(buildStreams(d, g));
       this.group.add(group);
       const pic = document.createElement('canvas'); paintMap(pic, d, this.light ? 3 : 4); await later();   // its map picture, once
-      this.live.set(key, { key, group, ox, oz, w: d.W * T, h: d.H * T, g, terrain, roads: roads.group, blds, trees, shade, pic });
+      this.live.set(key, { key, group, ox, oz, w: d.W * T, h: d.H * T, g, terrain, roads: roads.group, blds, trees, shade, si, bi, places: d.places ?? [], pic });
+      this.onBlock(trees, key, group);
     } catch (e) { console.warn('block', key, e); }
     this.loading = '';
   }
