@@ -330,38 +330,36 @@ const farMat = new THREE.MeshLambertMaterial({ color: 0xffffff, map: typeof docu
 /** Where the child is and how far out the full trees reach (set by main.ts): nearer than that, the far canopies fold
  *  away on the graphics card, so a big square of them can be drawn in one go without doubling the full trees. */
 export const farTrees = { eye: { value: new THREE.Vector2() }, near: { value: 0 }, band: { value: 110 } };
-/** The hand-over between the full trees and the far canopies: over `band` metres before `near`, each full tree dissolves
- *  out pixel by pixel as its canopy dissolves in (a fine stipple, the same pattern for both, so together they stay whole):
- *  no line where one kind ends and the other starts, and nothing pops. Shared by both materials. */
-const FADE_V = 'uniform vec2 uEye; uniform float uNear; uniform float uBand; varying float vFade;\n';
-const fadeAt = (near: boolean) => `
+/** The hand-over between the full trees and the far canopies: over `band` metres before `near`, each full tree shrinks
+ *  away into its spot as its canopy grows in there. Sizes go by the square root of the share, so the leaf cover stays the
+ *  same through the ring. (It was a pixel-by-pixel stipple until 17 Dec 2026: on phones that ring read as pixelated.)
+ *  No line where one kind ends and the other starts, and nothing pops. Shared by both materials. */
+const FADE_V = 'uniform vec2 uEye; uniform float uNear; uniform float uBand;\n';
+const fadeShare = (near: boolean) => `
     vec4 fadeAt = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
     float fadeD = distance(fadeAt.xz, uEye);
-    vFade = ${near ? '1.0 - smoothstep(uNear - uBand, uNear, fadeD)' : 'smoothstep(uNear - uBand, uNear, fadeD)'};
+    float vFade = ${near ? '1.0 - smoothstep(uNear - uBand, uNear, fadeD)' : 'smoothstep(uNear - uBand, uNear, fadeD)'};
+    float fadeS = sqrt(max(vFade, 0.0));`;
+const FADE_CULL = `
     if (vFade <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);   // wholly the other kind here: nothing to draw`;
-const FADE_F = 'varying float vFade;\n';
-const fadeOut = `
-    if (vFade < 1.0 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) > vFade) discard;`;
 /** The full trees' material: fades out towards the far canopies. */
 function nearTreeMaterial(m: THREE.MeshLambertMaterial) {
   m.onBeforeCompile = sh => {
     sh.uniforms.uEye = farTrees.eye; sh.uniforms.uNear = farTrees.near; sh.uniforms.uBand = farTrees.band;
-    sh.vertexShader = FADE_V + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>' + fadeAt(true));
-    sh.fragmentShader = FADE_F + sh.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + fadeOut);
+    sh.vertexShader = FADE_V + sh.vertexShader.replace('#include <project_vertex>', fadeShare(true) + '\n    transformed *= fadeS;   // shrinks into its foot\n#include <project_vertex>' + FADE_CULL);
   };
   m.customProgramCacheKey = () => 'near-trees';
   return m;
 }
 farMat.onBeforeCompile = sh => {
   sh.uniforms.uEye = farTrees.eye; sh.uniforms.uNear = farTrees.near; sh.uniforms.uBand = farTrees.band;
-  sh.vertexShader = FADE_V + sh.vertexShader.replace('#include <project_vertex>', `
-    // the card faces the camera, centred on the crown, its size the canopy's (the instance's x and y scale)
+  sh.vertexShader = FADE_V + sh.vertexShader.replace('#include <project_vertex>', fadeShare(false) + `
+    // the card faces the camera, centred on the crown, its size the canopy's (the instance's x and y scale), grown in by fadeS
     vec4 bc = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-    float br = length(vec3(instanceMatrix[0])), bh = max(length(vec3(instanceMatrix[1])), br * 0.8);
+    float br = length(vec3(instanceMatrix[0])) * fadeS, bh = max(length(vec3(instanceMatrix[1])), length(vec3(instanceMatrix[0])) * 0.8) * fadeS;
     vec3 camR = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]), camU = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
     vec4 mvPosition = viewMatrix * vec4(bc.xyz + camR * position.x * br * 1.2 + camU * position.y * bh * 1.2, 1.0);
-    gl_Position = projectionMatrix * mvPosition;` + fadeAt(false));
-  sh.fragmentShader = FADE_F + sh.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + fadeOut);
+    gl_Position = projectionMatrix * mvPosition;` + FADE_CULL);
 };
 farMat.customProgramCacheKey = () => 'far-trees';
 /** A kind of tree's canopy: its middle's height, its radius and half-height (at scale 1), and its colour. */
