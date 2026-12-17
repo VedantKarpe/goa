@@ -1,0 +1,11 @@
+# For LOCAL work only (seeding and testing the public-data API on this machine), used with -c. It is kept out of the
+# project root on purpose: a root wrangler.toml would change every `wrangler pages deploy`. When the live database
+# exists, its binding goes in the Pages project's settings (or a root wrangler.toml with the real database_id).
+name = "virtual-goa"
+pages_build_output_dir = "../dist"
+compatibility_date = "2026-11-20"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "goa-public"
+database_id = "goa-public-local"

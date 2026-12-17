@@ -3,6 +3,7 @@
 // current map stand as glowing markers in the theme's colour (and on the big map): walk up to one to find it, and its
 // card opens. The rest are listed with a way to fly there. Found places are passport stamps, kept on this device.
 import * as THREE from 'three';
+import { publicData } from '../systems/publicData';
 import type { PanjimData, Ground } from '../world/data';
 import { T, pieceKey } from '../world/data';
 
@@ -50,8 +51,7 @@ export class Discover {
     const [clat, clon] = this.d.centre, kx = 111320 * Math.cos((this.d.kxLat ?? clat) * Math.PI / 180), ky = 110540;
     const got = await Promise.all(THEMES.map(async ([name, col]) => {
       try {
-        const r = await fetch(`${import.meta.env.BASE_URL}data/themes/${name}.json`, { cache: 'no-cache' }); if (!r.ok) return null;
-        const th = await r.json() as Theme;
+        const th = await publicData<Theme>(`/api/places?theme=${name}`, `data/themes/${name}.json`); if (!th) return null;
         for (const p of th.places) {
           p.theme = th; p.x = (p.at[1] - clon) * kx + this.d.W * T / 2; p.z = (clat - p.at[0]) * ky + this.d.H * T / 2;
           p.here = p.map === this.mapKey && p.x > 0 && p.z > 0 && p.x < this.d.W * T && p.z < this.d.H * T; p.found = false;
