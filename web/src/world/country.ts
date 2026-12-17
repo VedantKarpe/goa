@@ -88,13 +88,13 @@ export function saltScenery(d: PanjimData, g: Ground, world: [number, number] = 
   for (const f of cd.salt ?? []) {
     const tp = pts(f), p = tp.map(([x, y]) => [x * T, y * T] as [number, number]);
     let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (const [x, z] of p) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
-    // heaps: on the bund corners of one pan in three or so, a step of 1 m round the pan's grid
+    // heaps: on the bund corners of a pan here and there
     const seen = new Set<string>();
     for (let z = z0; z <= z1; z += 3) for (let x = x0; x <= x1; x += 3) {
       if (!inPoly(tp, x / T, z / T) || g.isWet(x, z)) continue;
       const { q, pa } = saltCell(x + ox, z + oz), ci = Math.floor(q[0] / 14), cj = Math.floor(q[1] / 9), key = `${ci},${cj}`;
       if (seen.has(key)) continue; seen.add(key);
-      if (h01(ci, cj, 7) > 0.33) continue;
+      if (h01(ci, cj, 7) > 0.12) continue;   // (one pan in eight or so: most are still brine)
       // the heap stands on the bund at the pan's corner, where the salt is raked up to dry; back in world metres
       const qx = ci * 14 + (h01(ci, cj, 8) < 0.5 ? 0 : 7), qz = cj * 9, c = Math.cos(pa), s = Math.sin(pa);
       const bx = Math.floor((x + ox) / 480), bz = Math.floor((z + oz) / 480), hx = c * qx - s * qz + bx * 480 - ox, hz = s * qx + c * qz + bz * 480 - oz;
@@ -134,13 +134,14 @@ export const COUNTRY_FRAG = `
         float pm = max(length(vec2(dFdx(q.x), dFdy(q.x))), length(vec2(dFdx(q.y), dFdy(q.y))));   // metres per pixel
         vec3 vdS = normalize(cameraPosition - vGW); float frS = pow(1.0 - clamp(vdS.y, 0.0, 1.0), 3.0);
         float k = sp.x;
-        vec3 pan = k < 0.5 ? vec3(0.37, 0.35, 0.31) : k < 0.8 ? vec3(0.52, 0.49, 0.44) : vec3(0.86, 0.85, 0.82);   // brine over mud; drying and crusting; raked white
-        pan *= 0.92 + 0.12 * sp.y;
-        if (k < 0.5) pan = mix(pan, vec3(0.70, 0.76, 0.80), 0.1 + 0.45 * frS);                                   // the sky in the shallow brine
-        else if (k < 0.8) pan = mix(pan, vec3(0.92, 0.92, 0.9), smoothstep(0.5, 0.78, gfbm(vGW.xz * 0.45 + sp.y * 9.0)) * 0.5);   // a thin crust coming in patches
-        vec2 cpx = fwidth(q / vec2(14.0, 9.0)); pan = mix(pan, vec3(0.50, 0.48, 0.44), smoothstep(0.22, 0.55, max(cpx.x, cpx.y)));
+        vec3 brine = mix(vec3(0.21, 0.18, 0.13), vec3(0.15, 0.19, 0.17), sp.y);                                   // each pan's water its own: muddy brown to grey-green
+        brine *= 0.85 + 0.3 * gfbm(vGW.xz * 0.08 + sp.y * 5.0);                                                  // silt and shallows across it
+        vec3 pan = k < 0.72 ? brine : k < 0.93 ? vec3(0.34, 0.30, 0.24) : vec3(0.78, 0.77, 0.73);   // mostly shallow brine over dark mud; some drying brown; the odd raked white (17 Dec: the user, 'too grey')
+                if (k < 0.72) pan = mix(pan, vec3(0.55, 0.62, 0.66), 0.06 + 0.3 * frS);                                  // a little sky in the shallow brine
+        else if (k < 0.93) pan = mix(pan, vec3(0.80, 0.79, 0.75), smoothstep(0.55, 0.8, gfbm(vGW.xz * 0.45 + sp.y * 9.0)) * 0.35);   // a thin crust coming in patches
+        vec2 cpx = fwidth(q / vec2(14.0, 9.0)); pan = mix(pan, vec3(0.26, 0.25, 0.21), smoothstep(0.22, 0.55, max(cpx.x, cpx.y)));   // from the air: dark wet pans
         float bund = (1.0 - smoothstep(0.45, 0.45 + max(0.5, pm), sp.z)) * (1.0 - smoothstep(1.5, 4.0, pm));
-        pan = mix(pan, vec3(0.44, 0.35, 0.27) * (0.9 + 0.2 * fine), bund * 0.9);
+        pan = mix(pan, vec3(0.27, 0.21, 0.16) * (0.9 + 0.2 * fine), bund * 0.85);   // low bunds of dark wet mud
         col = mix(col, pan, smoothstep(0.02, 0.5, vCt.x) * (1.0 - steep));
       }
       float upl = max(vCt.y, vCt.z);
