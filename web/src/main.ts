@@ -65,6 +65,7 @@ import { buildPromenade } from './world/promenade';
 import { Neighbours, nbStats } from './world/neighbours';
 import { SharpLand } from './world/sharpLand';
 import { Crops } from './world/crops';
+import { KulaGhars, kulaReady } from './world/kula';   // [kula hook]
 import { Rowboat } from './entities/rowboat';
 import { Cows } from './entities/cows';
 import { Rentals } from './entities/rentals';
@@ -185,6 +186,8 @@ async function start() {
   void lmReady.then(() => { placeLandmarks(); renderer.shadowMap.needsUpdate = true; });
   const crops = new Crops(d, g, LIGHT); scene.add(crops.mesh);
   const rowboat = new Rowboat(); scene.add(rowboat.obj);   // walk into the river or the sea: a canoe   // rice and grass on the khazan fields round the player
+  await kulaReady;   // [kula hook] the kula ghars' outlines (a small file, fetched since the game began): the trees keep out of them
+  const kula = (d as { away?: string }).away ? null : new KulaGhars(d.piece ? [d.piece.c * d.W * T, -d.piece.r * d.H * T] : [0, 0], LIGHT); if (kula) scene.add(kula.group);   // [kula hook]
   const treeGroup = buildTrees(d, g, bi, si, blds.list, d.piece ? [d.piece.c * d.W * T, -d.piece.r * d.H * T] : [0, 0]); scene.add(treeGroup);   // (where this piece lies in Goa: its trees match the neighbours' view of them)
   if (tsm) { clearCompound(tsm, treeGroup); if (treeGroup.userData.far) clearCompound(tsm, treeGroup.userData.far as THREE.Object3D); }   // the temple's lawn: no forest on it
   // the scenery that never moves, placed once instead of every frame (world/freeze.ts): the stutter flying over towns
@@ -609,7 +612,7 @@ async function start() {
   const smallStuff = [bikes.group, cows.group, pumps.group, traffic.group, drive.group, pets.group];   // (people show and hide themselves)
   const shopTag = document.createElement('div'); shopTag.id = 'shopTag'; document.body.appendChild(shopTag);
   shopTag.style.cssText = 'position:fixed;left:50%;top:14px;transform:translateX(-50%);background:#7a1e1ee6;color:#fff4d8;font:600 14px Georgia,serif;padding:4px 12px;border-radius:6px;border:2px solid #f2c230;display:none;pointer-events:none;z-index:5';
-  (window as unknown as { rk: unknown }).rk = { happenings, map, weather, clouds, birds, trawlers, rail, spray, disc, blist: blds.list, segs: roads.segs, farTrees, treeGroup, places2, nbrs, nbStats, plane, ferries, bubbles, guide, passport, get walkTo() { return walkTo; }, look, rentals, areaMgr, cows, THREE, d, g, si, bi, signals, scene, renderer, rig, child, day, traffic, people, crowd, quests, st, move, get drive() { return drive; }, carStep: (x: number, z: number, dx: number, dz: number) => carStep(x, z, dx, dz), get pos() { return [px, pz]; }, set pos(v: number[]) { px = v[0]; pz = v[1]; } };
+  (window as unknown as { rk: unknown }).rk = { kula, happenings, map, weather, clouds, birds, trawlers, rail, spray, disc, blist: blds.list, segs: roads.segs, farTrees, treeGroup, places2, nbrs, nbStats, plane, ferries, bubbles, guide, passport, get walkTo() { return walkTo; }, look, rentals, areaMgr, cows, THREE, d, g, si, bi, signals, scene, renderer, rig, child, day, traffic, people, crowd, quests, st, move, get drive() { return drive; }, carStep: (x: number, z: number, dx: number, dz: number) => carStep(x, z, dx, dz), get pos() { return [px, pz]; }, set pos(v: number[]) { px = v[0]; pz = v[1]; } };
   // (development only: ?audit=r0c0,r1c0,...: run the roads/buildings/ground audit on each piece in turn, results to the local receiver)
   if (import.meta.env.DEV && location.search.includes('audit=')) setTimeout(async () => {
     const list = (new URLSearchParams(location.search).get('audit') ?? '').split(',').filter(Boolean), src = localStorage.getItem('goaAuditSrc');
@@ -1043,7 +1046,8 @@ async function start() {
       nbrs?.update(px, pz, far, treeR + 170, far + 400, plane.flying && plane.above > 500 ? 0 : far, [tcx, tcz]);
       nbrs?.treeDetail(fine, farOff);
       sharp?.update(px, pz, plane.flying);
-      crops.update(px, pz, !plane.flying);   // any height: low over the coast the next piece's ground may not be in yet, and the far land's 40 m picture smears there (was above 350 m only)
+      crops.update(px, pz, !plane.flying);
+      kula?.update(px, pz, (x, z) => inPiece(x, z) ? g.heightAt(x, z) : nbrs?.groundAt(x, z) ?? null, (x, z) => inPiece(x, z) && (bi.solid(x, z, 2) || !!si.at(x, z)));   // [kula hook] the areca plantations round the player (world/kula.ts)   // any height: low over the coast the next piece's ground may not be in yet, and the far land's 40 m picture smears there (was above 350 m only)
       for (const gr of smallStuff) for (const o of gr.children) o.visible = Math.hypot(o.position.x - px, o.position.z - pz) < near || o.position.lengthSq() === 0;
     }
     // the squares of houses and ground coming into view: one at a time, nearest first, while the frame has time (phones:

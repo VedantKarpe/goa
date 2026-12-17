@@ -9,6 +9,7 @@ import { NEW_LOOK, REAL } from './look';
 import { modelGeo, modelCards } from './models';
 import { seaDistance, BEACH_WIDTH } from './beachSand';
 import { hasCountry, saltAt, farmAt, saltScenery, saltHeapGeo, saltBunds } from './country';
+import { kulaAt } from './kula';   // [kula hook]
 
 function tinted(geo: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
   const c = new THREE.Color(hex), n = geo.attributes.position.count, a = new Float32Array(n * 3);
@@ -402,7 +403,7 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
       const rnd = stream(hash3(x + tx0, y + tz0, salt));   // this tile's own
       for (let k = 0; k < Math.floor(per + rnd()); k++) {
         const X = (x + rnd()) * T, Z = (y + rnd()) * T;
-        if (!bi.solid(X, Z, 3) && !si.at(X, Z) && !(country && (saltAt(d, X, Z) || (letter === 'G' && farmAt(d, X, Z))))) out.push([X, Z]);   // (no trees out in the salt pans or the fields)
+        if (!bi.solid(X, Z, 3) && !si.at(X, Z) && !(country && (saltAt(d, X, Z) || (letter === 'G' && farmAt(d, X, Z)))) && !kulaAt(X + ox, Z + oz)) out.push([X, Z]);   // (no trees out in the salt pans or the fields; the plantations have their own palms: world/kula.ts [kula hook])
       }
     }
     return out;
