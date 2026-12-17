@@ -19,7 +19,8 @@ const FORMS = {
   themes: [['theme', 'Id', 'id'], ['title', 'Title', 'text'], ['icon', 'Icon', 'text'], ['credit', 'Credit', 'text'], ['sort', 'Order', 'num']],
 };
 const KEY = { themes: 'theme' };
-const TABS = [['places', 'Places'], ['events', 'Events'], ['stories', 'Stories'], ['contacts', 'Public contacts'], ['themes', 'Themes'], ['changes', 'Change log']];
+const TABS = [['places', 'Places'], ['events', 'Events'], ['stories', 'Stories'], ['contacts', 'Public contacts'], ['themes', 'Themes'], ['reports', 'Fix list'], ['changes', 'Change log']];
+const REASON = { shape: 'shape', height: 'height', style: 'colour or style', name: 'name', place: 'not here', missing: 'something missing', other: 'other' };
 
 let table = 'places', rows = [], cur = null, isNew = false, themes = [], talukas = [], map = null, pin = null;
 
@@ -41,9 +42,10 @@ function tabs() {
 
 async function open(t) {
   table = t; tabs(); status('');
-  const log = t === 'changes';
-  $('logPane').hidden = !log; $('listPane').hidden = log; $('editPane').hidden = log;
+  const log = t === 'changes', fix = t === 'reports';
+  $('logPane').hidden = !log; $('fixPane').hidden = !fix; $('listPane').hidden = log || fix; $('editPane').hidden = log || fix;
   if (log) return showLog();
+  if (fix) return showFix();
   await load(); edit(null);
 }
 
@@ -170,13 +172,44 @@ async function showLog() {
   } catch (e) { const li = document.createElement('li'); li.textContent = e.message; ul.append(li); }
 }
 
+// The Fix list: players' "Does this look right?" 👎 reports (db/REPORTS.md), one row per place or ~25 m spot
+function gameLink(g) {
+  const u = new URL('/', location.origin), p = g.piece || '';
+  if (/^r-?\d+c-?\d+$/.test(p)) u.searchParams.set('piece', p); else if (p) u.searchParams.set('map', p);
+  if (g.x != null && g.z != null) u.searchParams.set('at', `${Math.round(g.x)},${Math.round(g.z)}`);
+  return u.toString();
+}
+async function showFix() {
+  const ul = $('fix'), which = $('fixWhich').value; ul.replaceChildren(); $('fixStatus').textContent = '';
+  let groups; try { groups = await api(`/reports?status=${which}`); } catch (e) { $('fixStatus').textContent = e.message; return; }
+  if (!groups.length) { const li = document.createElement('li'); li.className = 'empty'; li.textContent = which === 'open' ? 'Nothing to check. Players haven\'t flagged anything.' : 'None.'; ul.append(li); return; }
+  for (const g of groups) {
+    const li = document.createElement('li'), top = document.createElement('div'); top.className = 'ft';
+    const name = document.createElement('b'); name.textContent = g.label || g.grp;
+    const n = document.createElement('span'); n.className = 'fn'; n.textContent = `👎 ${g.down}${g.local ? ` (${g.local} local${g.local > 1 ? 's' : ''})` : ''} · 👍 ${g.up}${g.upLocal ? ` (${g.upLocal} local)` : ''}`;
+    top.append(name, n);
+    const why = document.createElement('div'); why.className = 'fw';
+    why.textContent = Object.entries(g.reasons).sort((a, b) => b[1] - a[1]).map(([k, c]) => `${REASON[k] || k} ×${c}`).join(', ') + ` · ${g.last === g.first ? g.last.slice(0, 10) : `${g.first.slice(0, 10)} to ${g.last.slice(0, 10)}`}${g.status === 'fixing' ? ' · fixing' : ''}`;
+    li.append(top, why);
+    for (const nt of g.notes) { const q = document.createElement('q'); q.textContent = nt.text; q.title = `${nt.at}${nt.local ? ' · local' : ''} · ${nt.look} look, ${nt.view || '?'} view`; li.append(q); }
+    const acts = document.createElement('div'); acts.className = 'fa';
+    const link = (txt, href) => { const a = document.createElement('a'); a.textContent = txt; a.href = href; a.target = '_blank'; a.rel = 'noopener'; acts.append(a); };
+    link('Fly there', gameLink(g)); link('Map', `https://www.openstreetmap.org/?mlat=${g.lat}&mlon=${g.lon}#map=19/${g.lat}/${g.lon}`); link('Fix on OSM', `https://www.openstreetmap.org/edit#map=19/${g.lat}/${g.lon}`);
+    const set = (to, txt) => { const b = document.createElement('button'); b.textContent = txt; b.onclick = async () => {
+      try { const r = await api(`/reports/${encodeURIComponent(g.grp)}`, { method: 'PUT', body: JSON.stringify({ status: to }) }); $('fixStatus').textContent = `${r.changed} reports marked ${to === 'new' ? 'to check again' : to === 'dismissed' ? 'not a problem' : to}.`; showFix(); }
+      catch (e) { $('fixStatus').textContent = e.message; } }; acts.append(b); };
+    if (which === 'open') { if (g.status !== 'fixing') set('fixing', 'Fixing'); set('fixed', 'Fixed'); set('dismissed', 'Not a problem'); } else set('new', 'Check again');
+    li.append(acts); ul.append(li);
+  }
+}
+
 async function start() {
   try {
     const me = await api('/me'); $('who').textContent = `Signed in: ${me.who}`;
     [themes, talukas] = await Promise.all([api('/themes'), api('/talukas')]);
   } catch (e) { status(e.message); return; }
   $('saveBtn').onclick = save; $('hideBtn').onclick = () => hide(false); $('restoreBtn').onclick = () => hide(true);
-  $('newBtn').onclick = () => edit(null);
+  $('newBtn').onclick = () => edit(null); $('fixWhich').onchange = showFix;
   let t; $('q').oninput = () => { clearTimeout(t); t = setTimeout(load, 250); }; $('showHidden').onchange = load;
   open('places');
 }

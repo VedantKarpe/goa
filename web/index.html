@@ -95,6 +95,11 @@
     body.more #bPass  { bottom: calc(100% + 10px + 132px); } body.more #bPhoto { bottom: calc(100% + 10px + 88px); }
     body.more #bRain  { bottom: calc(100% + 10px + 44px); }  body.more #bShare { bottom: calc(100% + 10px); }
     body.more #bWhat::before { content: '🎉'; } body.more #bShare::before { content: '📣'; }
+    /* with "📍 Something off?" (reports on): one more row */
+    body.rep.more .act::before { height: 320px !important; }   /* beats the trip planner's 276px (src/ui/itinerary.css) */
+    body.rep.more #bWhat { bottom: calc(100% + 10px + 264px); } body.rep.more #bTrip { bottom: calc(100% + 10px + 220px); }
+    body.rep.more #bPass { bottom: calc(100% + 10px + 176px); } body.rep.more #bPhoto { bottom: calc(100% + 10px + 132px); }
+    body.rep.more #bRain { bottom: calc(100% + 10px + 88px); } body.rep.more #bReport { bottom: calc(100% + 10px + 44px); }
     #guide { top: 96px; }
   }
   /* photo mode: nothing on screen but the camera bar */
@@ -181,6 +186,23 @@
   #dcard .line { margin: 8px 0 6px; font-style: italic; } #dcard ul { margin: 4px 0 6px; padding-left: 18px; } #dcard li { margin: 3px 0; font-size: 14px; } #dcard .lock { color: #6a5f4e; font-size: 13px; margin: 4px 0; }
   #dcard .da { display: flex; gap: 8px; margin-top: 8px; } #dcard .da button { flex: 1; font: 700 14px Mukta, sans-serif; border-radius: 999px; padding: 7px; border: 2px solid #1a1410; background: #fff; color: #1a1410; cursor: pointer; } #dcard .da button.go { background: #1f8fc4; color: #fff; border-color: #1f8fc4; }
   @media (max-width: 700px) { #dcard { bottom: auto; top: 64px; } }
+  /* "Does this look right?": the row on a found place's card, "Checked by locals", and the report card */
+  #dcard .chk { display: inline-block; margin: 8px 0 0 6px; background: #2e8b57; color: #fff; border-radius: 999px; padding: 1px 10px; font-weight: 700; font-size: 13px; }
+  #dcard .rk { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(26,20,16,.15); font-size: 14px; }
+  #dcard .rk span { flex: 1; } #dcard .rk button { width: 44px; height: 36px; border-radius: 999px; border: 2px solid #1a1410; background: #fff; font-size: 18px; cursor: pointer; }
+  #rcard { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); width: min(92vw, 420px); display: none; background: #fff8e6; color: #1a1410; border-radius: 14px; padding: 14px 16px 12px; z-index: 32; box-shadow: 0 8px 30px rgba(0,0,0,.45); font: 15px Mukta, sans-serif; }
+  #rcard.open { display: block; } #rcard .x { position: absolute; right: 10px; top: 10px; background: none; border: 0; color: #1a1410; font-size: 18px; cursor: pointer; }
+  #rcard > b { display: block; font-size: 18px; padding-right: 24px; } #rcard > em { display: block; font-style: normal; color: #6a5f4e; font-size: 13px; margin-bottom: 8px; }
+  #rcard .rr { display: flex; flex-wrap: wrap; gap: 6px; } #rcard .rr button { font: 600 14px Mukta, sans-serif; padding: 5px 12px; border-radius: 999px; border: 1.5px solid #1a1410; background: #fff; color: #1a1410; cursor: pointer; }
+  #rcard .rr button[aria-pressed="true"] { background: #1f8fc4; border-color: #1f8fc4; color: #fff; }
+  #rcard .rn { display: block; margin-top: 10px; font-size: 13px; color: #6a5f4e; } #rcard .rn input { display: block; width: 100%; box-sizing: border-box; margin-top: 3px; font: 15px Mukta, sans-serif; padding: 7px 10px; border-radius: 8px; border: 1.5px solid #b9ad97; background: #fff; color: #1a1410; }
+  #rcard .rl { display: flex; align-items: center; gap: 8px; margin: 10px 0 4px; font-size: 14px; } #rcard .rl input { width: 18px; height: 18px; }
+  #rcard .re { color: #b3261e; font-size: 14px; min-height: 4px; }
+  #rcard .rs { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; } #rcard .rs a { color: #1f6f9c; font-size: 12px; text-align: right; }
+  #rcard .go { font: 700 15px Mukta, sans-serif; border-radius: 999px; padding: 8px 26px; border: 0; background: #1f8fc4; color: #fff; cursor: pointer; } #rcard .go:disabled { opacity: .6; }
+  #rts { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 40; display: none; } #rts.ask { display: block; }
+  @media (max-width: 700px) { #rcard { bottom: auto; top: 64px; } }
+  body.photo #rcard { display: none !important; }
   #passport .keep { color: var(--muted); font-size: 12px; padding: 0 16px 6px; } #passport .keep .fresh { font: 600 12px Mukta, sans-serif; color: #ffb0a0; background: none; border: 1px solid rgba(255,176,160,.5); border-radius: 999px; padding: 1px 9px; margin-left: 6px; cursor: pointer; }
   #passport .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
   #passport .st { border: 1px dashed rgba(236,228,207,.25); border-radius: 10px; padding: 8px 4px; text-align: center; opacity: .5; } #passport .st.got { opacity: 1; border: 2px solid #f2c230; background: rgba(242,194,48,.08); }

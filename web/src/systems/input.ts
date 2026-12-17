@@ -14,6 +14,8 @@ export class Input {
 
   constructor(el: HTMLElement) {
     addEventListener('keydown', e => {
+      const t = e.target as HTMLElement | null;   // typing in a box (a report's note, your story) is not walking or flying
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
       const k = e.key.toLowerCase();
       if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
       if (!e.repeat) { if (k === '=' || k === '+') this.zoomDelta++; if (k === '-' || k === '_') this.zoomDelta--; this.onKey(k); }

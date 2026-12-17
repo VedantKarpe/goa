@@ -86,6 +86,7 @@ import { Clouds } from './world/clouds';
 import { Birds } from './entities/birds';
 import { Trawlers } from './entities/trawlers';
 import { Happenings, rainbow } from './systems/happenings';
+import { Reporter } from './ui/report';
 
 async function start() {
   showLoader();
@@ -526,6 +527,22 @@ async function start() {
   });
 
   const places = d.places.map(([n, x, y]) => ({ n, X: x * T, Z: y * T }));
+
+  // "Does this look right?" (db/REPORTS.md): 👍/👎 on a found place's card, and "Something off here?" for the spot you're at
+  const reporter = new Reporter();
+  if (reporter.on) {
+    reporter.piece = disc.mapKey; disc.reporter = reporter;
+    reporter.view = () => plane.flying ? 'fly' : rig.top ? 'top' : 'street';
+    const [clat, clon] = d.centre, kx = 111320 * Math.cos((d.kxLat ?? clat) * Math.PI / 180), ky = 110540;
+    const rb = document.createElement('button'); rb.id = 'bReport'; rb.className = 'opt'; rb.textContent = '📍 Something off?'; document.getElementById('bShare')!.before(rb);
+    document.body.classList.add('rep');
+    rb.addEventListener('click', () => document.body.classList.remove('more'));   // made after the ⋯ sheet's own fold-away
+    btn('bReport', () => {
+      let near = '', nd = 1e9; for (const a of townAnchors) { const dd = Math.hypot(a.x - px, a.z - pz); if (dd < nd) { nd = dd; near = a.t; } }   // a town or beach, never a business
+      disc.hideCard(); disc.close();
+      reporter.open({ label: near ? `Where you are, near ${near}` : 'Where you are', x: Math.round(px), z: Math.round(pz), lat: clat - (pz - d.H * T / 2) / ky, lon: clon + (px - d.W * T / 2) / kx });
+    });
+  }
   const look = new Look(renderer, scene, rig.camera);
   // the far land and sea round the map, drawn behind the game (loaded after the town: the game starts without it)
   let horizon: THREE.Group | null = null;

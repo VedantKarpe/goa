@@ -14,6 +14,8 @@
 //   GET    /api/admin/talukas                     -> Goa's 12 talukas
 //   GET    /api/admin/export                      -> { files: the static files as they should be now, changed: n }
 //   POST   /api/admin/baked                       -> the static files are baked and deployed: clear the places' marks
+//   GET    /api/admin/reports[?status=open|fixed|dismissed]  -> players' accuracy reports, grouped by place or spot (the Fix list)
+//   PUT    /api/admin/reports/<group>  {status}   -> fixing | fixed | dismissed | new (reopen), for the group's 👎 reports
 // Changes need the header `x-admin: 1` (and PUT a JSON body, `content-type: application/json`) (a browser page elsewhere cannot send them).
 // Tables: themes, places, events, stories, contacts. Public data only.
 import { whoIs } from '../../_lib/auth.js';
@@ -64,6 +66,52 @@ async function freshen(url) {
   await Promise.all(['/api/bundle', '/api/events', '/api/stories', '/api/businesses', '/api/contacts', '/api/places'].map(p => c.delete(cacheKey(new URL(p, url)))));
 }
 
+// ---- players' accuracy reports (db/reports.sql, db/REPORTS.md) ----
+const OPEN = ['new', 'fixing'];
+const LIST = { open: OPEN, fixed: ['fixed'], dismissed: ['dismissed'] };
+
+/** Places that at least 5 locals say look right and nobody has an open 👎 about: "Checked by locals" in the game. */
+async function checkedPlaces(db) {
+  try {
+    const r = await db.prepare(`SELECT place_id FROM reports WHERE verdict = 'up' AND local = 1 AND place_id IS NOT NULL GROUP BY place_id HAVING COUNT(*) >= 5
+      EXCEPT SELECT place_id FROM reports WHERE verdict = 'down' AND status IN ('new', 'fixing') AND place_id IS NOT NULL`).all();
+    return new Set(r.results.map(x => x.place_id));
+  } catch { return new Set(); }   // no reports table yet
+}
+function markChecked(files, ids) {
+  for (const [name, body] of Object.entries(files)) if (name.startsWith('themes/') && body && Array.isArray(body.places))
+    for (const p of body.places) { delete p.checked; if (ids.has(p.id)) p.checked = true; }
+  return files;
+}
+
+async function reportsApi(db, who, m, grp, url, request) {
+  if (m === 'GET' && !grp) {
+    const which = LIST[url.searchParams.get('status') || 'open']; if (!which) return out({ error: 'status: open, fixed or dismissed' }, 400);
+    const rows = (await db.prepare(`SELECT * FROM reports WHERE verdict = 'down' AND status IN (${which.map(() => '?').join(', ')}) ORDER BY id DESC LIMIT 3000`).bind(...which).all()).results;
+    const ups = new Map((await db.prepare(`SELECT grp, COUNT(*) AS n, SUM(local) AS loc FROM reports WHERE verdict = 'up' GROUP BY grp`).all()).results.map(u => [u.grp, u]));
+    const groups = new Map();
+    for (const r of rows) {
+      let g = groups.get(r.grp);
+      if (!g) groups.set(r.grp, g = { grp: r.grp, label: r.label, place_id: r.place_id, piece: r.piece, x: r.x, z: r.z, lat: r.lat, lon: r.lon, down: 0, local: 0, reasons: {}, notes: [], status: r.status, first: r.at, last: r.at, up: ups.get(r.grp)?.n ?? 0, upLocal: ups.get(r.grp)?.loc ?? 0 });
+      g.down++; g.local += r.local; g.first = r.at;
+      for (const x of r.reasons.split(',').filter(Boolean)) g.reasons[x] = (g.reasons[x] || 0) + 1;
+      if (r.note && g.notes.length < 12) g.notes.push({ at: r.at, text: r.note, local: !!r.local, look: r.look, view: r.view });
+      if (r.status === 'new') g.status = 'new';
+    }
+    return out([...groups.values()].sort((p, q) => q.local - p.local || q.down - p.down || (q.last > p.last ? 1 : -1)));
+  }
+  if (m === 'PUT' && grp) {
+    let body; try { body = JSON.parse(await request.text()); } catch { return out({ error: 'not JSON' }, 400); }
+    const to = body && body.status, from = to === 'new' ? ['fixing', 'fixed', 'dismissed'] : ['fixing', 'fixed', 'dismissed'].includes(to) ? OPEN : null;
+    if (!from) return out({ error: 'status: fixing, fixed, dismissed or new' }, 400);
+    const r = await db.prepare(`UPDATE reports SET status = ? WHERE grp = ? AND verdict = 'down' AND status IN (${from.map(() => '?').join(', ')})`).bind(to, grp, ...from).run();
+    if (!r.meta.changes) return out({ error: 'nothing to change in that group' }, 404);
+    await log(db, who, 'update', 'reports', grp, { status: from.join('|') }, { status: to }, `${r.meta.changes} reports marked ${to}`);
+    return out({ changed: r.meta.changes, status: to });
+  }
+  return out({ error: 'not found' }, 404);
+}
+
 export async function onRequest(context) {
   const { request, env } = context, url = new URL(request.url), db = env.DB;
   const who = await whoIs(request, env);
@@ -79,7 +127,8 @@ export async function onRequest(context) {
     if (a === 'me' && m === 'GET') return out({ who, tables: Object.keys(SPEC) });
     if (a === 'talukas' && m === 'GET') return out((await talukaList(env, url)).map(t => t.name).sort());
     // baking: the static files as they should be now, then (once they are written and deployed) clear the marks
-    if (a === 'export' && m === 'GET') return out({ files: await reads.files(db), changed: (await db.prepare('SELECT COUNT(*) AS n FROM places WHERE changed = 1').first()).n });
+    if (a === 'export' && m === 'GET') return out({ files: markChecked(await reads.files(db), await checkedPlaces(db)), changed: (await db.prepare('SELECT COUNT(*) AS n FROM places WHERE changed = 1').first()).n });
+    if (a === 'reports') return reportsApi(db, who, m, b, url, request);
     if (a === 'baked' && m === 'POST') { const r = await db.prepare('UPDATE places SET changed = 0 WHERE changed = 1').run(); await log(db, who, 'bake', 'places', '*', null, null, `${r.meta.changes} places now in the static files`); await freshen(url); return out({ cleared: r.meta.changes }); }
 
     if (a === 'changes') {
@@ -91,6 +140,7 @@ export async function onRequest(context) {
       }
       if (m === 'POST' && b && c === 'undo') {
         const ch = await db.prepare('SELECT * FROM changes WHERE id = ?').bind(Number(b)).first(); if (!ch) return out({ error: 'no such change' }, 404);
+        if (!SPEC[ch.tbl]) return out({ error: 'a Fix list change: set the group back to the status it had instead' }, 400);
         const key = SPEC[ch.tbl].key, cur = await db.prepare(`SELECT * FROM ${ch.tbl} WHERE ${key} = ?`).bind(ch.rid).first();
         let after;
         if (!ch.before) { await db.prepare(`UPDATE ${ch.tbl} SET deleted_at = ?, updated_at = ? WHERE ${key} = ?`).bind(now(), now(), ch.rid).run(); await changed(db, ch.tbl, ch.rid); after = await db.prepare(`SELECT * FROM ${ch.tbl} WHERE ${key} = ?`).bind(ch.rid).first(); }   // it was created: hide it

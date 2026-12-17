@@ -6,11 +6,14 @@ import * as THREE from 'three';
 import { publicData } from '../systems/publicData';
 import type { PanjimData, Ground } from '../world/data';
 import { T, pieceKey } from '../world/data';
+import type { Reporter } from './report';
 
 export interface ThemePlace {
   id: string; name: string; kind: string; where: string; map: string | null;
   at: [number, number]; r: number; line: string; facts: string[];
   x: number; z: number; here: boolean; found: boolean; theme: Theme;
+  /** At least 5 locals say it looks right and nobody has an open 👎 (set when the files are baked). */
+  checked?: boolean;
 }
 export interface Theme { theme: string; title: string; icon: string; credit: string; places: ThemePlace[] }
 
@@ -36,6 +39,8 @@ export class Discover {
   onFound: (p: ThemePlace) => void = () => {};
   /** Add a place to the trip planner (null: no planner here, e.g. on a day trip). */
   onTrip: ((p: ThemePlace) => void) | null = null;
+  /** "Does it look right?" on a found place's card (null: off). */
+  reporter: Reporter | null = null;
 
   constructor(private d: PanjimData, private g: Ground) {
     this.panel.id = 'discover'; document.body.appendChild(this.panel);
@@ -147,11 +152,12 @@ export class Discover {
       : p.map !== null && p.map !== this.mapKey ? `<button data-a="fly" class="go">✈ Fly there</button>` : '';
     const trip = this.onTrip ? '<button data-a="trip">＋ My trip</button>' : '';
     this.card.innerHTML = `<div class="dh"><i>${kicon}</i><div><b>${esc(p.name)}</b><em>${kname} · ${esc(p.where)}</em></div><button class="x" aria-label="Close">✕</button></div>
-      ${p.found ? '<div class="new">✓ Found!</div>' : ''}<p class="line">${esc(p.line)}</p>
+      ${p.found ? '<div class="new">✓ Found!</div>' : ''}${p.checked ? '<div class="chk">✓ Checked by locals</div>' : ''}<p class="line">${esc(p.line)}</p>
       ${open && p.facts.length ? `<ul>${p.facts.map(f => `<li>${esc(f)}</li>`).join('')}</ul>` : !open ? '<p class="lock">Find it to read its facts.</p>' : ''}
       ${!p.here && p.map === null ? '<p class="lock">Just outside Goa, past the border.</p>' : ''}
-      ${acts || trip ? `<div class="da">${trip}${acts}</div>` : ''}`;
+      ${acts || trip ? `<div class="da">${trip}${acts}</div>` : ''}${p.found && p.here && this.reporter ? this.reporter.askRow(this.target(p)) : ''}`;
     this.card.classList.add('open');
+    if (p.found && p.here) this.reporter?.wire(this.card, this.target(p));
     this.card.querySelector('.x')!.addEventListener('click', () => this.hideCard());
     this.card.querySelectorAll<HTMLButtonElement>('button[data-a]').forEach(b => b.addEventListener('click', () => {
       const a = b.dataset.a;
@@ -162,5 +168,7 @@ export class Discover {
       else if (a === 'fly') { const u = new URL(location.href); for (const k of ['map', 'piece', 'at', 'h', 't', 'pts', 'fly', 'alt']) u.searchParams.delete(k); if (isPiece(p.map)) u.searchParams.set('piece', p.map!); else if (p.map) u.searchParams.set('map', p.map); location.href = u.toString(); }
     }));
   }
+  /** A place as a report is about it. */
+  target(p: ThemePlace) { return { place_id: p.id, label: p.name, x: Math.round(p.x), z: Math.round(p.z), lat: p.at[0], lon: p.at[1] }; }
   hideCard() { this.card.classList.remove('open'); }
 }

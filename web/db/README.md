@@ -131,6 +131,20 @@ python ../tools/check_public_api.py http://127.0.0.1:8788 skip public/data
 
 The admin page is then at http://127.0.0.1:8788/admin/.
 
+## Players' accuracy reports ("Does this look right?")
+
+Players can say 👍/👎 on a place, or report a spot; it becomes the **Fix list** tab in the admin. Design, rules and
+files: `REPORTS.md`. The table is in `reports.sql` (separate from `schema.sql`, so reloading the places never loses
+reports). To switch it on for the live site:
+
+1. `npx wrangler@4 d1 execute goa-public --remote --file db/reports.sql`
+2. Cloudflare dashboard → **Turnstile** → Add widget: hostname `virtual-goa.pages.dev`, mode **Managed**.
+3. Put the **site key** (public) in `SITE_KEY` in `src/ui/report.ts`, and the **secret key** in as a secret:
+   `npx wrangler@4 pages secret put TURNSTILE_SECRET --project-name virtual-goa`
+4. Build and deploy.
+
+Until then the game hides the 👍/👎 and "Something off?" on the live site, and `/api/report` answers 503.
+
 ## Live (since 17 Dec 2026)
 
 - **Database:** `goa-public` (D1, APAC), loaded from `seed.sql`, attached to the site as `DB` in `web/wrangler.toml`.

@@ -7,6 +7,7 @@
 -- Each table keeps the fields the API filters or sorts on as columns; anything else a record carries goes in
 -- `extra` (JSON), so a record comes back out exactly as it went in (the game's files and the API give the same shape).
 
+-- Players' accuracy reports live in reports.sql, which is never dropped here: reloading this never loses them.
 -- (children first, so a re-run never trips over the links between tables)
 DROP TABLE IF EXISTS changes;
 DROP TABLE IF EXISTS contacts;
