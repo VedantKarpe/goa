@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { LazyChunks } from './lazy';
 import { Ground, T, WATER_Y, pts, inPoly, type PanjimData } from './data';
 import { NEW_LOOK, HORIZON, PAINTED } from './look';
+import { goaMap } from './goaPic';
 
 const TILE_COL: Record<string, [number, number, number]> = {
   G: [0.22, 0.38, 0.15], L: [0.22, 0.38, 0.15], R: [0.22, 0.38, 0.15], P: [0.44, 0.56, 0.28],
@@ -179,11 +180,29 @@ export function buildTerrain(d: PanjimData, g: Ground, solidAt: (X: number, Z: n
 
 /** The water's clock (seconds), advanced by the game each frame. */
 export const waterTime = { value: 0 };
+/** Past this piece's edges the sea sheet is water only where the picture of all of Goa (40 m a pixel) has water: the
+ *  real sea and rivers of the next piece until its own ground comes in. It used to take each edge tile and stretch it
+ *  out 2 km, so a river at the edge became a straight-edged band of water over the land (17 Dec 2026). Until the
+ *  picture is in, only edges with no piece beyond (the open sea) carry on: uOpen is west, east, north, south. */
+const waterPast = { uPic: { value: null as THREE.Texture | null }, uPicOn: { value: 0 }, uPicXf: { value: new THREE.Vector4() }, uOpen: { value: new THREE.Vector4(1, 1, 1, 1) } };
+function watchWaterPast(d: PanjimData) {
+  if ((d as { away?: string }).away) return;   // a day trip: not on the Goa grid
+  const pc = d.piece ?? { r: 0, c: 0 };
+  goaMap.then(got => {
+    if (!got) return;
+    const { m, idx, img } = got, has = (dr: number, dc: number) => idx.some(p => p.r === pc.r + dr && p.c === pc.c + dc);
+    waterPast.uOpen.value.set(+!has(0, -1), +!has(0, 1), +!has(1, 0), +!has(-1, 0));
+    const tex = new THREE.Texture(img); tex.colorSpace = THREE.NoColorSpace; tex.needsUpdate = true;   // (raw colours: only blue against green is asked)
+    const tw = m.w * m.px, th = m.h * m.px, dx = pc.c * d.W, dy = -pc.r * d.H;   // the same placing as the far land's (horizon.ts)
+    waterPast.uPicXf.value.set((dx - m.x0) / tw, 1 / (T * tw), 1 - (dy - m.y0) / th, -1 / (T * th));
+    waterPast.uPic.value = tex; waterPast.uPicOn.value = 1;
+  });
+}
 
 export function buildWater(d: PanjimData, g?: Ground, pad = 2000): THREE.Mesh {   // pad: metres of sea past the map's edges
   const geo = new THREE.PlaneGeometry(d.W * T + pad * 2, d.H * T + pad * 2);
   geo.rotateX(-Math.PI / 2); geo.translate((d.W * T) / 2, WATER_Y, (d.H * T) / 2);
-  if (NEW_LOOK && g) { const m = new THREE.Mesh(geo, newWater(d, g)); m.receiveShadow = true; m.name = 'water'; return m; }
+  if (NEW_LOOK && g) { if (pad > 0) watchWaterPast(d); const m = new THREE.Mesh(geo, newWater(d, g)); m.receiveShadow = true; m.name = 'water'; return m; }
   // moving waves: bands of lighter and darker water drifting with the current, and small sparkling crests
   const mat = new THREE.MeshLambertMaterial({ color: 0x2f7a9a });
   mat.onBeforeCompile = sh => {
@@ -354,9 +373,9 @@ function newWater(d: PanjimData, g: Ground): THREE.MeshPhongMaterial {
   const beachTex = new THREE.DataTexture(bd, W, H, THREE.RedFormat); beachTex.magFilter = beachTex.minFilter = THREE.LinearFilter; beachTex.needsUpdate = true;
   const mat = new THREE.MeshPhongMaterial({ color: 0x1f6a86, specular: 0x4a5c66, shininess: 140 });
   mat.onBeforeCompile = sh => {
-    sh.uniforms.uTime = waterTime; sh.uniforms.uLand = { value: tex }; sh.uniforms.uSize = { value: new THREE.Vector2(d.W * T, d.H * T) }; sh.uniforms.uLake = { value: d.wl !== undefined ? 1 : 0 }; sh.uniforms.uWet = { value: wetTex }; sh.uniforms.uDry = { value: HORIZON ? 1 : 0 }; sh.uniforms.uBeach = { value: beachTex };
+    sh.uniforms.uTime = waterTime; sh.uniforms.uLand = { value: tex }; sh.uniforms.uSize = { value: new THREE.Vector2(d.W * T, d.H * T) }; sh.uniforms.uLake = { value: d.wl !== undefined ? 1 : 0 }; sh.uniforms.uWet = { value: wetTex }; sh.uniforms.uDry = { value: HORIZON ? 1 : 0 }; sh.uniforms.uBeach = { value: beachTex }; Object.assign(sh.uniforms, waterPast);
     sh.vertexShader = 'varying vec3 vW; varying vec2 vL;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vW = (modelMatrix * vec4(position, 1.0)).xyz; vL = position.xz;');   // vL: on the map itself (a block of the rest of Goa is moved into place)
-    sh.fragmentShader = `uniform float uTime; uniform sampler2D uLand; uniform vec2 uSize; uniform float uLake; uniform sampler2D uWet; uniform float uDry; uniform sampler2D uBeach;
+    sh.fragmentShader = `uniform float uTime; uniform sampler2D uLand; uniform vec2 uSize; uniform float uLake; uniform sampler2D uWet; uniform float uDry; uniform sampler2D uBeach; uniform vec4 uOpen; uniform sampler2D uPic; uniform float uPicOn; uniform vec4 uPicXf;
 varying vec3 vW; varying vec2 vL;
 float wh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float wn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -365,8 +384,12 @@ float waves(vec2 p) { return wn(p * 0.09 + vec2(uTime * 0.05, uTime * 0.02)) * 0
 ` + sh.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
       vec2 uv = vL / uSize;
-      float near = (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) ? 0.0 : texture2D(uLand, uv).r;
-      if ((uLake > 0.5 || uDry > 0.5) && texture2D(uWet, uv).r < 0.5) discard;   // a lake map: the valleys below the lake are dry land, not under it; with the far land behind, the sheet is only over the water (land not built yet shows the far land, not bare water)
+      vec2 cuv = clamp(uv, 0.0, 1.0); float pastEdge = length((uv - cuv) * uSize);
+      float near = pastEdge > 0.0 ? min(texture2D(uLand, cuv).r, 0.5) * (1.0 - smoothstep(0.0, 500.0, pastEdge)) : texture2D(uLand, uv).r;   // past the edge the shallows fade out over 500 m (no line where the colour jumps), and no foam
+      if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) {   // past the edge: water where the map of Goa has it (see waterPast)
+        if (uPicOn > 0.5) { vec3 pc = texture2D(uPic, vec2(uPicXf.x + vL.x * uPicXf.y, uPicXf.z + vL.y * uPicXf.w)).rgb; if (pc.b < pc.g + 0.05) discard; }
+        else if ((uv.x < 0.0 && uOpen.x < 0.5) || (uv.x > 1.0 && uOpen.y < 0.5) || (uv.y < 0.0 && uOpen.z < 0.5) || (uv.y > 1.0 && uOpen.w < 0.5) || ((uLake > 0.5 || uDry > 0.5) && texture2D(uWet, uv).r < 0.5)) discard;
+      } else if ((uLake > 0.5 || uDry > 0.5) && texture2D(uWet, uv).r < 0.5) discard;   // a lake map: the valleys below the lake are dry land, not under it; with the far land behind, the sheet is only over the water (land not built yet shows the far land, not bare water)
       vec3 deep = vec3(0.07, 0.30, 0.42), mid = vec3(0.10, 0.45, 0.52), shallow = vec3(0.28, 0.66, 0.62);
       vec3 col = mix(deep, mid, smoothstep(0.0, 0.25, near));
       col = mix(col, shallow, smoothstep(0.25, 0.55, near));

@@ -1015,7 +1015,7 @@ async function start() {
       for (const m of (treeGroup.userData.far as THREE.Group).children) { const c = m.userData.cell as [number, number]; m.visible = farTree > 0 && Math.hypot(c[0] - px, c[1] - pz) < farTree + 680; }   // (none at all over 500 m)
       nbrs?.update(px, pz, far, treeR + 170, far + 400, plane.flying && plane.above > 500 ? 0 : far, [tcx, tcz]);
       nbrs?.treeDetail(fine, farOff);
-      sharp?.update(px, pz, plane.flying && plane.above > 350);
+      sharp?.update(px, pz, plane.flying);   // any height: low over the coast the next piece's ground may not be in yet, and the far land's 40 m picture smears there (was above 350 m only)
       for (const gr of smallStuff) for (const o of gr.children) o.visible = Math.hypot(o.position.x - px, o.position.z - pz) < near || o.position.lengthSq() === 0;
     }
     // the squares of houses and ground coming into view: one at a time, nearest first, while the frame has time (phones:
