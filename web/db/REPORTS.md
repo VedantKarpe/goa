@@ -1,6 +1,6 @@
 # "Does this look right?" — accuracy reports from players (17 Dec 2026)
 
-Status: **built and tested locally; off on the live site until the Turnstile key is set** (section 8). Players tell us when a place or building in the game doesn't match real Goa; the
+Status: **live since 17 Dec 2026** (Turnstile widget "Virtual Goa reports", Managed). Players tell us when a place or building in the game doesn't match real Goa; the
 reports become a fix list in the admin. Same rules as the rest of the backend (README.md): public data only, nothing
 about who sent it, static files first, free tier only. No points or rewards for reporting.
 

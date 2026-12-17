@@ -6,7 +6,7 @@
 import { REAL } from '../world/look';
 
 /** Turnstile's public site key for the live site (Cloudflare dashboard → Turnstile). Empty: reports stay hidden there. */
-const SITE_KEY = '';
+const SITE_KEY = '0x4AAAAAAGzuoOrhtvrK0fUk';
 const LOCAL = ['127.0.0.1', 'localhost'].includes(location.hostname);
 const KEY = LOCAL ? '1x00000000000000000000BB' : SITE_KEY;   // on this machine: Turnstile's invisible always-pass test key
 
