@@ -55,6 +55,40 @@ function kerbMesh(P: number[], I: number[], U: number[], Tn: number[]): THREE.Me
   const m = new THREE.Mesh(geo, mat); m.receiveShadow = true; m.renderOrder = 4; return m;
 }
 
+/** Country tracks and earth paths (the user's photos, 17 Dec 2026): packed red-orange laterite, a track with two
+ *  wheel ruts and a strip of grass down its middle, both with grassy verges fading into the ground. `side` runs -1..1
+ *  across the ribbon; kind 0 a track, 1 a path. */
+let trackMat: THREE.MeshLambertMaterial | null = null;
+function trackMesh(P: number[], I: number[], S: number[]): THREE.Mesh {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.setAttribute('side', new THREE.Float32BufferAttribute(S, 2)); geo.setIndex(I); geo.computeVertexNormals();
+  const mat = trackMat ??= (() => {
+    const m = new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+    m.onBeforeCompile = sh => {
+      sh.vertexShader = 'attribute vec2 side; varying vec2 vSide; varying vec3 vTw;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvSide = side; vTw = (modelMatrix * vec4(position, 1.0)).xyz;');
+      sh.fragmentShader = `varying vec2 vSide; varying vec3 vTw;
+float tH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float tN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(tH(i), tH(i + vec2(1, 0)), f.x), mix(tH(i + vec2(0, 1)), tH(i + vec2(1, 1)), f.x), f.y); }
+` + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+        float a = abs(vSide.x), n = tN(vTw.xz * 0.7), n2 = tN(vTw.xz * 2.3 + 7.0), wob = (n - 0.5) * 0.16;
+        vec3 earth = mix(vec3(0.66, 0.34, 0.18), vec3(0.58, 0.29, 0.16), tN(vTw.xz * 0.12)) * (0.88 + 0.16 * n2);   // packed red-orange laterite
+        vec3 grass = mix(vec3(0.28, 0.40, 0.13), vec3(0.40, 0.44, 0.17), n) * (0.85 + 0.25 * n2);
+        float g;
+        if (vSide.y < 0.5) {   // a track: verges, two ruts, the grass strip down the middle
+          float rut = smoothstep(0.62, 0.5, abs(a - 0.42 + wob));   // (each rut about 1.1 m wide, 1.8 m apart)
+          earth *= 1.0 - 0.12 * smoothstep(0.2, 0.0, abs(a - 0.42));   // worn darker down the wheel lines
+          g = 1.0 - rut; g = max(g, smoothstep(0.12, 0.05, a + wob * 0.5) * 0.9);
+        } else g = smoothstep(0.55, 0.85, a + wob);   // a path: one trodden line, grass at its edges
+        diffuseColor.rgb = mix(earth, grass, clamp(g, 0.0, 1.0));
+        diffuseColor.a = 1.0 - smoothstep(0.78, 1.0, a + wob * 0.6);   // the verges melt into the ground`);
+    };
+    m.customProgramCacheKey = () => 'country-track';
+    return m;
+  })();
+  const me = new THREE.Mesh(geo, mat); me.receiveShadow = true; me.renderOrder = 1; return me;
+}
+
 /** The road materials, one of each (shared by every square of road, here and in the neighbouring pieces). */
 const mats = new Map<string, THREE.MeshLambertMaterial>();
 function meshOf(P: number[], I: number[], color: number, offset: number, look?: Parameters<typeof wear>[1], solid = false): THREE.Mesh {
@@ -136,7 +170,7 @@ export function* roadSteps(d: PanjimData, g: Ground, part: RoadPart = {}): Gener
   const group = new THREE.Group(); group.name = 'roads';
   const all = !part.roads && !part.paths, drawRoad = (i: number) => all || !!part.roads?.has(i), drawPath = (i: number) => all || !!part.paths?.has(i);
   const wantSegs = part.segs !== false, wantBollards = part.bollards !== false;
-  const pave: number[] = [], paveI: number[] = [], asph: number[] = [], asphI: number[] = [], path: number[] = [], pathI: number[] = [], dash: number[] = [], dashI: number[] = [], yel: number[] = [], yelI: number[] = [], kerb: number[] = [], kerbI: number[] = [], green: number[] = [], greenI: number[] = [], kb: number[] = [], kbI: number[] = [], kbU: number[] = [], bAs: number[] = [], bAsI: number[] = [], bPv: number[] = [], bPvI: number[] = [], kbT: number[] = [], bollards: THREE.Matrix4[] = [];
+  const pave: number[] = [], paveI: number[] = [], asph: number[] = [], asphI: number[] = [], path: number[] = [], pathI: number[] = [], dash: number[] = [], dashI: number[] = [], yel: number[] = [], yelI: number[] = [], kerb: number[] = [], kerbI: number[] = [], green: number[] = [], greenI: number[] = [], kb: number[] = [], kbI: number[] = [], kbU: number[] = [], bAs: number[] = [], bAsI: number[] = [], bPv: number[] = [], bPvI: number[] = [], kbT: number[] = [], bollards: THREE.Matrix4[] = [], trk: number[] = [], trkI: number[] = [], trkS: number[] = [];
   const segs: Seg[] = [];
   const { grid, pair, profiles } = preps.get(d) ?? (yield* prepSteps(d, g)), C = 25;
   const onOther = (x: number, z: number, self: number) => {
@@ -234,7 +268,9 @@ export function* roadSteps(d: PanjimData, g: Ground, part: RoadPart = {}): Gener
     if (!wantSegs && !drawPath(fpn - 1)) continue;
     const line = pts(f).map(([x, y]) => [x * T, y * T] as [number, number]);
     if (line.length < 2) continue;
-    if (drawPath(fpn - 1)) ribbon(line, 2.2, g, 0.16, (flags & 2) ? Math.max(4, g.heightAt(...line[0]) + 0.3) : null, path, pathI);
+    // a track (highway=track) or an earth path (highway=path), off the bridges: red laterite earth (country tracks)
+    if (drawPath(fpn - 1)) { if (NEW_LOOK && (flags & 12) && !(flags & 3)) { const n0 = trk.length / 3; ribbon(line, (flags & 4) ? 4.2 : 2.0, g, 0.14, null, trk, trkI); for (let q = n0; q < trk.length / 3; q++) trkS.push(q % 2 ? 1 : -1, (flags & 4) ? 0 : 1); }
+      else ribbon(line, 2.2, g, 0.16, (flags & 2) ? Math.max(4, g.heightAt(...line[0]) + 0.3) : null, path, pathI); }
     if (wantSegs) for (let i = 1; i < line.length; i++) segs.push({ ax: line[i - 1][0], az: line[i - 1][1], bx: line[i][0], bz: line[i][1], half: 1.6, deck: null });
   }
   yield;
@@ -244,6 +280,7 @@ export function* roadSteps(d: PanjimData, g: Ground, part: RoadPart = {}): Gener
     [dash, dashI, NEW_LOOK ? 0xfbf8f0 : 0xf2efe6, 3, 'paint'], [yel, yelI, 0xf2c230, 3, 'paint'], [kerb, kerbI, 0xe2dccd, 4, undefined], [green, greenI, 0x5e9440, 5, undefined]];
   for (const [P, I, col, off, look] of layers) if (I.length) group.add(meshOf(P, I, col, off, look));
   if (kbI.length) group.add(kerbMesh(kb, kbI, kbU, kbT));
+  if (trkI.length) group.add(trackMesh(trk, trkI, trkS));
   yield;
   // bridge decks: solid (they write depth), so the streets, markings and kerbs under a flyover do not show through it
   for (const [P, I, col] of [[bPv, bPvI, NEW_LOOK ? 0xcfc6b4 : 0xa65a46], [bAs, bAsI, NEW_LOOK ? 0x6a6c71 : 0x5c5e62]] as [number[], number[], number][]) {

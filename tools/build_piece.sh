@@ -40,6 +40,7 @@ PY
   python tools/finish_piece.py $NAME
   python tools/civic_tags.py $NAME   # the public buildings: what OpenStreetMap says each is, its levels, height, roof (reads the download)
   python tools/osm_terrain.py $NAME   # the ground's shape from OpenStreetMap: cliffs, embankments, cuttings, long tunnels, bridge=no
+  python tools/country_tags.py $NAME   # the countryside: salt pans, upland fields and hill paddy, streams in the woods, tracks and earth paths
   rm -f data/$NAME.osm.json data/$NAME.elev.json data/$NAME.overture.json data/$NAME.map.json data/$NAME.real.json data/$NAME.shops.json data/$NAME.sights.json
   echo "$NAME: $(du -h web/public/data/goa/$NAME.json | cut -f1), $(( $(date +%s) - T0 ))s"
 done

@@ -8,6 +8,7 @@ import type { StreetIndex } from './roads';
 import { NEW_LOOK, REAL } from './look';
 import { modelGeo, modelCards } from './models';
 import { seaDistance, BEACH_WIDTH } from './beachSand';
+import { hasCountry, saltAt, farmAt, saltScenery, saltHeapGeo } from './country';
 
 function tinted(geo: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
   const c = new THREE.Color(hex), n = geo.attributes.position.count, a = new Float32Array(n * 3);
@@ -392,7 +393,7 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
   // on or as a block of a neighbouring one (a running sequence gave a different forest each way: it changed as you flew over)
   const [ox, oz] = origin, tx0 = Math.round(ox / T), tz0 = Math.round(oz / T);
   const H = (X: number, Z: number, salt: number) => hash3(Math.round((X + ox) * 10), Math.round((Z + oz) * 10), salt) / 4294967296;
-  let calls = 0;
+  let calls = 0; const country = hasCountry(d);
   const spots = function* (letter: string, per: number): Generator<void, [number, number][]> {
     const out: [number, number][] = [], salt = 1000 + calls++;   // (the calls come in the same order every time)
     for (let y = 0; y < d.H; y++) for (let x = 0; x < d.W; x++) {
@@ -401,7 +402,7 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
       const rnd = stream(hash3(x + tx0, y + tz0, salt));   // this tile's own
       for (let k = 0; k < Math.floor(per + rnd()); k++) {
         const X = (x + rnd()) * T, Z = (y + rnd()) * T;
-        if (!bi.solid(X, Z, 3) && !si.at(X, Z)) out.push([X, Z]);
+        if (!bi.solid(X, Z, 3) && !si.at(X, Z) && !(country && (saltAt(d, X, Z) || (letter === 'G' && farmAt(d, X, Z))))) out.push([X, Z]);   // (no trees out in the salt pans or the fields)
       }
     }
     return out;
@@ -452,6 +453,11 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
   // coconut palms over the open ground and along the sand, flowering bushes in the gardens
   yield* palms([...(yield* spots('G', 0.35)), ...(yield* spots('S', 0.06)), ...(yield* spots('B', 0.06))], [0.9, 1.25]); yield;   // a few palms on the sand: Miramar is open beach, casuarinas behind it
   yield* place(bushGeo(), (yield* spots('G', 0.9)), [0.8, 1.2]); yield;
+  if (NEW_LOOK && country) {   // the salt pans: coconut palms along their edges, white heaps of raked salt on the bunds
+    const sc = saltScenery(d, g, origin);
+    if (sc.palms.length) { yield* palms(sc.palms.filter(([X, Z]) => !bi.solid(X, Z, 3) && !si.at(X, Z)), [0.9, 1.25]); yield; }
+    if (sc.heaps.length) { yield* place(saltHeapGeo(), sc.heaps.filter(([X, Z]) => !bi.solid(X, Z, 10)).map(([X, Z, k]) => [X, Z, k * 6.28] as [number, number, number]), [0.7, 1.3], false, new THREE.MeshLambertMaterial({ vertexColors: true })); yield; }
+  }
   // the casuarina belt along the back of every beach, leaning inland, and the creeper-covered dune in front of it
   if (NEW_LOOK) {
     const sandy = (c: string | undefined) => c === 'S' || c === 'B';

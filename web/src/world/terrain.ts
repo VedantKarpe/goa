@@ -6,6 +6,7 @@ import { LazyChunks } from './lazy';
 import { Ground, T, WATER_Y, pts, inPoly, type PanjimData } from './data';
 import { NEW_LOOK, HORIZON, PAINTED } from './look';
 import { goaMap } from './goaPic';
+import { COUNTRY_GLSL, COUNTRY_FRAG, BROOK_FRAG, hasCountry, saltAt, farmAt, brookAt } from './country';
 
 const TILE_COL: Record<string, [number, number, number]> = {
   G: [0.22, 0.38, 0.15], L: [0.22, 0.38, 0.15], R: [0.22, 0.38, 0.15], P: [0.44, 0.56, 0.28],
@@ -119,7 +120,8 @@ export function buildTerrain(d: PanjimData, g: Ground, solidAt: (X: number, Z: n
   const geo = new THREE.PlaneGeometry(cw * T, chh * T, cw * SUB, chh * SUB);
   geo.rotateX(-Math.PI / 2);                     // lie flat: the plane's rows run along +Z (south)
   geo.translate((i0 + cw / 2) * T, 0, (j0 + chh / 2) * T);
-  const pos = geo.attributes.position as THREE.BufferAttribute, col = new Float32Array(pos.count * 3), aoc = new Float32Array(pos.count), wpk = new Float32Array(pos.count), wfl = new Float32Array(pos.count * 2), sdw = new Float32Array(pos.count * 2), pmg = new Float32Array(pos.count * 2);
+  const pos = geo.attributes.position as THREE.BufferAttribute, col = new Float32Array(pos.count * 3), aoc = new Float32Array(pos.count), wpk = new Float32Array(pos.count), wfl = new Float32Array(pos.count * 2), sdw = new Float32Array(pos.count * 2), pmg = new Float32Array(pos.count * 2), cty = new Float32Array(pos.count * 4);
+  const country = NEW_LOOK && hasCountry(d);
   const SAND: [number, number, number] = [0.80, 0.70, 0.48];
   for (let v = 0; v < pos.count; v++) {
     if (v % 300 === 299) yield;
@@ -165,6 +167,11 @@ export function buildTerrain(d: PanjimData, g: Ground, solidAt: (X: number, Z: n
       const pk2 = (a: number, b2: number, ch: string) => d.rows[bj + b2][bi + a] === ch ? 1 : 0, bl = (ch: string) => (pk2(0, 0, ch) * (1 - u2) + pk2(1, 0, ch) * u2) * (1 - v2) + (pk2(0, 1, ch) * (1 - u2) + pk2(1, 1, ch) * u2) * v2;
       pmg[v * 2] = bl('P'); pmg[v * 2 + 1] = bl('M');
     }
+    if (country) { // the countryside from OpenStreetMap (world/country.ts): salt pans (not in the yards: OpenStreetMap's outlines take in houses at Batim), fields up on the land, streams in the woods
+      const sa = saltAt(d, X, Z) && groundShade.at(X, Z) > 0.99 ? 1 : 0, fk = sa ? 0 : farmAt(d, X, Z);
+      cty[v * 4] = sa; cty[v * 4 + 1] = fk === 1 ? 1 : 0; cty[v * 4 + 2] = fk === 2 ? 1 : 0; cty[v * 4 + 3] = brookAt(d, X, Z);
+      if (sa || fk) { pmg[v * 2] = 0; pmg[v * 2 + 1] *= 1 - sa; }   // (not a khazan: its own fields)
+    }
     { // a pond or tank up on the land: its water drawn on the ground (the sea's water sheet lies far below it)
       const pw = (a: number, b2: number) => g.wet[(bj + b2) * W + bi + a] === 2 ? 1 : 0, pk = (pw(0, 0) * (1 - u2) + pw(1, 0) * u2) * (1 - v2) + (pw(0, 1) * (1 - u2) + pw(1, 1) * u2) * v2;
       if (pk > 0) { const k3 = pk * 0.85; r0 += (0.2 - r0) * k3; g0 += (0.36 - g0) * k3; b0 += (0.36 - b0) * k3; }   // (a calm, green-tinged pond or wet field)
@@ -179,7 +186,7 @@ export function buildTerrain(d: PanjimData, g: Ground, solidAt: (X: number, Z: n
     aoc[v] = groundShade.at(X, Z);   // soft shadow pooling at the foot of walls (applied last, in the shader)
     col[v * 3] = r0 * hk * jit; col[v * 3 + 1] = g0 * hk * jit; col[v * 3 + 2] = b0 * hk * jit;
   }
-  geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.setAttribute('aoc', new THREE.BufferAttribute(aoc, 1)); geo.setAttribute('wpk', new THREE.BufferAttribute(wpk, 1)); geo.setAttribute('wfl', new THREE.BufferAttribute(wfl, 2)); geo.setAttribute('sdw', new THREE.BufferAttribute(sdw, 2)); geo.setAttribute('pmg', new THREE.BufferAttribute(pmg, 2));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.setAttribute('aoc', new THREE.BufferAttribute(aoc, 1)); geo.setAttribute('wpk', new THREE.BufferAttribute(wpk, 1)); geo.setAttribute('wfl', new THREE.BufferAttribute(wfl, 2)); geo.setAttribute('sdw', new THREE.BufferAttribute(sdw, 2)); geo.setAttribute('pmg', new THREE.BufferAttribute(pmg, 2)); geo.setAttribute('cty', new THREE.BufferAttribute(cty, 4));
   geo.computeVertexNormals();
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
@@ -259,13 +266,13 @@ function groundDetail(mat: THREE.MeshLambertMaterial, sat: SatRef | null) {
     sh.uniforms.uTime = waterTime; sh.uniforms.uRing = ringFade;
     sh.uniforms.uSat = { value: st?.tex ?? null }; sh.uniforms.uSatOn = st?.on ?? { value: 0 };
     sh.uniforms.uSatXf = { value: new THREE.Vector4(sat?.ox ?? 0, sat?.oz ?? 0, sat?.w ?? 1, sat?.h ?? 1) };
-    sh.vertexShader = 'attribute float aoc; attribute float wpk; uniform vec4 uSatXf; varying vec2 vSatUv; attribute vec2 wfl; attribute vec2 sdw; attribute vec2 pmg; varying vec2 vPm; varying vec2 vSd; varying float vAo; varying float vWp; varying vec2 vFl; varying vec3 vGW; varying vec3 vGN;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vAo = aoc; vWp = wpk; vFl = wfl; vSd = sdw; vPm = pmg; vSatUv = (position.xz + uSatXf.xy) / uSatXf.zw; vGW = (modelMatrix * vec4(position, 1.0)).xyz; vGN = normalize(mat3(modelMatrix) * normal);');
-    sh.fragmentShader = `uniform vec3 uRing; uniform sampler2D uSat; uniform float uSatOn; uniform vec4 uSatXf; varying vec2 vSatUv; varying vec2 vPm; varying vec2 vSd; varying float vAo; varying float vWp; varying vec2 vFl; varying vec3 vGW; varying vec3 vGN; uniform float uTime;
+    sh.vertexShader = 'attribute float aoc; attribute float wpk; uniform vec4 uSatXf; varying vec2 vSatUv; attribute vec2 wfl; attribute vec2 sdw; attribute vec2 pmg; varying vec2 vPm; attribute vec4 cty; varying vec4 vCt; varying vec2 vSd; varying float vAo; varying float vWp; varying vec2 vFl; varying vec3 vGW; varying vec3 vGN;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vAo = aoc; vWp = wpk; vFl = wfl; vSd = sdw; vPm = pmg; vCt = cty; vSatUv = (position.xz + uSatXf.xy) / uSatXf.zw; vGW = (modelMatrix * vec4(position, 1.0)).xyz; vGN = normalize(mat3(modelMatrix) * normal);');
+    sh.fragmentShader = `uniform vec3 uRing; uniform sampler2D uSat; uniform float uSatOn; uniform vec4 uSatXf; varying vec2 vSatUv; varying vec2 vPm; varying vec4 vCt; varying vec2 vSd; varying float vAo; varying float vWp; varying vec2 vFl; varying vec3 vGW; varying vec3 vGN; uniform float uTime;
 float gh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float gn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(gh(i), gh(i + vec2(1, 0)), f.x), mix(gh(i + vec2(0, 1)), gh(i + vec2(1, 1)), f.x), f.y); }
 float gfbm(vec2 p) { return gn(p) * 0.5 + gn(p * 2.03) * 0.25 + gn(p * 4.01) * 0.125 + gn(p * 8.0) * 0.0625; }
-${KHAZAN_GLSL}` + sh.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+${KHAZAN_GLSL}${COUNTRY_GLSL}` + sh.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
       if (uRing.z > 0.0) {   // dissolving into the map picture towards the edge of the detailed land (a fine dither: no seam)
         float fk = smoothstep(uRing.z * 0.72, uRing.z * 0.98, length(vGW.xz - uRing.xy));
         if (fk > 0.0 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < fk) discard;
@@ -349,6 +356,7 @@ ${KHAZAN_GLSL}` + sh.fragmentShader.replace('#include <clipping_planes_fragment>
         vec3 mg = mix(vec3(0.07, 0.17, 0.08), vec3(0.13, 0.24, 0.10), gfbm(vGW.xz * 0.08 + 31.0)) * (0.85 + 0.3 * fine);
         col = mix(col, mg, smoothstep(0.02, 0.45, vPm.y));
       }
+      ${COUNTRY_FRAG}
       // the beach: grains and wind ripples in the dry sand, the tracks of feet and tyres; down by the sea the strip the
       // waves wash over, darker and shining with the sky (Miramar, Calangute, Palolem in photographs)
       if (vSd.x > 0.01) {
@@ -398,6 +406,7 @@ ${KHAZAN_GLSL}` + sh.fragmentShader.replace('#include <clipping_planes_fragment>
           wcol = mix(vec3(0.30, 0.36, 0.22), vec3(0.06, 0.26, 0.22), smoothstep(0.55, 0.9, vWp)) * (0.96 + 0.08 * step(0.55, rip));
           float rimE = vWp + (gn(vGW.xz * 0.2 + uTime * 0.1) - 0.5) * 0.08;
           wcol = mix(wcol, vec3(0.62, 0.66, 0.6), 0.7 * (1.0 - smoothstep(0.56, 0.6, rimE)));
+          ${BROOK_FRAG}
         }` : ''}
         col = mix(col, wcol * mix(vec3(0.7), vec3(1.0), vAo), wat);
       }
