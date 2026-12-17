@@ -111,7 +111,7 @@ curl -X PUT https://virtual-goa.pages.dev/api/admin/events/feast-st-francis-2027
 5. Fill in `[vars]` in `web/wrangler.toml` (it is the source of the site's settings), then deploy:
    - `ACCESS_TEAM` = the team name
    - `ACCESS_AUD` = the AUD tag
-   - `ADMIN_EMAILS` = the owner's email (comma-separated if there are more)
+   - the owner's email goes in as a secret instead (not in the code): `npx wrangler@4 pages secret put ADMIN_EMAILS --project-name virtual-goa` (comma-separated if there are more)
    - `ADMIN_TOKENS` = `<Client ID>=goa-agent`
 
 ## Editing without the admin page
@@ -134,8 +134,7 @@ The admin page is then at http://127.0.0.1:8788/admin/.
 ## Live (since 17 Dec 2026)
 
 - **Database:** `goa-public` (D1, APAC), loaded from `seed.sql`, attached to the site as `DB` in `web/wrangler.toml`.
-- **Access: not set up yet.** Until the steps above are done, `/admin` opens but can't load or save anything, and every
-  write is refused.
+- **Access:** team `virtualgoa`, application "Virtual Goa admin", owner sign-in by email code. Agents: not set up yet
 - **To rebuild the live data from the files**, run both of these; they replace everything, change log included:
   1. `npx wrangler@4 d1 execute goa-public --remote --file db/schema.sql`
   2. the same with `db/seed.sql`

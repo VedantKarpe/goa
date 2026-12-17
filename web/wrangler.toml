@@ -11,10 +11,11 @@ database_name = "goa-public"
 database_id = "5fe2530f-cad9-462f-b104-3ad3686e5be3"
 
 # Cloudflare Access for /admin and /api/admin (functions/_lib/auth.js). Until these are filled in, every write is
-# refused. None of them is secret: the team name, the Access application's audience tag, the owner's email, and the
-# agents' service-token Client IDs ("<client id>=<name>"). The service tokens' secrets never go here.
+# refused. None of these is secret: the team name, the Access application's audience tag, and the agents' service-token
+# Client IDs ("<client id>=<name>"). The owner's email (ADMIN_EMAILS) is a Cloudflare secret, set with
+# `npx wrangler@4 pages secret put ADMIN_EMAILS --project-name virtual-goa`, so it is not in the code; the service
+# tokens' secrets never go anywhere here.
 [vars]
-ACCESS_TEAM = ""
-ACCESS_AUD = ""
-ADMIN_EMAILS = ""
+ACCESS_TEAM = "virtualgoa"
+ACCESS_AUD = "3db657132ccc2db7bfe83e2e5b7b5ce2563410dbf6f02175b6486f133ee0299d"
 ADMIN_TOKENS = ""
