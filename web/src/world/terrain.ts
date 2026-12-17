@@ -70,11 +70,19 @@ export interface SatRef { key: string; ox: number; oz: number; w: number; h: num
 // the satellite pictures of the ground (Copernicus Sentinel-2, 7 February 2026, 10 m a pixel: public/data/sat), one per
 // piece, loaded once and shared by every square of ground on it
 const satCache = new Map<string, { tex: THREE.Texture; on: { value: number } }>();
+/** A piece's picture has come (main.ts sends it to the graphics card then, not on first sight). */
+export const satHooks = { loaded: (_t: THREE.Texture) => {} };
 export function satTexture(key: string) {
   let s = satCache.get(key);
   if (!s) {
     const on = { value: 0 };
-    const tex = new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}data/sat/${key}.jpg`, () => { on.value = 1; }, undefined, () => { on.value = 0; });
+    const url = `${import.meta.env.BASE_URL}data/sat/${key}.jpg`;
+    let tex: THREE.Texture;
+    if (typeof createImageBitmap === 'function') {   // decoded off the main thread, and handed to the card on arrival: decoded and
+      // sent on first sight, the next piece's picture was a quarter-second frame flying into it (17 Dec 2026)
+      tex = new THREE.Texture(); tex.flipY = false;
+      new THREE.ImageBitmapLoader().setOptions({ imageOrientation: 'flipY' }).load(url, bmp => { tex.image = bmp; tex.needsUpdate = true; on.value = 1; satHooks.loaded(tex); }, undefined, () => { on.value = 0; });
+    } else tex = new THREE.TextureLoader().load(url, () => { on.value = 1; }, undefined, () => { on.value = 0; });
     tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 16;   // (the most the card allows: seen at a slant from a plane, the land stays sharp)
     satCache.set(key, s = { tex, on });
   }
