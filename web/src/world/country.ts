@@ -186,3 +186,58 @@ export const BROOK_FRAG = `if (vCt.w > 0.02) {
             bw = mix(bw, vec3(0.70, 0.76, 0.74), 0.06 + fres * 0.4);   // (a film of water over the bed, the sky in it)
             wcol = mix(wcol, bw, vCt.w * smoothstep(0.5, 0.6, vWp));
           }`;
+
+/** The pans' mud bunds as real ridges (17 Dec 2026: the user, 'salt pans are looking 2D'): along every edge of every
+ *  pan the ground's pattern draws, a low bank of wet mud about 0.4 m high, 1.6 m across at the foot and 0.7 m on top,
+ *  following the ground. One mesh to a 240 m square of all Goa (shown and hidden with the trees). Positions in this
+ *  map's metres; `world` is where the map's corner lies in all of Goa; `ok` keeps them off houses and roads. */
+export function saltBunds(d: PanjimData, g: Ground, world: [number, number], ok: (x: number, z: number) => boolean): THREE.Mesh[] {
+  const [ox, oz] = world, C = 240, HI = 0.4, TOP = 0.35, FOOT = 0.8;
+  const squares = new Map<number, { p: number[]; c: number[] }>(), done = new Set<string>();
+  const mine = (x: number, z: number) => x >= 0 && z >= 0 && x < d.W * T && z < d.H * T;
+  const toWorld = (bx: number, bz: number, pa: number, qx: number, qz: number): [number, number] => {
+    const c = Math.cos(pa), s = Math.sin(pa); return [c * qx - s * qz + bx * 480 - ox, s * qx + c * qz + bz * 480 - oz];
+  };
+  const wall = (a: [number, number], b: [number, number]) => {
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1]), nx = -(b[1] - a[1]) / L, nz = (b[0] - a[0]) / L, n = Math.max(1, Math.round(L / 7));   // (pans lie flat: two pieces to a 14 m edge, one to a 9 m)
+    const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2, k = (Math.floor((mx + ox) / C) + 2048) * 4096 + Math.floor((mz + oz) / C) + 2048;
+    let sq = squares.get(k); if (!sq) squares.set(k, sq = { p: [], c: [] });
+    const tone = 0.85 + h01(Math.round(mx), Math.round(mz), 11) * 0.3;
+    // the cross-section: foot, top, top, foot (four strips along the edge: two slopes and the top)
+    const off = [-FOOT, -TOP, TOP, FOOT], up = [0, HI, HI, 0], sh = [0.62, 1.0, 1.0, 0.62];   // (darker and wetter at the foot)
+    const P = (t: number, j: number): [number, number, number] => { const x = a[0] + (b[0] - a[0]) * t + nx * off[j], z = a[1] + (b[1] - a[1]) * t + nz * off[j]; return [x, g.heightAt(x, z) + up[j] - 0.05, z]; };
+    for (let i = 0; i < n; i++) for (let j = 0; j < 3; j++) {
+      const p00 = P(i / n, j), p10 = P((i + 1) / n, j), p01 = P(i / n, j + 1), p11 = P((i + 1) / n, j + 1);
+      for (const v of [p00, p01, p10, p10, p01, p11]) { sq.p.push(...v); }
+      const r = 0.215 * tone, gg = 0.165 * tone, bb = 0.12 * tone, s0 = sh[j], s1 = sh[j + 1];
+      for (const s of [s0, s1, s0, s0, s1, s1]) sq.c.push(r * s, gg * s, bb * s);
+    }
+  };
+  for (const f of d.salt ?? []) {
+    const tp = pts(f); let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9;
+    for (const [x, y] of tp) { x0 = Math.min(x0, x * T); x1 = Math.max(x1, x * T); z0 = Math.min(z0, y * T); z1 = Math.max(z1, y * T); }
+    for (let z = z0; z <= z1; z += 3) for (let x = x0; x <= x1; x += 3) {
+      if (!mine(x, z) || !inPoly(tp, x / T, z / T) || g.isWet(x, z)) continue;
+      const { q, pa, bx, bz } = saltCell(x + ox, z + oz), ci = Math.floor(q[0] / 14), cj = Math.floor(q[1] / 9);
+      if (done.has(`${bx},${bz},${ci},${cj}`)) continue; done.add(`${bx},${bz},${ci},${cj}`);
+      const cn = [toWorld(bx, bz, pa, ci * 14, cj * 9), toWorld(bx, bz, pa, ci * 14 + 14, cj * 9), toWorld(bx, bz, pa, ci * 14 + 14, cj * 9 + 9), toWorld(bx, bz, pa, ci * 14, cj * 9 + 9)];
+      const keys = [`${bx},${bz},h${ci},${cj}`, `${bx},${bz},v${ci + 1},${cj}`, `${bx},${bz},h${ci},${cj + 1}`, `${bx},${bz},v${ci},${cj}`];
+      for (let e = 0; e < 4; e++) {   // each edge once (shared by the pans either side); only where both ends are in the salt pan
+        if (done.has(keys[e])) continue; done.add(keys[e]);
+        const a = cn[e], b = cn[(e + 1) % 4];
+        if (!inPoly(tp, a[0] / T, a[1] / T) || !inPoly(tp, b[0] / T, b[1] / T) || !ok(a[0], a[1]) || !ok(b[0], b[1]) || g.isWet(a[0], a[1]) || g.isWet(b[0], b[1])) continue;
+        wall(a, b);
+      }
+    }
+  }
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true }), out: THREE.Mesh[] = [];
+  for (const [k, sq] of squares) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(sq.p, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(sq.c, 3));
+    geo.computeVertexNormals(); geo.computeBoundingSphere();
+    const m = new THREE.Mesh(geo, mat); m.name = 'salt bunds';
+    m.userData.cell = [(Math.floor(k / 4096) - 2048 + 0.5) * C - ox, ((k % 4096) - 2048 + 0.5) * C - oz];
+    m.visible = false; m.receiveShadow = true; m.castShadow = false; out.push(m);
+  }
+  return out;
+}

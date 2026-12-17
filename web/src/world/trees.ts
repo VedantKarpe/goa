@@ -8,7 +8,7 @@ import type { StreetIndex } from './roads';
 import { NEW_LOOK, REAL } from './look';
 import { modelGeo, modelCards } from './models';
 import { seaDistance, BEACH_WIDTH } from './beachSand';
-import { hasCountry, saltAt, farmAt, saltScenery, saltHeapGeo } from './country';
+import { hasCountry, saltAt, farmAt, saltScenery, saltHeapGeo, saltBunds } from './country';
 
 function tinted(geo: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
   const c = new THREE.Color(hex), n = geo.attributes.position.count, a = new Float32Array(n * 3);
@@ -456,6 +456,7 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
   if (NEW_LOOK && country) {   // the salt pans: coconut palms along their edges, white heaps of raked salt on the bunds
     const sc = saltScenery(d, g, origin);
     if (sc.palms.length) { yield* palms(sc.palms.filter(([X, Z]) => !bi.solid(X, Z, 3) && !si.at(X, Z)), [0.9, 1.25]); yield; }
+    for (const m of saltBunds(d, g, origin, (X, Z) => !bi.solid(X, Z, 2) && !si.at(X, Z))) group.add(m); yield;   // the bunds, raised
     if (sc.heaps.length) { yield* place(saltHeapGeo(), sc.heaps.filter(([X, Z]) => !bi.solid(X, Z, 10)).map(([X, Z, k]) => [X, Z, k * 6.28] as [number, number, number]), [0.7, 1.3], false, new THREE.MeshLambertMaterial({ vertexColors: true })); yield; }
   }
   // the casuarina belt along the back of every beach, leaning inland, and the creeper-covered dune in front of it
