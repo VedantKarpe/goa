@@ -104,7 +104,7 @@ export function buildTerrain(d: PanjimData, g: Ground, solidAt: (X: number, Z: n
   const geo = new THREE.PlaneGeometry(cw * T, chh * T, cw * SUB, chh * SUB);
   geo.rotateX(-Math.PI / 2);                     // lie flat: the plane's rows run along +Z (south)
   geo.translate((i0 + cw / 2) * T, 0, (j0 + chh / 2) * T);
-  const pos = geo.attributes.position as THREE.BufferAttribute, col = new Float32Array(pos.count * 3), aoc = new Float32Array(pos.count), wpk = new Float32Array(pos.count), wfl = new Float32Array(pos.count * 2), sdw = new Float32Array(pos.count * 2);
+  const pos = geo.attributes.position as THREE.BufferAttribute, col = new Float32Array(pos.count * 3), aoc = new Float32Array(pos.count), wpk = new Float32Array(pos.count), wfl = new Float32Array(pos.count * 2), sdw = new Float32Array(pos.count * 2), pmg = new Float32Array(pos.count * 2);
   const SAND: [number, number, number] = [0.80, 0.70, 0.48];
   for (let v = 0; v < pos.count; v++) {
     if (v % 300 === 299) yield;
@@ -146,6 +146,10 @@ export function buildTerrain(d: PanjimData, g: Ground, solidAt: (X: number, Z: n
       const s2 = Math.max(sa, sandy ? beach / 0.85 : 0);
       sdw[v * 2] = s2; sdw[v * 2 + 1] = sandy ? 1 - smooth(0.52, 0.8, land) : 0;   // the strip the waves wash over: dark, wet, shining
     }
+    { // how much paddy (khazan fields) and mangrove the map has here, blended like the colours: for the shader's patchwork
+      const pk2 = (a: number, b2: number, ch: string) => d.rows[bj + b2][bi + a] === ch ? 1 : 0, bl = (ch: string) => (pk2(0, 0, ch) * (1 - u2) + pk2(1, 0, ch) * u2) * (1 - v2) + (pk2(0, 1, ch) * (1 - u2) + pk2(1, 1, ch) * u2) * v2;
+      pmg[v * 2] = bl('P'); pmg[v * 2 + 1] = bl('M');
+    }
     { // a pond or tank up on the land: its water drawn on the ground (the sea's water sheet lies far below it)
       const pw = (a: number, b2: number) => g.wet[(bj + b2) * W + bi + a] === 2 ? 1 : 0, pk = (pw(0, 0) * (1 - u2) + pw(1, 0) * u2) * (1 - v2) + (pw(0, 1) * (1 - u2) + pw(1, 1) * u2) * v2;
       if (pk > 0) { const k3 = pk * 0.85; r0 += (0.2 - r0) * k3; g0 += (0.36 - g0) * k3; b0 += (0.36 - b0) * k3; }   // (a calm, green-tinged pond or wet field)
@@ -160,7 +164,7 @@ export function buildTerrain(d: PanjimData, g: Ground, solidAt: (X: number, Z: n
     aoc[v] = groundShade.at(X, Z);   // soft shadow pooling at the foot of walls (applied last, in the shader)
     col[v * 3] = r0 * hk * jit; col[v * 3 + 1] = g0 * hk * jit; col[v * 3 + 2] = b0 * hk * jit;
   }
-  geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.setAttribute('aoc', new THREE.BufferAttribute(aoc, 1)); geo.setAttribute('wpk', new THREE.BufferAttribute(wpk, 1)); geo.setAttribute('wfl', new THREE.BufferAttribute(wfl, 2)); geo.setAttribute('sdw', new THREE.BufferAttribute(sdw, 2));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.setAttribute('aoc', new THREE.BufferAttribute(aoc, 1)); geo.setAttribute('wpk', new THREE.BufferAttribute(wpk, 1)); geo.setAttribute('wfl', new THREE.BufferAttribute(wfl, 2)); geo.setAttribute('sdw', new THREE.BufferAttribute(sdw, 2)); geo.setAttribute('pmg', new THREE.BufferAttribute(pmg, 2));
   geo.computeVertexNormals();
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
@@ -236,8 +240,8 @@ function groundDetail(mat: THREE.MeshLambertMaterial, sat: SatRef | null) {
     sh.uniforms.uTime = waterTime;
     sh.uniforms.uSat = { value: st?.tex ?? null }; sh.uniforms.uSatOn = st?.on ?? { value: 0 };
     sh.uniforms.uSatXf = { value: new THREE.Vector4(sat?.ox ?? 0, sat?.oz ?? 0, sat?.w ?? 1, sat?.h ?? 1) };
-    sh.vertexShader = 'attribute float aoc; attribute float wpk; uniform vec4 uSatXf; varying vec2 vSatUv; attribute vec2 wfl; attribute vec2 sdw; varying vec2 vSd; varying float vAo; varying float vWp; varying vec2 vFl; varying vec3 vGW; varying vec3 vGN;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vAo = aoc; vWp = wpk; vFl = wfl; vSd = sdw; vSatUv = (position.xz + uSatXf.xy) / uSatXf.zw; vGW = (modelMatrix * vec4(position, 1.0)).xyz; vGN = normalize(mat3(modelMatrix) * normal);');
-    sh.fragmentShader = `uniform sampler2D uSat; uniform float uSatOn; uniform vec4 uSatXf; varying vec2 vSatUv; varying vec2 vSd; varying float vAo; varying float vWp; varying vec2 vFl; varying vec3 vGW; varying vec3 vGN; uniform float uTime;
+    sh.vertexShader = 'attribute float aoc; attribute float wpk; uniform vec4 uSatXf; varying vec2 vSatUv; attribute vec2 wfl; attribute vec2 sdw; attribute vec2 pmg; varying vec2 vPm; varying vec2 vSd; varying float vAo; varying float vWp; varying vec2 vFl; varying vec3 vGW; varying vec3 vGN;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vAo = aoc; vWp = wpk; vFl = wfl; vSd = sdw; vPm = pmg; vSatUv = (position.xz + uSatXf.xy) / uSatXf.zw; vGW = (modelMatrix * vec4(position, 1.0)).xyz; vGN = normalize(mat3(modelMatrix) * normal);');
+    sh.fragmentShader = `uniform sampler2D uSat; uniform float uSatOn; uniform vec4 uSatXf; varying vec2 vSatUv; varying vec2 vPm; varying vec2 vSd; varying float vAo; varying float vWp; varying vec2 vFl; varying vec3 vGW; varying vec3 vGN; uniform float uTime;
 float gh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float gn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(gh(i), gh(i + vec2(1, 0)), f.x), mix(gh(i + vec2(0, 1)), gh(i + vec2(1, 1)), f.x), f.y); }
@@ -288,6 +292,36 @@ float gfbm(vec2 p) { return gn(p) * 0.5 + gn(p * 2.03) * 0.25 + gn(p * 4.01) * 0
           pc *= 0.93 + 0.14 * fine;
           col = mix(col, pc, 0.85 * (1.0 - steep * 0.6));
         }` : ''}
+      }
+      // khazan paddy (the map's paddy tiles): a patchwork of plots, olive, ochre, brown and a few still green, in long
+      // strips between a fine grid of earth bunds, cut by the odd dark channel (Borim, Chorao, Divar from the air). The
+      // grid turns from block to block; its lines fade out where they would be finer than a pixel (17 Dec 2026)
+      if (vPm.x > 0.02) {
+        vec2 blk = floor(vGW.xz / 480.0);                                                  // each block of fields its own way (a grid
+        float pa = 0.45 + (gh(blk + 7.7) - 0.5) * 1.4;                                     // turned about the block's own corner: turned
+        vec2 q = mat2(cos(pa), -sin(pa), sin(pa), cos(pa)) * (vGW.xz - blk * 480.0);      // about the map's, it twisted into arcs)
+        vec2 cs = vec2(58.0, 21.0), cell = floor(q / cs), f = fract(q / cs);
+        float hh = gh(cell + 0.37), h2 = gh(cell * 1.7 + 9.1);
+        vec3 plot = hh < 0.34 ? vec3(0.27, 0.34, 0.14) : hh < 0.54 ? vec3(0.37, 0.38, 0.20) : hh < 0.68 ? vec3(0.44, 0.38, 0.20) : hh < 0.84 ? vec3(0.32, 0.26, 0.16) : vec3(0.19, 0.32, 0.11);
+        plot *= 0.9 + 0.2 * h2;
+        float pm = max(length(vec2(dFdx(q.x), dFdy(q.x))), length(vec2(dFdx(q.y), dFdy(q.y))));   // metres per pixel here
+        // far off a plot is a pixel or two: its own colour would shimmer in rings, so it melts into the fields' mean,
+        // broken only by the slow patches of greener and drier ground
+        vec3 mean = mix(vec3(0.27, 0.33, 0.15), vec3(0.37, 0.35, 0.19), gfbm(vGW.xz * 0.006 + 2.0));
+        vec2 cpx = fwidth(q / cs); plot = mix(plot, mean, smoothstep(0.22, 0.55, max(cpx.x, cpx.y)));   // (a plot under ~3 pixels across)
+        plot *= 1.0 + (0.12 * gn(vec2(q.x * 0.9, q.y * 0.08)) - 0.06) * (1.0 - smoothstep(0.4, 1.0, pm));   // furrows along the plot, only up close
+        vec2 ed = min(f, 1.0 - f) * cs;                                                    // metres to the plot's edge
+        float bund = (1.0 - smoothstep(0.5, 0.5 + max(0.8, pm), min(ed.x, ed.y))) * (1.0 - smoothstep(1.5, 4.0, pm));   // earth bunds, ~1 m, fading out before they alias
+        plot = mix(plot, vec3(0.22, 0.21, 0.13), bund * 0.7);
+        vec2 big = q / vec2(232.0, 168.0), fb = min(fract(big), 1.0 - fract(big)) * vec2(232.0, 168.0);   // channels every few plots
+        float chan = (1.0 - smoothstep(1.2, 1.2 + max(1.0, pm), min(fb.x, fb.y))) * step(0.45, gh(floor(big) + 3.3)) * (1.0 - smoothstep(3.0, 7.0, pm));
+        plot = mix(plot, vec3(0.16, 0.24, 0.21), chan * 0.85);
+        col = mix(col, plot, smoothstep(0.02, 0.5, vPm.x) * (1.0 - steep));
+      }
+      // mangroves along the creeks and river banks: a dark, deep green fringe, clumped
+      if (vPm.y > 0.02) {
+        vec3 mg = mix(vec3(0.07, 0.17, 0.08), vec3(0.13, 0.24, 0.10), gfbm(vGW.xz * 0.08 + 31.0)) * (0.85 + 0.3 * fine);
+        col = mix(col, mg, smoothstep(0.02, 0.45, vPm.y));
       }
       // the beach: grains and wind ripples in the dry sand, the tracks of feet and tyres; down by the sea the strip the
       // waves wash over, darker and shining with the sky (Miramar, Calangute, Palolem in photographs)
@@ -371,11 +405,12 @@ function newWater(d: PanjimData, g: Ground): THREE.MeshPhongMaterial {
   }
   const bd = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) bd[i] = Math.round(Math.min(1, bf[i]) * 255);
   const beachTex = new THREE.DataTexture(bd, W, H, THREE.RedFormat); beachTex.magFilter = beachTex.minFilter = THREE.LinearFilter; beachTex.needsUpdate = true;
+  const riverTex = riverness(g);
   const mat = new THREE.MeshPhongMaterial({ color: 0x1f6a86, specular: 0x4a5c66, shininess: 140 });
   mat.onBeforeCompile = sh => {
-    sh.uniforms.uTime = waterTime; sh.uniforms.uLand = { value: tex }; sh.uniforms.uSize = { value: new THREE.Vector2(d.W * T, d.H * T) }; sh.uniforms.uLake = { value: d.wl !== undefined ? 1 : 0 }; sh.uniforms.uWet = { value: wetTex }; sh.uniforms.uDry = { value: HORIZON ? 1 : 0 }; sh.uniforms.uBeach = { value: beachTex }; Object.assign(sh.uniforms, waterPast);
+    sh.uniforms.uTime = waterTime; sh.uniforms.uLand = { value: tex }; sh.uniforms.uSize = { value: new THREE.Vector2(d.W * T, d.H * T) }; sh.uniforms.uLake = { value: d.wl !== undefined ? 1 : 0 }; sh.uniforms.uWet = { value: wetTex }; sh.uniforms.uDry = { value: HORIZON ? 1 : 0 }; sh.uniforms.uBeach = { value: beachTex }; sh.uniforms.uRiver = { value: riverTex }; Object.assign(sh.uniforms, waterPast);
     sh.vertexShader = 'varying vec3 vW; varying vec2 vL;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vW = (modelMatrix * vec4(position, 1.0)).xyz; vL = position.xz;');   // vL: on the map itself (a block of the rest of Goa is moved into place)
-    sh.fragmentShader = `uniform float uTime; uniform sampler2D uLand; uniform vec2 uSize; uniform float uLake; uniform sampler2D uWet; uniform float uDry; uniform sampler2D uBeach; uniform vec4 uOpen; uniform sampler2D uPic; uniform float uPicOn; uniform vec4 uPicXf;
+    sh.fragmentShader = `uniform float uTime; uniform sampler2D uLand; uniform vec2 uSize; uniform float uLake; uniform sampler2D uWet; uniform float uDry; uniform sampler2D uBeach; uniform vec4 uOpen; uniform sampler2D uRiver; uniform sampler2D uPic; uniform float uPicOn; uniform vec4 uPicXf;
 varying vec3 vW; varying vec2 vL;
 float wh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float wn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -421,7 +456,14 @@ float waves(vec2 p) { return wn(p * 0.09 + vec2(uTime * 0.05, uTime * 0.02)) * 0
         float e = near + (wn(vW.xz * 0.18 + uTime * 0.12) - 0.5) * 0.10;
         float rim = smoothstep(0.66, 0.68, e);                                            // the band of foam on the shore
         float ring = smoothstep(0.585, 0.6, e) * (1.0 - smoothstep(0.62, 0.635, e)) * step(0.35, wn(vW.xz * 0.12 + uTime * 0.05));   // a broken line just off it
-        col = mix(col, vec3(0.97, 0.99, 1.0), max(rim, ring * 0.9));
+        // a river or creek (the Zuari at Borim, the Mandovi up past Old Goa): muddy olive-teal, as it is in Goa, and no
+        // painted surf along its mangrove banks; the open sea and the wide bays stay turquoise (17 Dec 2026)
+        float riv = texture2D(uRiver, cuv).r;
+        vec3 rc = mix(vec3(0.12, 0.24, 0.20), vec3(0.21, 0.33, 0.25), smoothstep(0.0, 0.35, near));
+        rc = mix(rc, vec3(0.34, 0.39, 0.25), smoothstep(0.35, 0.65, near));
+        rc *= 0.95 + 0.1 * step(0.55, wv) + 0.06 * (wn(vW.xz * 0.02 + uTime * 0.01) - 0.5);   // slow silt swirls
+        col = mix(col, rc, riv);
+        col = mix(col, vec3(0.97, 0.99, 1.0), max(rim, ring * 0.9) * (1.0 - riv));
       }` : ''}
       diffuseColor.rgb = col;`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
@@ -431,6 +473,32 @@ float waves(vec2 p) { return wn(p * 0.09 + vec2(uTime * 0.05, uTime * 0.02)) * 0
   };
   mat.customProgramCacheKey = () => PAINTED ? 'water-painted' : 'water-new';
   return mat;
+}
+
+/** How much each bit of water is a river or creek rather than the open sea (1 river, 0 sea), from how wide the water
+ *  gets within about 1.2 km: a channel a few hundred metres across is a river; the sea, and bays a few km wide, are not. */
+function riverness(g: Ground): THREE.DataTexture {
+  const { W, H } = g, BIG = 1e6, D = new Float32Array(W * H);
+  for (let i = 0; i < W * H; i++) D[i] = g.wet[i] === 1 ? BIG : 0;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (!D[i]) continue;   // distance to land, in tiles (chamfer, two passes)
+    if (x > 0) D[i] = Math.min(D[i], D[i - 1] + 1); if (y > 0) D[i] = Math.min(D[i], D[i - W] + 1);
+    if (x > 0 && y > 0) D[i] = Math.min(D[i], D[i - W - 1] + 1.414); if (x < W - 1 && y > 0) D[i] = Math.min(D[i], D[i - W + 1] + 1.414); }
+  for (let y = H - 1; y >= 0; y--) for (let x = W - 1; x >= 0; x--) { const i = y * W + x; if (!D[i]) continue;
+    if (x < W - 1) D[i] = Math.min(D[i], D[i + 1] + 1); if (y < H - 1) D[i] = Math.min(D[i], D[i + W] + 1);
+    if (x < W - 1 && y < H - 1) D[i] = Math.min(D[i], D[i + W + 1] + 1.414); if (x > 0 && y < H - 1) D[i] = Math.min(D[i], D[i + W - 1] + 1.414); }
+  // off the map's edge the water may go on: water touching the edge counts as wide (the sea runs off the map)
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (D[i] && (x === 0 || y === 0 || x === W - 1 || y === H - 1)) D[i] = Math.max(D[i], 40); }
+  // the widest water within ~1.2 km: a max over 4 x 4 blocks, then over 15 blocks each way
+  const S = 4, w = Math.ceil(W / S), h = Math.ceil(H / S); let M = new Float32Array(w * h);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const k = ((y / S) | 0) * w + ((x / S) | 0); M[k] = Math.max(M[k], D[y * W + x]); }
+  const R = 15; let T2 = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let m = 0; for (let k = Math.max(0, x - R); k <= Math.min(w - 1, x + R); k++) m = Math.max(m, M[y * w + k]); T2[y * w + x] = m; }
+  M = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let m = 0; for (let k = Math.max(0, y - R); k <= Math.min(h - 1, y + R); k++) m = Math.max(m, T2[k * w + x]); M[y * w + x] = m; }
+  const out = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) { const t = Math.max(0, Math.min(1, (M[i] - 18) / (34 - 18))); out[i] = Math.round((1 - t * t * (3 - 2 * t)) * 255); }   // half-width under ~360 m: river; over ~680 m: sea
+  const tex = new THREE.DataTexture(out, w, h, THREE.RedFormat); tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true;
+  return tex;
 }
 
 /** Rivers, canals and streams on a lake map (below the lake, or in the hills): a ribbon of water lying on the ground
