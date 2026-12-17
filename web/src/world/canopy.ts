@@ -35,6 +35,11 @@ vec3 canopy(vec3 c, vec3 t, vec3 wp) {
 }
 `;
 
+/** The map pictures' water (a flat blue) in the sea's slate blue, as from space: after the picture is read. */
+export function seaTone(sh: { fragmentShader: string }) {
+  sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.011, 0.058, 0.117), step(diffuseColor.g + 0.05, diffuseColor.b) * step(0.06, diffuseColor.b));');
+}
+
 /** Puts the canopy on a material: `after` is the fragment chunk the colour is final after; `texel` the map picture's pixel. */
 export function withCanopy(sh: { vertexShader: string; fragmentShader: string; uniforms: Record<string, { value: unknown }> }, after = '#include <map_fragment>', texel = 'texture2D(map, vMapUv).rgb') {
   sh.uniforms.uCanopy = canopyAmount;

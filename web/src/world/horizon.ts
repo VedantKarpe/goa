@@ -3,7 +3,7 @@
 // the sky, and the game is drawn over it: wherever the game has nothing (past the haze, past the map's edge) the
 // far hills and the sea show through, in the same haze.
 import * as THREE from 'three';
-import { withCanopy } from './canopy';
+import { withCanopy, seaTone } from './canopy';
 import { satTexture } from './terrain';
 import { T, type PanjimData } from './data';
 import { LIGHT } from './look';
@@ -11,7 +11,8 @@ import { goaMap } from './goaPic';
 
 interface Far { s: number; w: number; n: number; e: number; nx: number; ny: number; h: number[] }
 
-const SEA = new THREE.Color(0x2b7891), SHORE = new THREE.Color(0xa7a06a), LOW = new THREE.Color(0x6f9450), MID = new THREE.Color(0x527d43), HIGH = new THREE.Color(0x4d6e55);
+const SEA = new THREE.Color(0x1c4560),   // slate blue, as the Arabian Sea off Goa from space (was 0x2b7891)
+  SHORE = new THREE.Color(0xa7a06a), LOW = new THREE.Color(0x6f9450), MID = new THREE.Color(0x527d43), HIGH = new THREE.Color(0x4d6e55);
 
 export async function buildHorizon(d: PanjimData): Promise<THREE.Group | null> {
   let f: Far;
@@ -56,6 +57,7 @@ export async function buildHorizon(d: PanjimData): Promise<THREE.Group | null> {
       sh.vertexShader = 'attribute float aLit; varying float vLit;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vLit = aLit;');
       sh.fragmentShader = 'varying float vLit;\n' + sh.fragmentShader.replace('#include <map_fragment>', '').replace('#include <color_fragment>', `
         vec4 goaC = texture2D(map, vMapUv);
+        goaC.rgb = mix(goaC.rgb, vec3(0.011, 0.058, 0.117), step(goaC.g + 0.05, goaC.b) * step(0.06, goaC.b));   // the picture's sea in the sea's slate
         float inGoa = step(0.0, vMapUv.x) * step(vMapUv.x, 1.0) * step(0.0, vMapUv.y) * step(vMapUv.y, 1.0) * step(0.18, goaC.r + goaC.g + goaC.b);
         diffuseColor.rgb *= mix(vColor, goaC.rgb * vLit, inGoa);`);
       withCanopy(sh, 'diffuseColor.rgb *= mix(vColor, goaC.rgb * vLit, inGoa);', 'goaC.rgb * inGoa');   // the woods with their crowns, matching the 3D trees where they meet
@@ -121,7 +123,7 @@ export function buildOverview(d: PanjimData, g: { groundAt(x: number, z: number)
   // the map picture's paint (17 Dec 2026: the user's satellite references)
   const st = satKey ? satTexture(satKey) : null;
   om.onBeforeCompile = sh => {
-    withCanopy(sh);
+    withCanopy(sh); seaTone(sh);
     if (!st) return;
     sh.uniforms.uSat = { value: st.tex }; sh.uniforms.uSatOn = st.on; sh.uniforms.uSatWH = { value: new THREE.Vector2(d.W * T, d.H * T) };
     sh.fragmentShader = 'uniform sampler2D uSat; uniform float uSatOn; uniform vec2 uSatWH;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>

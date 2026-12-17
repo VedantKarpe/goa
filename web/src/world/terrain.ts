@@ -469,9 +469,12 @@ float waves(vec2 p) { return wn(p * 0.09 + vec2(uTime * 0.05, uTime * 0.02)) * 0
         col = mix(col, mix(col, vec3(0.34, 0.6, 0.56), 0.4), zone * bch * 0.6);
         col = mix(col, vec3(0.93, 0.96, 0.95), clamp(surf * 1.1, 0.0, 0.9));
       }
-      ${PAINTED ? `{   // the painted test: saturated turquoise, deeper blue out at sea, and solid painted foam hugging the shore
-        col = mix(vec3(0.02, 0.42, 0.66), vec3(0.04, 0.66, 0.78), smoothstep(0.0, 0.3, near));
-        col = mix(col, vec3(0.30, 0.88, 0.84), smoothstep(0.3, 0.6, near));
+      ${PAINTED ? `{   // the painted look: the Arabian Sea as from space (the user's satellite references, 17 Dec 2026; was a
+        // saturated turquoise): deep slate-blue offshore (the far sea's own tone, so the two meet without a line), turning
+        // grey-green and then murky olive with silt towards the coast, and painted foam hugging the shore
+        col = mix(vec3(0.022, 0.078, 0.135), vec3(0.05, 0.13, 0.14), smoothstep(0.0, 0.3, near));
+        col = mix(col, vec3(0.17, 0.23, 0.15), smoothstep(0.25, 0.6, near));
+        col *= 0.92 + 0.16 * wn(vW.xz * 0.003 + uTime * 0.004);   // slow drifts of silt and deeper water
         col *= 0.96 + 0.08 * step(0.55, wv);   // the waves as two flat tones
         float e = near + (wn(vW.xz * 0.18 + uTime * 0.12) - 0.5) * 0.10;
         float rim = smoothstep(0.66, 0.68, e);                                            // the band of foam on the shore
