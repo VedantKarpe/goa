@@ -10,9 +10,22 @@ export class LazyChunks {
   private jobs = new Map<number, { cx: number; cz: number; make: Make }>();
   /** A square half built (a stepped one), finished before any other is started. */
   private cur: Generator<void, void> | null = null;
+  /** The last look for the nearest waiting square, kept while the child is within a few metres of where it was taken and
+   *  no square has come or gone since (the game asks many times a frame; looking through every waiting square each time,
+   *  thousands of them, was most of the game's garbage in Corlim, 18 Dec 2026). */
+  private ver = 0;
+  private q = { x: NaN, z: NaN, r: NaN, ver: -1, k: -1, d: Infinity };
+  private find(x: number, z: number, r: number) {
+    const q = this.q;
+    if (q.ver === this.ver && q.r === r && Math.abs(q.x - x) < 8 && Math.abs(q.z - z) < 8) return q;
+    let best = -1, bd = r * r;
+    for (const [k, j] of this.jobs) { const dx = j.cx - x, dz = j.cz - z, dd = dx * dx + dz * dz; if (dd < bd) { bd = dd; best = k; } }
+    q.x = x; q.z = z; q.r = r; q.ver = this.ver; q.k = best; q.d = best < 0 ? Infinity : Math.sqrt(bd);
+    return q;
+  }
 
   /** A square waiting to be built: its middle (world metres) and how to make it. */
-  add(key: number, cx: number, cz: number, make: Make) { if (!this.jobs.has(key)) this.jobs.set(key, { cx, cz, make }); }
+  add(key: number, cx: number, cz: number, make: Make) { if (!this.jobs.has(key)) { this.jobs.set(key, { cx, cz, make }); this.ver++; } }
 
   get pending() { return this.jobs.size + (this.cur ? 1 : 0); }
 
@@ -23,21 +36,19 @@ export class LazyChunks {
     for (;;) { if (this.cur.next().done) { this.cur = null; break; } if (performance.now() - t0 >= budget) break; }
     return true;
   }
-  private start(k: number) { const j = this.jobs.get(k)!; this.jobs.delete(k); const r = j.make(); if (isGen(r)) this.cur = r; }
+  private start(k: number) { const j = this.jobs.get(k)!; this.jobs.delete(k); this.ver++; const r = j.make(); if (isGen(r)) this.cur = r; }
 
   /** How far the nearest waiting square within r metres of (x, z) is (0: one is half built; Infinity: none). */
   nearest(x: number, z: number, r: number): number {
     if (this.cur) return 0;
-    let bd = Infinity; for (const j of this.jobs.values()) { const dd = Math.hypot(j.cx - x, j.cz - z); if (dd < r && dd < bd) bd = dd; }
-    return bd;
+    return this.find(x, z, r).d;
   }
 
   /** A little work on the nearest waiting square within r metres of (x, z): the half-built one first, else the next
    *  one is started (a quick look, no sorting: for every frame). Works for about `budget` ms. Returns whether it did any. */
   ensureOne(x: number, z: number, r: number, budget = 2): boolean {
     if (this.carry(budget)) return true;
-    let best = -1, bd = r;
-    for (const [k, j] of this.jobs) { const dd = Math.hypot(j.cx - x, j.cz - z); if (dd < bd) { bd = dd; best = k; } }
+    const best = this.find(x, z, r).k;
     if (best < 0) return false;
     this.start(best); this.carry(budget); return true;
   }

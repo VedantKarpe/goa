@@ -8,6 +8,7 @@ import type { CarModel } from '../entities/cars';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Network } from './network';
 import type { Ground } from './data';
+import { slicer } from './slice';
 
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -64,8 +65,9 @@ export function* streetLifeSteps(net: Network, g: Ground, free: (x: number, z: n
   const templates = new Map<CarModel, THREE.BufferGeometry>();
   let seed = 77; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const at = (x: number, z: number) => g.heightAt(x, z);
+  const due = slicer();
   for (let e = 0; e < net.edges.length; e++) {
-    if (e % 150 === 149) yield;
+    if (e % 150 === 149 || due()) yield;
     const E = net.edges[e];
     if (E.deck !== null) continue;
     // parked cars along the kerb, on whichever side, leaving the junctions clear
@@ -87,7 +89,7 @@ export function* streetLifeSteps(net: Network, g: Ground, free: (x: number, z: n
   // zebra crossings where three or more streets meet, a few metres into each street
   let nn = 0;
   for (const n of net.nodes) {
-    if (++nn % 300 === 0) yield;
+    if (++nn % 300 === 0 || due()) yield;
     if (n.out.length < 3) continue;
     for (const e of n.out) {
       const E = net.edge(e); if (E.deck !== null || E.len < 20 || E.width < 7) continue;
@@ -109,7 +111,7 @@ export function* streetLifeSteps(net: Network, g: Ground, free: (x: number, z: n
     const ids = new Map<CarModel, number>(); for (const [model, t] of templates) ids.set(model, bm.addGeometry(t));
     const tint = new THREE.Color();
     yield;
-    for (const c of cars) { const i = bm.addInstance(ids.get(c.pc.model)!); bm.setMatrixAt(i, c.m); bm.setColorAt(i, tint.set(c.col)); c.pc.mesh = bm; c.pc.start = i; }
+    for (const c of cars) { if (due()) yield; const i = bm.addInstance(ids.get(c.pc.model)!); bm.setMatrixAt(i, c.m); bm.setColorAt(i, tint.set(c.col)); c.pc.mesh = bm; c.pc.start = i; }
     group.add(bm);
     // only the cars within r of (x, z) are drawn (as the squares were); worked out again once you have moved a little
     let was: [number, number, number] = [1e9, 1e9, 0];
@@ -120,7 +122,7 @@ export function* streetLifeSteps(net: Network, g: Ground, free: (x: number, z: n
   }
   yield;
   let zn = 0;
-  for (const [k, z] of zb) { if (++zn % 8 === 0) yield; const m = new THREE.Mesh(mergeGeometries(z)!, zebraMat); m.receiveShadow = true; place(m, k); }
+  for (const [k, z] of zb) { if (++zn % 8 === 0 || due()) yield; const m = new THREE.Mesh(mergeGeometries(z)!, zebraMat); m.receiveShadow = true; place(m, k); }
   void free;
   return { group, parked, near };
 }

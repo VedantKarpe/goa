@@ -50,6 +50,7 @@ export class Traffic {
   private seed = 99;
   private rnd = () => (this.seed = (this.seed * 16807) % 2147483647) / 2147483647;
   private mids: { e: number; x: number; z: number }[];
+  private spawnWait = 0;
   /** Where its streets are (min x, min z, max x, max z): walked out past them (into the next piece of Goa), no new ones. */
   private box = [Infinity, Infinity, -Infinity, -Infinity];
   signals: Signals | null = null;
@@ -69,16 +70,24 @@ export class Traffic {
     }
   }
 
-  private spawn(cx: number, cz: number, far: boolean) {
-    if (cx < this.box[0] - 320 || cz < this.box[1] - 320 || cx > this.box[2] + 320 || cz > this.box[3] + 320) return;   // (each look was every street in town, four times a frame)
-    const near = this.mids.filter(m => { const d = Math.hypot(m.x - cx, m.z - cz); return far ? d > 180 && d < 320 : d < 300; });
-    if (!near.length) return;
-    const m = near[Math.floor(this.rnd() * near.length)], E = this.net.edges[m.e];
+  private spawn(cx: number, cz: number, far: boolean): boolean {
+    if (cx < this.box[0] - 320 || cz < this.box[1] - 320 || cx > this.box[2] + 320 || cz > this.box[3] + 320) return false;   // (each look was every street in town, four times a frame)
+    // a road's middle in the ring round the child, picked at random: counted, then found again, with no list made (this
+    // runs up to four times a frame while the roads are short of cars, over every road in town: the list and Math.hypot
+    // were half the game's garbage in Corlim, 18 Dec 2026)
+    const lo = far ? 180 * 180 : -1, hi = far ? 320 * 320 : 300 * 300, ms = this.mids;
+    const ok = (m: { x: number; z: number }) => { const dx = m.x - cx, dz = m.z - cz, d2 = dx * dx + dz * dz; return d2 > lo && d2 < hi; };
+    let n = 0; for (let i = 0; i < ms.length; i++) if (ok(ms[i])) n++;
+    if (!n) return false;
+    let pick = Math.floor(this.rnd() * n), m = ms[0];
+    for (let i = 0; i < ms.length; i++) if (ok(ms[i]) && pick-- === 0) { m = ms[i]; break; }
+    const E = this.net.edges[m.e];
     const r = this.rnd(), kind: Kind = E.width < 9 ? (r < 0.6 ? 'pilot' : 'car') : r < 0.12 ? 'bus' : r < 0.5 ? 'pilot' : 'car';
     const e = E.oneWay || this.rnd() < 0.5 ? m.e : ~m.e;
     const vmax = (kind === 'pilot' ? 30 : kind === 'bus' ? 13 : 18) * (E.width < 9 ? 0.75 : 1) * (0.85 + this.rnd() * 0.3);   // pilots zoom; buses lumber
     const obj = makeVehicle(kind, this.rnd); this.group.add(obj);
     this.list.push({ kind, obj, e, s: this.rnd() * E.len, v: vmax * 0.6, vmax, len: kind === 'bus' ? 17 : kind === 'car' ? 7.5 : 3.2, x: 0, z: 0, hx: 1, hz: 0, honk: 0 });
+    return true;
   }
 
   private remove(v: Vehicle) { this.group.remove(v.obj); this.list.splice(this.list.indexOf(v), 1); }
@@ -94,7 +103,10 @@ export class Traffic {
   /** Move everything; returns a knock (direction and strength) if a vehicle hit the child at (cx, cz). */
   update(dt: number, cx: number, cz: number, night: boolean): { kx: number; kz: number } | null {
     // top up a few at a time; out past the streets there may be nowhere to put one, so never insist
-    for (let k = 0; k < 4 && this.list.length < this.count; k++) this.spawn(cx, cz, this.list.length > this.count / 2 && this.list.length > 0);
+    // (after a try that found nowhere, wait half a second: trying four times every frame, each a look over every road in
+    // town, never stopped where the roads round the child were full or out of reach)
+    this.spawnWait -= dt;
+    if (this.spawnWait <= 0) for (let k = 0; k < 4 && this.list.length < this.count; k++) if (!this.spawn(cx, cz, this.list.length > this.count / 2 && this.list.length > 0)) { this.spawnWait = 0.5; break; }
     let hit: { kx: number; kz: number } | null = null;
     for (const v of [...this.list]) {
       if (v !== this.riding && Math.hypot(v.x - cx, v.z - cz) > 420 && v.x !== 0) { this.remove(v); continue; }

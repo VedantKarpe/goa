@@ -2,6 +2,7 @@
 // Mangalore-tile roof, all merged into one mesh (one draw call) with ink outlines, plus the lookup that makes them solid.
 import * as THREE from 'three';
 import { LazyChunks } from './lazy';
+import { mergeStepped } from './slice';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Ground, T, pts, inPoly, type PanjimData } from './data';
 import { BAY, facadeTexture, facadeMaterial } from './facade';
@@ -545,10 +546,10 @@ export function* buildingSteps(d: PanjimData, g: Ground, segs: { ax: number; az:
       for (const job of jobs.get(all) ?? []) { job(); yield; }
       const bucket = all.filter(gg => gg && gg.attributes?.position && gg.attributes.position.count > 0);   // an odd footprint can give no geometry: leave it out
       if (!bucket.length) return;
-      const merged = mergeGeometries(bucket, false);
+      const merged = yield* mergeStepped(bucket);
       if (!merged) { console.warn('buildings: a square could not be merged', k, bucket.length); return; }
       const loList = (loBuckets.get(all) ?? []).filter(gg => gg && gg.attributes?.position && gg.attributes.position.count > 0);
-      const loMerged = loList.length && loList.length < bucket.length ? mergeGeometries(loList, false) : null;
+      const loMerged = loList.length && loList.length < bucket.length ? yield* mergeStepped(loList) : null;
       for (const gg of bucket) gg.dispose();
       all.length = 0; loBuckets.delete(all);
       const mesh = new THREE.Mesh(merged, mat);

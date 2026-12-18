@@ -8,6 +8,7 @@ import { Ground, T, pts, bridgeProfiles, type PanjimData, RAW_GROUND } from './d
 const ATAL_LANE = 8.5;
 import { wear } from './wear';
 import { LazyChunks } from './lazy';
+import { slicer } from './slice';
 
 const ROAD_K = 1.0;                 // streets are drawn at their mapped width (the houses are cut back to it)
 export interface Seg { ax: number; az: number; bx: number; bz: number; half: number; deck: number | null; deckAt?: (X: number, Z: number) => number }
@@ -349,9 +350,12 @@ function* chunkSteps(mesh: THREE.Mesh): Generator<void, THREE.Group> {
 export class StreetIndex {
   private cells = new Map<number, Seg[]>();
   private static C = 20;
-  constructor(segs: Seg[]) {
-    const C = StreetIndex.C;
+  /** Made at once (`segs` given), or empty, to be filled a few milliseconds a frame with `fill`. */
+  constructor(segs?: Seg[]) { if (segs) { const it = this.fill(segs); while (!it.next().done); } }
+  *fill(segs: Seg[]): Generator<void, void> {
+    const C = StreetIndex.C, due = slicer();
     for (const s of segs) {
+      if (due()) yield;
       const x0 = Math.floor((Math.min(s.ax, s.bx) - s.half) / C), x1 = Math.floor((Math.max(s.ax, s.bx) + s.half) / C);
       const z0 = Math.floor((Math.min(s.az, s.bz) - s.half) / C), z1 = Math.floor((Math.max(s.az, s.bz) + s.half) / C);
       for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) { const k = x * 65536 + z; let a = this.cells.get(k); if (!a) this.cells.set(k, a = []); a.push(s); }

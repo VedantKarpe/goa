@@ -1,6 +1,7 @@
 // Rakhondar in three.js: Panjim from the map data, the child, the turning view, and the game: traffic and lifts,
 // townspeople, the day and its street lights, tasks from people, the minimap with fog of war.
 import * as THREE from 'three';
+import './world/shadowDepth';   // (first: each kind of mesh its own shadow material, before anything is made)
 import { loadPanjim, T, pieceKey } from './world/data';
 import { showLoader, loaderStep, loaderBar, hideLoader } from './ui/loader';
 import { buildTerrain, groundShade, buildWater, buildStreams, waterTime, ringFade, satHooks } from './world/terrain';
@@ -30,7 +31,7 @@ import { PhotoMode } from './ui/photo';
 import { Itinerary } from './ui/itinerary';
 import { showStart, seenStart } from './ui/start';
 import { loadSave, writeSave, clearSave, type SaveData } from './systems/save';
-import { townProfile } from './systems/town';
+import { townProfile, townProfileSteps } from './systems/town';
 import { FOODS, foodOf, sounds, festivalsOn, christmasStars, Rain, monsoon, Ferries } from './systems/goanlife';
 import { Obstacles, carCircles } from './systems/obstacles';
 import { titosAt } from './areas/titosSpot';
@@ -786,7 +787,7 @@ async function start() {
   function* makeLife(p: GoaPiece, got: { d: typeof d; wet: Uint8Array; corner: Float32Array }, ex: number, ez: number): Generator<void, PieceWorld> {
     const base = yield* pieceBase(p, got), R = rectOf(p); lifeStage.now = 'town';
     base.d = townFirst(base.d, ex - R.x, ez - R.z);   // its people: the town or village you are walking into
-    const w = new PieceWorld(base, R.x, R.z), tp = townProfile(base.d, p.key), f = base.d.places[0]; yield;
+    const w = new PieceWorld(base, R.x, R.z); yield; lifeStage.now = 'townProfile'; const tp = yield* townProfileSteps(base.d, p.key), f = base.d.places[0]; yield;
     yield* w.build({ phone: PACE, town: tp, sx: f ? f[1] * T : base.d.W * T / 2, sz: f ? f[2] * T : base.d.H * T / 2, lights: false, crowd: crowdOn, clock: () => day.min, points: () => st.points });
     lifeStage.now = 'toon'; toonify(w.group, w.group.children.filter(o => o.name !== 'street life' && o.name !== 'shops'), () => false); yield;
     // its shaders made now, a part at a time, not as each thing first comes into view
@@ -840,6 +841,8 @@ async function start() {
     fetchPiece(p).then(got => { if (got.error) throw new Error(got.error); making = { key: p.key, it: makeLife(p, got, ex, ez), t0: performance.now(), worst: 0, steps: 0 }; })
       .catch(e => console.warn('piece life', p.key, e)).finally(() => { fetching = ''; });
   };
+  // (a distance without Math.hypot, which makes garbage on every call: these loops run over thousands of things a frame)
+  const hyp = (a: number, b: number, c = 0) => Math.sqrt(a * a + b * b + c * c);
   const frame = (dt: number) => {
     if (title) rig.turn(dt * 0.07);   // the start screen: the camera circles slowly
     photo.update(dt); rain.update(dt, rig.camera.position); look.wet += ((rain.on ? 1 : 0) - look.wet) * Math.min(1, dt * 0.5); day.wet = look.wet;
@@ -1083,7 +1086,7 @@ async function start() {
     }
     if (horizon) { lightHorizon(horizon, day.dark, look.dusk, (0.65 + moon.light) / 1.1, look.wet); look.setClip(px, pz, cullFar); ringFade.value.set(px, pz, cullFar); }
     let near = '', nd = 1e9;
-    for (const p of places) { const dd = Math.hypot(p.X - px, p.Z - pz); if (dd < nd) { nd = dd; near = p.n; } }
+    for (const p of places) { const dd = hyp(p.X - px, p.Z - pz); if (dd < nd) { nd = dd; near = p.n; } }
     map.reveal(px, pz, plane.flying ? 30 : 12); map.route = places2.target ? places2.path : [];
     mapT -= dt;
     if (mapT <= 0) { mapT = map.busy ? 0 : PACE ? 0.25 : 0.1; map.wp = places2.target?.name === 'Waypoint' ? [places2.target.x, places2.target.z] : null; map.draw(px, pz, rig.yaw, [...quests.pins.map(s => ({ ...s, x: s.x + ox, z: s.z + oz })), ...(places2.target ? [{ x: places2.target.x, z: places2.target.z, name: places2.target.name, done: false }] : [])], night); }
@@ -1130,25 +1133,25 @@ async function start() {
       // and on past it (in flight the camera trails hundreds of metres behind and above the plane, looking down at it)
       bottomRay.set(0, -0.9, 0.5).unproject(rig.camera).sub(cam).normalize();
       const gyc = groundAt(px, pz), tb = bottomRay.y < -0.03 ? Math.min(3000, (cam.y - gyc) / -bottomRay.y) : 0;
-      const bx = cam.x + bottomRay.x * tb, bz = cam.z + bottomRay.z * tb, half = Math.hypot(px - bx, pz - bz) / 2;
+      const bx = cam.x + bottomRay.x * tb, bz = cam.z + bottomRay.z * tb, half = hyp(px - bx, pz - bz) / 2;
       const tcx = (bx + px) / 2, tcz = (bz + pz) / 2, treeR = treeFar ? Math.min(treeFar * (LIGHT ? 1.6 : 1.15), Math.max(treeFar, half + 220)) : 0;   // (the far canopies start past the plane, small on screen)
       // (each 240 m square is drawn while any of it is inside the ring: its trees fade out tree by tree on the graphics card)
       // the squares of trees close to the camera's nearest ground or to the child in their fine make, the rest coarse
-      const camP = rig.camera.position, farOff = (x: number, z: number) => Math.hypot(x - camP.x, z - camP.z, camP.y * 0.4) > 450 + 170;   // (a square's middle; 170: half a square) past this, the trees' far kind
-      const fine = (x: number, z: number) => Math.hypot(x - bx, z - bz) < (LIGHT ? 240 : 320) || Math.hypot(x - px, z - pz) < (LIGHT ? 180 : 260);
+      const camP = rig.camera.position, farOff = (x: number, z: number) => hyp(x - camP.x, z - camP.z, camP.y * 0.4) > 450 + 170;   // (a square's middle; 170: half a square) past this, the trees' far kind
+      const fine = (x: number, z: number) => hyp(x - bx, z - bz) < (LIGHT ? 240 : 320) || hyp(x - px, z - pz) < (LIGHT ? 180 : 260);
       const groundReady = terrain.userData.ready as (x: number, z: number, half: number) => boolean;   // (trees wait for their ground)
-      for (const m of treeGroup.children) { const c = m.userData.cell as [number, number] | undefined; if (!c) continue; m.visible = Math.hypot(c[0] - tcx, c[1] - tcz) < treeR + 170 && groundReady(c[0], c[1], 119); const lod = m.userData.lod as THREE.BufferGeometry[] | undefined; if (lod && m.visible) { const f = fine(c[0], c[1]); (m as THREE.Mesh).geometry = f ? lod[1] : farOff(c[0], c[1]) ? lod[2] ?? lod[0] : lod[0]; m.castShadow = f; } }   // (only the near trees cast shadows: the rest were half the frame's triangles again in the shadow pass)
+      for (const m of treeGroup.children) { const c = m.userData.cell as [number, number] | undefined; if (!c) continue; m.visible = hyp(c[0] - tcx, c[1] - tcz) < treeR + 170 && groundReady(c[0], c[1], 119); const lod = m.userData.lod as THREE.BufferGeometry[] | undefined; if (lod && m.visible) { const f = fine(c[0], c[1]); (m as THREE.Mesh).geometry = f ? lod[1] : farOff(c[0], c[1]) ? lod[2] ?? lod[0] : lod[0]; m.castShadow = f; } }   // (only the near trees cast shadows: the rest were half the frame's triangles again in the shadow pass)
       // far off, the simple canopies: from just inside where the full trees end, out to the haze (none above 500 m: the overview)
       const farTree = plane.flying && plane.above > 500 ? 0 : far;
       farTrees.eye.value.set(tcx, tcz); farTrees.near.value = treeR; farTrees.band.value = LIGHT ? 90 : 130;   // the graphics card folds away the canopies nearer than this
-      for (const m of (treeGroup.userData.far as THREE.Group).children) { const c = m.userData.cell as [number, number]; m.visible = farTree > 0 && Math.hypot(c[0] - px, c[1] - pz) < farTree + 680; }   // (none at all over 500 m)
+      for (const m of (treeGroup.userData.far as THREE.Group).children) { const c = m.userData.cell as [number, number]; m.visible = farTree > 0 && hyp(c[0] - px, c[1] - pz) < farTree + 680; }   // (none at all over 500 m)
       nbrs?.update(px, pz, far, treeR + 170, far + 400, plane.flying && plane.above > 500 ? 0 : far, [tcx, tcz]);
       nbrs?.treeDetail(fine, farOff);
       sharp?.update(px, pz, plane.flying);
       crops.update(px, pz, !plane.flying);
       kula?.update(px, pz, (x, z) => inPiece(x, z) ? g.heightAt(x, z) : nbrs?.groundAt(x, z) ?? null, (x, z) => inPiece(x, z) && (bi.solid(x, z, 2) || !!si.at(x, z)));   // [kula hook] the areca plantations round the player (world/kula.ts)   // any height: low over the coast the next piece's ground may not be in yet, and the far land's 40 m picture smears there (was above 350 m only)
-      for (const w of lives) if (w.ready) for (const gr of w.smallStuff) for (const o of gr.children) o.visible = Math.hypot(o.position.x + w.ox - px, o.position.z + w.oz - pz) < near || o.position.lengthSq() === 0;   // (people show and hide themselves)
-      for (const o of drive.group.children) o.visible = Math.hypot(o.position.x - px, o.position.z - pz) < near || o.position.lengthSq() === 0;
+      for (const w of lives) if (w.ready) for (const gr of w.smallStuff) for (const o of gr.children) o.visible = hyp(o.position.x + w.ox - px, o.position.z + w.oz - pz) < near || o.position.lengthSq() === 0;   // (people show and hide themselves)
+      for (const o of drive.group.children) o.visible = hyp(o.position.x - px, o.position.z - pz) < near || o.position.lengthSq() === 0;
     }
     // the squares of houses and ground coming into view: one at a time, nearest first, while the frame has time (phones:
     // one a frame; a burst of them every few frames, tens of milliseconds each on a phone, was the lag)

@@ -2,6 +2,7 @@
 // Vehicles drive it (keeping left, as in India); townspeople walk its pavements.
 import { T, pts, bridgeProfiles, type PanjimData } from './data';
 import type { Ground } from './data';
+import { slicer } from './slice';
 
 export interface Edge { a: number; b: number; line: [number, number][]; len: number; width: number; oneWay: boolean; cls: number; deck: number | null; deckAt?: (s: number) => number }
 export interface Node { x: number; z: number; out: number[] }   // out: edge ids leaving (both directions for two-way)
@@ -12,13 +13,19 @@ export class Network {
   private both: number[][] | null = null;
   edges: Edge[] = [];
 
-  constructor(d: PanjimData, g: Ground) {
+  /** Made at once (`d`, `g` given), or empty, to be filled a few milliseconds a frame with `fill`. */
+  constructor(d?: PanjimData, g?: Ground) { if (d && g) { const it = this.fill(d, g); while (!it.next().done); } }
+
+  /** The streets made into nodes and edges, yielding whenever its few milliseconds are up (a piece made while you play). */
+  *fill(d: PanjimData, g: Ground): Generator<void, void> {
+    const due = slicer();
     // count how many streets use each point: a point used twice or more (or a street's end) is a node
     const key = (x: number, y: number) => `${Math.round(x * 50)},${Math.round(y * 50)}`;
     const uses = new Map<string, number>();
     const streets = d.r.filter(([f, w]) => f.length >= 4 && w >= 5);
     const profiles = bridgeProfiles(d, g);
-    for (const [f] of streets) for (const [x, y] of pts(f)) uses.set(key(x, y), (uses.get(key(x, y)) ?? 0) + 1);
+    if (due()) yield;
+    for (const [f] of streets) { for (const [x, y] of pts(f)) uses.set(key(x, y), (uses.get(key(x, y)) ?? 0) + 1); if (due()) yield; }
     const id = new Map<string, number>();
     const node = (x: number, y: number) => {
       const k = key(x, y); let i = id.get(k);
@@ -26,6 +33,7 @@ export class Network {
       return i;
     };
     for (const [f, w, flags, cls, , , drawn] of streets) {
+      if (due()) yield;
       const p = pts(f); let start = 0;
       const bridge = (flags & 1) !== 0;
       const prof = bridge ? profiles.get(f) ?? null : null;

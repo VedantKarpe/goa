@@ -1,0 +1,43 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+
+// A clock for the stepped builders (the next piece of Goa is made a few milliseconds a frame while you play): `due()`
+// is true once `ms` have gone since the builder last started again, and the builder then yields. A single long step
+// was a held frame on the way into a big town (18 Dec 2026: Corlim's streets, 40-60 ms a step).
+export function slicer(ms = 3): () => boolean {
+  let t = performance.now(), resumed = false;
+  return () => {
+    const now = performance.now();
+    if (resumed) { resumed = false; t = now; return false; }   // (the first look after a yield: the clock starts again)
+    if (now - t < ms) return false;
+    resumed = true; return true;
+  };
+}
+
+/** mergeGeometries a few milliseconds at a time: one square of houses is thousands of small pieces, and joining them in
+ *  one go held a frame 40 ms on the way into Corlim. The same result; anything out of the ordinary (pieces that differ
+ *  in what they carry, shared buffers, morphs) is left to mergeGeometries in one go, as before. */
+export function* mergeStepped(geos: THREE.BufferGeometry[], ms = 3): Generator<void, THREE.BufferGeometry | null> {
+  if (!geos.length) return null;
+  const g0 = geos[0], names = Object.keys(g0.attributes), indexed = g0.index !== null;
+  const plain = (a: unknown): a is THREE.BufferAttribute => !!a && !(a as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute;
+  const same = geos.every(g => (g.index !== null) === indexed && !Object.keys(g.morphAttributes).length && Object.keys(g.attributes).length === names.length &&
+    names.every(n => { const a = g.attributes[n], b = g0.attributes[n]; return plain(a) && plain(b) && a.itemSize === b.itemSize && a.normalized === b.normalized && a.array.constructor === b.array.constructor && a.array.length === a.count * a.itemSize; }));
+  if (!same || Object.keys(g0.morphAttributes).length) return mergeGeometries(geos, false);
+  const due = slicer(ms);
+  let verts = 0, nIdx = 0; for (const g of geos) { verts += g.attributes.position.count; if (indexed) nIdx += g.index!.count; }
+  type TA = Float32Array | Uint8Array | Uint16Array | Uint32Array | Int8Array | Int16Array | Int32Array;
+  const outs = names.map(n => { const a = g0.attributes[n] as THREE.BufferAttribute; return { n, a, A: new (a.array.constructor as new (k: number) => TA)(verts * a.itemSize) }; });
+  const I = indexed ? (verts > 65535 ? new Uint32Array(nIdx) : new Uint16Array(nIdx)) : null;
+  let v = 0, ii = 0;
+  for (const g of geos) {
+    for (const o of outs) o.A.set((g.attributes[o.n] as THREE.BufferAttribute).array as TA, v * o.a.itemSize);
+    if (I) { const src = g.index!.array; for (let k = 0; k < g.index!.count; k++) I[ii + k] = src[k] + v; ii += g.index!.count; }
+    v += g.attributes.position.count;
+    if (due()) yield;
+  }
+  const out = new THREE.BufferGeometry();
+  for (const o of outs) out.setAttribute(o.n, new THREE.BufferAttribute(o.A, o.a.itemSize, o.a.normalized));
+  if (I) out.setIndex(new THREE.BufferAttribute(I, 1));
+  return out;
+}

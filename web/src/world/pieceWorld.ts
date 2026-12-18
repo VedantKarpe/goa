@@ -85,7 +85,7 @@ export class PieceWorld {
   *build(o: WorldOpts): Generator<void, void> {
     const { d, g, si, bi } = this, add = (x: THREE.Object3D) => this.group.add(x);
     this.town = o.town; this.name = o.town?.town ?? d.places[0]?.[0] ?? '';
-    lifeStage.now = 'net'; this.net = new Network(d, g); yield;
+    lifeStage.now = 'net'; this.net = new Network(); yield* this.net.fill(d, g); yield;
     lifeStage.now = 'streetLife'; this.streetLife = yield* streetLifeSteps(this.net, g, (x, z) => this.free(x, z) && (si.at(x, z)?.deck ?? null) === null); add(this.streetLife.group); yield;   // nothing parked on a flyover or its ramps
     lifeStage.now = 'traffic'; this.traffic = new Traffic(this.net, g, 48); add(this.traffic.group); yield;
     lifeStage.now = 'signals'; this.signals = new Signals(this.net, g, (x, z) => bi.solid(x, z, 1.2)); add(this.signals.group); this.traffic.signals = this.signals; yield;
@@ -147,7 +147,7 @@ export function* pieceBase(p: PieceInfo, got: { d: PanjimData; wet: Uint8Array; 
   lifeStage.now = 'ground'; const d = got.d, g = Ground.from(d, got.wet, got.corner); yield;
   lifeStage.now = 'roads';
   const { segs } = yield* roadSteps(d, g, { roads: new Set(), paths: new Set(), bollards: false });   // (the layout only: the surfaces are the blocks')
-  lifeStage.now = 'streetIndex'; const si = new StreetIndex(segs); yield;
+  lifeStage.now = 'streetIndex'; const si = new StreetIndex(); yield* si.fill(segs); yield;
   lifeStage.now = 'houses';
   const houses: Building[] = [];
   for (let i = 0; i < d.b.length; i++) {

@@ -412,7 +412,11 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
   // skipped entirely (a single mesh for the whole town meant every tree was drawn every frame)
   const mat = nearTreeMaterial(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: !NEW_LOOK }));   // the new look: soft rounded shading; fades into the far canopies
   const farCells = new Map<number, [number, number, number, number, number, THREE.Color][]>();   // far canopies, by map square
-  const place = function* (geo: THREE.BufferGeometry, list: ([number, number] | [number, number, number])[], scale: [number, number], shade = true, material: THREE.Material = mat) {   // a map square at a time
+  // (the palm trunks, unshaded, have a material of their own: sharing the shaded trees' one, every square switched it
+  // between its two kinds and three.js rebuilt its settings at each switch, about 100 MB of garbage a second in Corlim)
+  let plainMat: THREE.Material | null = null;
+  const place = function* (geo: THREE.BufferGeometry, list: ([number, number] | [number, number, number])[], scale: [number, number], shade = true, given?: THREE.Material) {   // a map square at a time
+    const material = given ?? (shade || !NEW_LOOK ? mat : (plainMat ??= nearTreeMaterial(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: !NEW_LOOK }))));
     const C = 240, cells = new Map<number, [number, number][]>();   // (squares of all Goa, so a block and a whole piece group them alike)
     // (the keys count squares from 2048 below zero: the pieces south of Panjim lie at negative z, and k % 4096 broke there)
     for (const q of list) { const k = (Math.floor((q[0] + ox) / C) + 2048) * 4096 + Math.floor((q[1] + oz) / C) + 2048; let a = cells.get(k); if (!a) cells.set(k, a = []); a.push(q as [number, number]); }

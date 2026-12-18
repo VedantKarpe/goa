@@ -5,6 +5,7 @@
 // The same piece always makes the same people (seeded by its key). Panjim keeps its hand-written cast (cast.ts).
 import { T, type PanjimData } from '../world/data';
 import type { Cast, Outfit, Prop, Hair } from '../entities/cast';
+import { slicer } from '../world/slice';
 
 export interface Spot { x: number; z: number }
 export interface TownProfile {
@@ -96,10 +97,17 @@ const TRADES: Trade[] = [
 
 /** The profile of a piece of Goa, read from its map. */
 export function townProfile(d: PanjimData, key: string): TownProfile {
+  const it = townProfileSteps(d, key); for (;;) { const r = it.next(); if (r.done) return r.value; }
+}
+
+/** The same, yielding whenever its few milliseconds are up (it reads the whole piece's map: tens of milliseconds for a
+ *  big one, made while you play). */
+export function* townProfileSteps(d: PanjimData, key: string): Generator<void, TownProfile> {
+  const due = slicer();
   let seed = 7; for (const ch of key) seed = (seed * 31 + ch.charCodeAt(0)) % 2147483647; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const W = d.W, H = d.H, at = (x: number, y: number) => d.rows[y]?.[x];
   let water = 0, sand = 0, field = 0, forest = 0, n = 0;
-  for (let y = 0; y < H; y += 4) for (let x = 0; x < W; x += 4) { const c = at(x, y); n++; if (c === 'W') water++; else if (c === 'S' || c === 'B') sand++; else if (c === 'P' || c === 'G') field++; else if (c === 'F' || c === 'M') forest++; }
+  for (let y = 0; y < H; y += 4) for (let x = 0; x < W; x += 4) { if (x === 0 && due()) yield; const c = at(x, y); n++; if (c === 'W') water++; else if (c === 'S' || c === 'B') sand++; else if (c === 'P' || c === 'G') field++; else if (c === 'F' || c === 'M') forest++; }
   let hi = 0; for (const e of d.elev) hi = Math.max(hi, e);
   const town = d.places[0]?.[0] ?? 'Goa';
   const tile = (p: [string, number, number] | undefined) => (p ? { x: p[1] * T, z: p[2] * T } : { x: W * T / 2, z: H * T / 2 });
@@ -111,6 +119,7 @@ export function townProfile(d: PanjimData, key: string): TownProfile {
   // the shore: the land tile next to water nearest the town; a field: the nearest field tile
   let shoreAt: Spot | null = null, fieldAt: Spot | null = null, sd = Infinity, fd = Infinity;
   for (let y = 1; y < H - 1; y += 2) for (let x = 1; x < W - 1; x += 2) {
+    if (x === 1 && due()) yield;
     const c = at(x, y); if (!c || c === 'W') continue;
     const X = (x + 0.5) * T, Z = (y + 0.5) * T, dd = Math.hypot(X - centre.x, Z - centre.z);
     if ((at(x + 1, y) === 'W' || at(x - 1, y) === 'W' || at(x, y + 1) === 'W' || at(x, y - 1) === 'W') && dd < sd) { sd = dd; shoreAt = { x: X, z: Z }; }
@@ -119,7 +128,7 @@ export function townProfile(d: PanjimData, key: string): TownProfile {
   const bp = d.places.find(p => /beach/i.test(p[0])), beach = bp?.[0] ?? (sand > n * 0.004 ? `${town} beach` : null);
   // the beach: its named place, else the sand nearest the town
   let beachAt: Spot | null = bp ? tile(bp) : null;
-  if (!beachAt && beach) { let bd = Infinity; for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) { const c = at(x, y); if (c !== 'S' && c !== 'B') continue; const X = (x + 0.5) * T, Z = (y + 0.5) * T, dd = Math.hypot(X - centre.x, Z - centre.z); if (dd < bd) { bd = dd; beachAt = { x: X, z: Z }; } } }
+  if (!beachAt && beach) { let bd = Infinity; for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) { if (x === 0 && due()) yield; const c = at(x, y); if (c !== 'S' && c !== 'B') continue; const X = (x + 0.5) * T, Z = (y + 0.5) * T, dd = Math.hypot(X - centre.x, Z - centre.z); if (dd < bd) { bd = dd; beachAt = { x: X, z: Z }; } } }
   const catholic = CATHOLIC[key] ?? 0.2;
   const name = (sex: 'm' | 'f', cath: boolean) => {
     const first = (sex === 'm' ? (cath ? M_CATH : M_HIND) : (cath ? F_CATH : F_HIND)), last = cath ? S_CATH : S_HIND;

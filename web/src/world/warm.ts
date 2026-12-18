@@ -11,7 +11,8 @@ const empty = new THREE.Scene();
 let rt: THREE.WebGLRenderTarget | null = null;
 const ring = Array.from({ length: 8 }, () => new THREE.Plane(new THREE.Vector3(0, 1, 0), 1e9));
 
-export function warm(renderer: THREE.WebGLRenderer, root: THREE.Object3D, camera: THREE.Camera, scene: THREE.Scene, clip: THREE.Plane[]) {
+export function warm(renderer: THREE.WebGLRenderer, root: THREE.Object3D, camera: THREE.Camera, scene: THREE.Scene, clip: THREE.Plane[]): Promise<void> {
+  let done: Promise<void> = Promise.resolve();
   const hidden: THREE.Object3D[] = [];
   root.traverse(o => { if (!o.visible) { hidden.push(o); o.visible = true; } });   // (three.js only compiles what is shown)
   const was = renderer.getRenderTarget(), wasClip = renderer.clippingPlanes, ac = renderer.autoClear;
@@ -20,12 +21,13 @@ export function warm(renderer: THREE.WebGLRenderer, root: THREE.Object3D, camera
     // (an empty draw sets three.js's clipping and target the way the game's pass has them; compile reads them from there)
     renderer.clippingPlanes = clip.length ? clip : HORIZON ? ring : []; renderer.autoClear = false; renderer.render(empty, camera);
     const at = clip.length ? clip : HORIZON ? ring : [];
-    renderer.compileAsync(root, camera, scene).then(() => drawOnce(renderer, root, camera, scene, at)).catch(() => {});   // (the compiling itself is synchronous; the promise only waits for the card)
+    done = renderer.compileAsync(root, camera, scene).then(() => drawOnce(renderer, root, camera, scene, at)).catch(() => {});   // (the compiling itself is synchronous; the promise only waits for the card)
   } catch (e) { console.warn('warm', e); }
   finally {
     for (const o of hidden) o.visible = false;
     renderer.setRenderTarget(was); renderer.clippingPlanes = wasClip; renderer.autoClear = ac;
   }
+  return done;
 }
 
 /** Once the card has the shaders: one thing of each kind under `root` drawn, out of sight, into a picture of its own.
@@ -62,9 +64,17 @@ function drawOnce(renderer: THREE.WebGLRenderer, root: THREE.Object3D, camera: T
   }
 }
 
-/** The same for materials whose meshes are made later (a stretch of track as you come near it): on a stand-in. */
+/** The same for materials whose meshes are made later (a stretch of track as you come near it): on a stand-in, a
+ *  single triangle with no area carrying what such meshes carry (corners, normals, colours, a texture's place), so the
+ *  off-screen draw really draws (an empty stand-in drew nothing, and the railway's first sight was still 58 ms). It
+ *  stays in the scene, hidden, until that draw is done. */
 export function warmMaterials(renderer: THREE.WebGLRenderer, mats: THREE.Material[], camera: THREE.Camera, scene: THREE.Scene, clip: THREE.Plane[]) {
   const geo = new THREE.BufferGeometry(), g = new THREE.Group();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(9), 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0]), 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(9).fill(1), 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(6), 2));
   for (const m of mats) { const o = new THREE.Mesh(geo, m); o.castShadow = o.receiveShadow = true; o.frustumCulled = false; g.add(o); }
-  scene.add(g); warm(renderer, g, camera, scene, clip); scene.remove(g); geo.dispose();
+  g.visible = false; scene.add(g);
+  void warm(renderer, g, camera, scene, clip).finally(() => { scene.remove(g); geo.dispose(); });
 }
