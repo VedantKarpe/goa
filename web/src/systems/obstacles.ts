@@ -4,7 +4,7 @@
 // a check only looks at what is close.
 import * as THREE from 'three';
 
-export interface Circle { x: number; z: number; r: number; tag?: unknown }
+export interface Circle { x: number; z: number; r: number; tag?: unknown; /** the scenery it was taken from */ from?: THREE.Object3D }
 const CELL = 10;
 const key = (cx: number, cz: number) => cx * 100003 + cz;
 
@@ -33,6 +33,14 @@ export class Obstacles {
     for (const m of this.moving) for (const c of m())
       if ((c.tag === undefined || c.tag !== skip) && Math.abs(x - c.x) < r + c.r && Math.abs(z - c.z) < r + c.r && (x - c.x) ** 2 + (z - c.z) ** 2 < (r + c.r) ** 2) return c;
     return null;
+  }
+
+  /** Scenery gone again (a block of the next piece of Goa, dropped once far behind): its trunks no longer count, and
+   *  nothing of it is kept. */
+  forget(obj: THREE.Object3D) {
+    const gone = new Set<THREE.Object3D>(); obj.traverse(o => { gone.add(o); });
+    for (const [k, l] of this.waiting) { const keep = l.filter(w => !gone.has(w.m)); if (keep.length === l.length) continue; if (keep.length) this.waiting.set(k, keep); else this.waiting.delete(k); }
+    for (const [k, l] of this.grid) { if (!l.some(c => c.from && gone.has(c.from))) continue; const keep = l.filter(c => !c.from || !gone.has(c.from)); if (keep.length) this.grid.set(k, keep); else this.grid.delete(k); }
   }
 
   /** Take the tall, thin things out of the built scenery: every instance (or child) taller than `minH` metres becomes a
@@ -73,7 +81,7 @@ export class Obstacles {
       const sy = Math.hypot(w[0] * ux + w[4] * uy + w[8] * uz, w[1] * ux + w[5] * uy + w[9] * uz, w[2] * ux + w[6] * uy + w[10] * uz);
       const py = w[1] * x + w[5] * y + w[9] * z + w[13];
       if (h * sy < minH || py < -30) continue;   // grass, shrubs and things folded away
-      this.add({ x: w[0] * x + w[4] * y + w[8] * z + w[12], z: w[2] * x + w[6] * y + w[10] * z + w[14], r });
+      this.add({ x: w[0] * x + w[4] * y + w[8] * z + w[12], z: w[2] * x + w[6] * y + w[10] * z + w[14], r, from: o });
     }
   }
 }

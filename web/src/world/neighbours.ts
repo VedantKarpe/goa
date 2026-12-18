@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { Ground, T, type PanjimData } from './data';
 import { buildTerrain, buildWater, buildStreams, groundShade } from './terrain';
 import { roadSteps, StreetIndex } from './roads';
-import { buildBuildings, BuildingIndex, cullChunks, lodBuildings } from './buildings';
+import { buildingSteps, BuildingIndex, cullChunks, lodBuildings } from './buildings';
 import { treeSteps } from './trees';
 import { paintMap } from '../ui/minimap';
 import type { LazyChunks } from './lazy';
@@ -29,6 +29,8 @@ interface Block {
 
 /** A block: this many tiles across and down (a piece is 948 x 640: six blocks by four). */
 const BX = 158, BY = 160;
+/** Phones: the most blocks kept at once (each is tens of megabytes; ten of them, flying, took the page past 1.3 GB). */
+const CAP = 6;
 
 /** The longest the game stood still while building a block (ms, for testing). */
 export const nbStats = { worst: 0, steps: {} as Record<string, number>, slow: [] as [string, number, number][] };   // (slow: the single steps over 40 ms: which builder, which step, how long)
@@ -64,9 +66,12 @@ export class Neighbours {
   private pieces: PieceInfo[] = [];
   /** A block has come in: its trees (to bump into, as on this piece), its key and the whole of it (to get ready to draw). */
   onBlock: (trees: THREE.Group, key: string, all: THREE.Group) => void = () => {};
+  /** A block dropped (far behind): its trees, to forget. */
+  onDrop: (trees: THREE.Group, key: string) => void = () => {};
 
   /** `here`: the piece being played (row, column on the Goa grid); `W`, `H`: its size in tiles. */
-  constructor(private here: { r: number; c: number }, private W: number, private H: number, private light: boolean) {
+  /** `phone`: a phone (full quality, but its memory and frames are tighter: fewer blocks kept, smaller build steps). */
+  constructor(private here: { r: number; c: number }, private W: number, private H: number, private light: boolean, private phone = light) {
     this.group.name = 'neighbours';
     fetch(`${import.meta.env.BASE_URL}data/goa/index.json`).then(r => (r.ok ? r.json() : [])).then(p => { this.pieces = p; }).catch(() => {});
   }
@@ -154,7 +159,17 @@ export class Neighbours {
         else if (b && dd > reach + (this.light ? 500 : 900)) this.drop(b);
       }
     }
-    if (!this.loading && want.length) { want.sort((a, b) => a[4] - b[4]); const [key, p, i, j] = want[0]; void this.load(key, p, i, j); }
+    if (!this.loading && want.length) {
+      want.sort((a, b) => a[4] - b[4]); const [key, p, i, j, dd] = want[0];
+      // phones: no more than CAP blocks at a time (memory): a nearer one takes the farthest one's place
+      let room = !this.phone || this.live.size < CAP;
+      if (!room) {
+        let far: Block | null = null, fd = -1;
+        for (const n of this.live.values()) { const x = px - n.ox, z = pz - n.oz, d2 = Math.hypot(Math.max(-x, 0, x - n.w), Math.max(-z, 0, z - n.h)); if (d2 > fd) { fd = d2; far = n; } }
+        if (far && dd < fd - 300) { this.drop(far); room = true; }
+      }
+      if (room) void this.load(key, p, i, j);
+    }
     const near: typeof this.near = [];
     for (const n of this.live.values()) {
       const x = px - n.ox, z = pz - n.oz;
@@ -177,10 +192,10 @@ export class Neighbours {
       const PW = this.W * T, PH = this.H * T, ox = (p.c - this.here.c) * PW + i * BX * T, oz = (this.here.r - p.r) * PH + j * BY * T;
       let t = performance.now();
       const d = m.d, g = Ground.from(d, m.wet, m.corner); note('ground', t);
-      const budget = this.light ? 3 : 6, roads = await run(roadSteps(d, g), budget, 'roads');
+      const budget = this.phone ? 3 : 6, roads = await run(roadSteps(d, g), budget, 'roads');
       const si = new StreetIndex(roads.segs);
       const plain = { ...d, b: d.b.filter(([f]) => { const ch = d.rows[Math.floor(f[1])]?.[Math.floor(f[0])]; return ch !== 'S' && ch !== 'B'; }) };
-      t = performance.now(); const blds = buildBuildings(plain, g, roads.segs); note('buildings', t); await later();
+      const blds = await run(buildingSteps(plain, g, roads.segs), budget, 'buildings');
       const bi = new BuildingIndex(blds.list);
       const solid = (X: number, Z: number) => { const s = si.at(X, Z); return (!!s && s.deck === null) || bi.solid(X, Z, 9); };
       const shade = (X: number, Z: number) => bi.solid(X, Z, 3) ? 0.35 : bi.solid(X, Z, 6) ? 0.6 : bi.solid(X, Z, 10) ? 0.84 : 1;
@@ -202,7 +217,8 @@ export class Neighbours {
   private drop(n: Block) {
     this.group.remove(n.group);
     n.group.traverse(o => { const m = o as THREE.Mesh; if (m.geometry) m.geometry.dispose(); });
-    this.live.delete(n.key);
+    for (const m of [n.trees, n.terrain]) for (const l of (m.userData.lod ? [m] : m.children)) for (const gg of (l.userData.lod as THREE.BufferGeometry[] | undefined) ?? []) gg.dispose();   // (the trees' other makes, not in the scene)
+    this.live.delete(n.key); this.onDrop(n.trees, n.key);
   }
 
   /** How many blocks are drawn (for testing). */
