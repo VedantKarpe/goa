@@ -19,11 +19,46 @@ export function warm(renderer: THREE.WebGLRenderer, root: THREE.Object3D, camera
     if (NEW_LOOK) { rt ??= new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }); renderer.setRenderTarget(rt); }
     // (an empty draw sets three.js's clipping and target the way the game's pass has them; compile reads them from there)
     renderer.clippingPlanes = clip.length ? clip : HORIZON ? ring : []; renderer.autoClear = false; renderer.render(empty, camera);
-    void renderer.compileAsync(root, camera, scene);   // (the compiling itself is synchronous; the promise only waits for the card)
+    const at = clip.length ? clip : HORIZON ? ring : [];
+    renderer.compileAsync(root, camera, scene).then(() => drawOnce(renderer, root, camera, scene, at)).catch(() => {});   // (the compiling itself is synchronous; the promise only waits for the card)
   } catch (e) { console.warn('warm', e); }
   finally {
     for (const o of hidden) o.visible = false;
     renderer.setRenderTarget(was); renderer.clippingPlanes = wasClip; renderer.autoClear = ac;
+  }
+}
+
+/** Once the card has the shaders: one thing of each kind under `root` drawn, out of sight, into a picture of its own.
+ *  On Windows the graphics driver (ANGLE, over Direct3D) finishes a shader only the first time it actually draws with it,
+ *  for that shape of mesh; that was still 30-70 ms a time on the way into the next piece (18 Dec 2026: a country
+ *  track's road, the railway bed), with the shaders long made. Everything else in the scene is hidden for the draw,
+ *  except the lights (the shaders are made for them), and the shadows are left alone. */
+function drawOnce(renderer: THREE.WebGLRenderer, root: THREE.Object3D, camera: THREE.Camera, scene: THREE.Scene, clip: THREE.Plane[]) {
+  if (!root.parent && root !== scene) return;   // (dropped meanwhile)
+  const props = renderer.properties, reps = new Map<string, THREE.Object3D>();
+  root.traverse(o => {
+    const m = o as THREE.Mesh; if (!(m.isMesh || (o as THREE.Points).isPoints || (o as THREE.Line).isLine) || !m.geometry || !m.material || Array.isArray(m.material)) return;
+    const prog = (props.get(m.material) as { currentProgram?: { id: number } }).currentProgram; if (!prog) return;
+    const at = Object.entries(m.geometry.attributes).map(([k, a]) => k + a.itemSize + ((a as THREE.BufferAttribute).array?.constructor.name ?? '') + (a.normalized ? 'n' : '')).sort().join(';');
+    const key = prog.id + '|' + o.type + '|' + at + '|' + !!m.geometry.index;
+    if (!reps.has(key)) reps.set(key, o);
+  });
+  if (!reps.size) return;
+  const keep = new Set<THREE.Object3D>(), up = (o: THREE.Object3D | null) => { while (o && !keep.has(o)) { keep.add(o); o = o.parent; } };
+  scene.traverseVisible(o => { if ((o as THREE.Light).isLight) up(o); });
+  for (const o of reps.values()) up(o);
+  const changed: [THREE.Object3D, 'visible' | 'frustumCulled', boolean][] = [];
+  scene.traverse(o => { if (o === scene) return; const v = keep.has(o); if (o.visible !== v) { changed.push([o, 'visible', o.visible]); o.visible = v; } });
+  for (const o of reps.values()) if (o.frustumCulled) { changed.push([o, 'frustumCulled', true]); o.frustumCulled = false; }
+  const was = renderer.getRenderTarget(), wasClip = renderer.clippingPlanes, ac = renderer.autoClear, sa = renderer.shadowMap.autoUpdate, sn = renderer.shadowMap.needsUpdate;
+  try {
+    rt ??= new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }); renderer.setRenderTarget(rt);   // (always a picture of its own: never a flash on the screen)
+    renderer.clippingPlanes = clip; renderer.autoClear = true; renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = false;
+    renderer.render(scene, camera);
+  } catch (e) { console.warn('warm draw', e); }
+  finally {
+    for (let i = changed.length - 1; i >= 0; i--) { const [o, k, v] = changed[i]; o[k] = v; }
+    renderer.setRenderTarget(was); renderer.clippingPlanes = wasClip; renderer.autoClear = ac; renderer.shadowMap.autoUpdate = sa; renderer.shadowMap.needsUpdate = sn;
   }
 }
 

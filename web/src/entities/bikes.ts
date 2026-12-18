@@ -7,8 +7,13 @@ import type { Ground } from '../world/data';
 interface Bike { obj: THREE.Group; kind: 'scooter' | 'cycle'; x: number; z: number }
 const COLS = [0xd0342c, 0x2a5fa8, 0xf2efe6, 0x1d1d22, 0x3f8a5a, 0xe8b23a];
 
+/** One material for each colour, shared by every bike (one each per part was 1,600 materials a piece of Goa, and getting
+ *  their shaders ready held the game still for 85-175 ms on the way into the next piece: 18 Dec 2026). */
+const mats = new Map<number, THREE.MeshLambertMaterial>();
+const m = (c: number) => { let x = mats.get(c); if (!x) { x = new THREE.MeshLambertMaterial({ color: c }); mats.set(c, x); } return x; };
+
 function makeBike(kind: 'scooter' | 'cycle', col: number): THREE.Group {
-  const g = new THREE.Group(), m = (c: number) => new THREE.MeshLambertMaterial({ color: c });
+  const g = new THREE.Group();
   const add = (geo: THREE.BufferGeometry, c: number, x: number, y: number, z = 0) => { const o = new THREE.Mesh(geo, m(c)); o.position.set(x, y, z); o.castShadow = true; g.add(o); return o; };
   const wheel = (x: number, r: number) => add(new THREE.TorusGeometry(r, kind === 'cycle' ? 0.05 : 0.12, 6, 14), 0x151515, x, r);
   if (kind === 'scooter') {
