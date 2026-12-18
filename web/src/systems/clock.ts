@@ -16,6 +16,35 @@ function lerpCol(t: number): THREE.Color {
   return new THREE.Color(SKY[0][1]);
 }
 
+export type LampPlan = { iron: THREE.Matrix4[]; tube: THREE.Matrix4[]; spots: THREE.Vector3[]; spotHead: [THREE.InstancedMesh | null, number][]; spotEdge: number[] };
+
+function drain<T>(it: Generator<void, T>): T { for (;;) { const r = it.next(); if (r.done) return r.value; } }
+
+/** Where the street lights stand (yields every so many streets, for a piece made while you play). */
+export function* lampPlaces(net: Network, g: Ground, blocked: (x: number, z: number, iron: boolean) => boolean): Generator<void, LampPlan> {
+  const spots: THREE.Vector3[] = [], spotHead: [THREE.InstancedMesh | null, number][] = [], spotEdge: number[] = [];
+  // a light every 30 m along each street, on its left side: the old cast-iron globe lamps on the main streets, and on
+  // the ordinary streets the grey concrete pole with a curved arm and a white tubelight hanging over the road
+  const iron: THREE.Matrix4[] = [], tube: THREE.Matrix4[] = [];
+  for (let e = 0; e < net.edges.length; e++) {
+    if (e % 150 === 149) yield;
+    // Panjim's streets are lit by tubelights; the old cast-iron lamps stand only along the Mandovi promenade
+    const E = net.edges[e], mid = net.at(e, E.len / 2), mx = mid.x / 20, mz = mid.z / 20;
+    let main = mx > 55 && mx < 135 && mz < 32;
+    if (main) { main = false; for (const sd of [-1, 1]) for (let k = 4; k <= 34 && !main; k += 3) if (g.landAt(mid.x + mid.dz * sd * (E.width * 0.75 + k), mid.z - mid.dx * sd * (E.width * 0.75 + k)) < 0.5) main = true; }
+    for (let s = 10; s < E.len; s += 30) {
+      const p = net.at(e, s), off = E.width / 2 + 1.5, x = p.x + p.dz * off, z = p.z - p.dx * off, y = net.deckY(e, s) ?? g.heightAt(x, z);
+      if (blocked(x, z, main)) continue;           // no lamp post inside a building
+      const ang = Math.atan2(-p.dx, -p.dz);   // turns the arm (local +X) toward the road
+      const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), ang), new THREE.Vector3(1, 1, 1));
+      if (main) { iron.push(m); spots.push(new THREE.Vector3(x, y + 9, z)); spotHead.push([null, iron.length - 1]); }
+      else { tube.push(m); spots.push(new THREE.Vector3(x - p.dz * 2.4, y + 8.4, z + p.dx * 2.4)); spotHead.push([null, -tube.length]); }
+      spotEdge.push(e);
+    }
+  }
+  return { iron, tube, spots, spotHead, spotEdge };
+}
+
 export class Clock {
   min = 17 * 60;            // start in the late afternoon, so dusk comes soon
   rate = 1;                 // game minutes a real second
@@ -31,26 +60,12 @@ export class Clock {
   private allowed: Set<number> | null = null;
   private shown = '';
 
-  constructor(net: Network, g: Ground, blocked: (x: number, z: number, iron: boolean) => boolean = () => false) {
+  /** `lights`: the few real lamp lights near the child (false for another piece of Goa's lamps: main.ts; a light more in
+   *  the scene remakes every shader). `plan`: where the lamps stand, worked out beforehand (lampPlaces, a little at a time). */
+  constructor(net: Network, g: Ground, blocked: (x: number, z: number, iron: boolean) => boolean = () => false, lights = true, plan?: LampPlan) {
     this.lamps.name = 'street lights';
-    // a light every 30 m along each street, on its left side: the old cast-iron globe lamps on the main streets, and on
-    // the ordinary streets the grey concrete pole with a curved arm and a white tubelight hanging over the road
-    const iron: THREE.Matrix4[] = [], tube: THREE.Matrix4[] = [];
-    for (let e = 0; e < net.edges.length; e++) {
-      // Panjim's streets are lit by tubelights; the old cast-iron lamps stand only along the Mandovi promenade
-      const E = net.edges[e], mid = net.at(e, E.len / 2), mx = mid.x / 20, mz = mid.z / 20;
-      let main = mx > 55 && mx < 135 && mz < 32;
-      if (main) { main = false; for (const sd of [-1, 1]) for (let k = 4; k <= 34 && !main; k += 3) if (g.landAt(mid.x + mid.dz * sd * (E.width * 0.75 + k), mid.z - mid.dx * sd * (E.width * 0.75 + k)) < 0.5) main = true; }
-      for (let s = 10; s < E.len; s += 30) {
-        const p = net.at(e, s), off = E.width / 2 + 1.5, x = p.x + p.dz * off, z = p.z - p.dx * off, y = net.deckY(e, s) ?? g.heightAt(x, z);
-        if (blocked(x, z, main)) continue;           // no lamp post inside a building
-        const ang = Math.atan2(-p.dx, -p.dz);   // turns the arm (local +X) toward the road
-        const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), ang), new THREE.Vector3(1, 1, 1));
-        if (main) { iron.push(m); this.spots.push(new THREE.Vector3(x, y + 9, z)); this.spotHead.push([null, iron.length - 1]); }
-        else { tube.push(m); this.spots.push(new THREE.Vector3(x - p.dz * 2.4, y + 8.4, z + p.dx * 2.4)); this.spotHead.push([null, -tube.length]); }
-        this.spotEdge.push(e);
-      }
-    }
+    const P = plan ?? drain(lampPlaces(net, g, blocked)), { iron, tube } = P;
+    this.spots = P.spots; this.spotHead = P.spotHead; this.spotEdge = P.spotEdge;
     const ironGeo = mergeGeometries([
       new THREE.CylinderGeometry(0.45, 0.6, 1.2, 6).translate(0, 0.6, 0),
       new THREE.CylinderGeometry(0.14, 0.22, 7, 5).translate(0, 4.6, 0),
@@ -86,7 +101,7 @@ export class Clock {
       this.glow.frustumCulled = false; this.glow.renderOrder = 2; this.glow.visible = false; this.lamps.add(this.glow);
       for (const m of [this.heads.material, this.tubes.material] as THREE.MeshBasicMaterial[]) m.toneMapped = false;   // the lamps themselves stay bright and glow
     }
-    for (let i = 0; i < (NEW_LOOK ? 4 : 12); i++) { const l = new THREE.PointLight(NEW_LOOK ? 0xffe2b0 : 0xf0f4ff, 0, 34, 1.3); this.pool.push(l); this.lamps.add(l); }
+    if (lights) for (let i = 0; i < (NEW_LOOK ? 4 : 12); i++) { const l = new THREE.PointLight(NEW_LOOK ? 0xffe2b0 : 0xf0f4ff, 0, 34, 1.3); this.pool.push(l); this.lamps.add(l); }
   }
 
   get night(): boolean { return this.min < 6 * 60 || this.min > 18 * 60 + 40; }
@@ -115,7 +130,12 @@ export class Clock {
     }
     if (this.wet > 0) { sun.intensity *= 1 - 0.75 * this.wet; hemi.intensity *= 1 - 0.3 * this.wet; hemi.color.lerp(new THREE.Color(0xa8b4c0), 0.6 * this.wet); }   // the monsoon: grey, flat light
     if (scene.fog) (scene.fog as THREE.Fog).color.copy(scene.background as THREE.Color);
-    const on = k > 0.55;
+    this.lampsNow(cx, cz);
+  }
+
+  /** The street lights at this hour: lit or not, and the nearest few casting real light. */
+  lampsNow(cx: number, cz: number) {
+    const on = this.dark > 0.55;
     // each lamp's glow: lit at night unless a blackout has switched its street off
     const key = `${on}|${this.allowed ? this.allowed.size + ':' + [...this.allowed].slice(0, 3).join(',') : 'all'}`;
     if (key !== this.shown) {
@@ -127,7 +147,7 @@ export class Clock {
       for (const im of [this.heads, this.tubes]) if (im.instanceColor) im.instanceColor.needsUpdate = true;
     }
     // the nearest few lamps cast real light
-    if (on) {
+    if (on && this.pool.length) {
       const near = this.spots.map((p, k) => ({ p, k, d: Math.hypot(p.x - cx, p.z - cz) })).filter(a => a.d < 120 && (!this.allowed || this.allowed.has(this.spotEdge[a.k]))).sort((a, b) => a.d - b.d);
       this.pool.forEach((l, i) => { const a = near[i]; if (a) { l.position.set(a.p.x, a.p.y - 0.4, a.p.z); l.intensity = NEW_LOOK ? 120 : 140; } else l.intensity = 0; });
     } else this.pool.forEach(l => (l.intensity = 0));

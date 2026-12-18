@@ -46,7 +46,14 @@ export interface ParkedCar { x: number; z: number; h: number; model: CarModel; c
 /** Desktops in the realistic look: kerbs lined with parked cars as in a busy Goan town (phones keep fewer: triangles). */
 const DENSE = REAL && !LIGHT;
 
-export function buildStreetLife(net: Network, g: Ground, free: (x: number, z: number) => boolean): { group: THREE.Group; parked: ParkedCar[]; near: (x: number, z: number, r: number) => void } {
+type StreetLife = { group: THREE.Group; parked: ParkedCar[]; near: (x: number, z: number, r: number) => void };
+
+export function buildStreetLife(net: Network, g: Ground, free: (x: number, z: number) => boolean): StreetLife {
+  const it = streetLifeSteps(net, g, free); for (;;) { const r = it.next(); if (r.done) return r.value; }
+}
+
+/** The same, a little at a time (yielding between bits) for a piece built while you play. */
+export function* streetLifeSteps(net: Network, g: Ground, free: (x: number, z: number) => boolean): Generator<void, StreetLife> {
   const group = new THREE.Group(); group.name = 'street life';
   // the zebra crossings merged by map squares (CHUNK metres), so far-off squares are hidden like the buildings'. The parked
   // cars: each model built once, every car a copy of it in its own colour, all in one batched mesh (one draw); copying
@@ -58,6 +65,7 @@ export function buildStreetLife(net: Network, g: Ground, free: (x: number, z: nu
   let seed = 77; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const at = (x: number, z: number) => g.heightAt(x, z);
   for (let e = 0; e < net.edges.length; e++) {
+    if (e % 150 === 149) yield;
     const E = net.edges[e];
     if (E.deck !== null) continue;
     // parked cars along the kerb, on whichever side, leaving the junctions clear
@@ -77,7 +85,9 @@ export function buildStreetLife(net: Network, g: Ground, free: (x: number, z: nu
     }
   }
   // zebra crossings where three or more streets meet, a few metres into each street
+  let nn = 0;
   for (const n of net.nodes) {
+    if (++nn % 300 === 0) yield;
     if (n.out.length < 3) continue;
     for (const e of n.out) {
       const E = net.edge(e); if (E.deck !== null || E.len < 20 || E.width < 7) continue;
@@ -98,6 +108,7 @@ export function buildStreetLife(net: Network, g: Ground, free: (x: number, z: nu
     bm.sortObjects = false;   // (opaque: no need to sort thousands of cars every frame)
     const ids = new Map<CarModel, number>(); for (const [model, t] of templates) ids.set(model, bm.addGeometry(t));
     const tint = new THREE.Color();
+    yield;
     for (const c of cars) { const i = bm.addInstance(ids.get(c.pc.model)!); bm.setMatrixAt(i, c.m); bm.setColorAt(i, tint.set(c.col)); c.pc.mesh = bm; c.pc.start = i; }
     group.add(bm);
     // only the cars within r of (x, z) are drawn (as the squares were); worked out again once you have moved a little
@@ -107,7 +118,9 @@ export function buildStreetLife(net: Network, g: Ground, free: (x: number, z: nu
       for (const pc of parked) if (pc.mesh) bm.setVisibleAt(pc.start, Math.hypot(pc.x - x, pc.z - z) < r);
     };
   }
-  for (const [k, z] of zb) { const m = new THREE.Mesh(mergeGeometries(z)!, zebraMat); m.receiveShadow = true; place(m, k); }
+  yield;
+  let zn = 0;
+  for (const [k, z] of zb) { if (++zn % 8 === 0) yield; const m = new THREE.Mesh(mergeGeometries(z)!, zebraMat); m.receiveShadow = true; place(m, k); }
   void free;
   return { group, parked, near };
 }
