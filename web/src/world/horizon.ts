@@ -172,7 +172,7 @@ async function goaPicture(d: PanjimData) {
 }
 
 /** Day and night: the far land darkens with the light. */
-export function lightHorizon(g: THREE.Group, dark: number, dusk = 0, moon = 1) {   // moon: the night's light against the old fixed one (world/moon.ts), so the far land and the near ground dim alike
+export function lightHorizon(g: THREE.Group, dark: number, dusk = 0, moon = 1, wet = 0) {   // moon: the night's light against the old fixed one (world/moon.ts), so the far land and the near ground dim alike
   for (const m of g.userData.mats as THREE.MeshBasicMaterial[]) { const base = (m.userData.base ??= m.color.clone()) as THREE.Color; m.color.copy(base).multiplyScalar(1 - dark + dark * 0.2 * moon); }   // each keeps its own colour (the open sea is blue)
-  for (const m of g.userData.clouds as THREE.SpriteMaterial[]) { m.color.setRGB(1, 1 - dusk * 0.4, 1 - dusk * 0.55).multiplyScalar(1 - dark * 0.85); m.opacity = 0.75 - dark * 0.45; }   // lit orange and pink at sunset
+  for (const m of g.userData.clouds as THREE.SpriteMaterial[]) { m.color.setRGB(1, 1 - dusk * 0.4, 1 - dusk * 0.55).multiplyScalar((1 - dark * 0.85) * (1 - wet * 0.55)); m.opacity = (0.75 - dark * 0.45) * (1 - wet * 0.25); }   // (in the rain: grey, under the storm banks)   // lit orange and pink at sunset
 }

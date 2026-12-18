@@ -55,6 +55,7 @@ import { Bikes } from './entities/bikes';
 import { toonify as toonifyOld } from './world/toon';
 import { Look, NEW_LOOK, LIGHT, HORIZON } from './world/look';
 import { moonAt, moonPhase, moonOverride, moonUniforms, type MoonState } from './world/moon';
+import { Storm, stormChance, mayEvening } from './world/storm';
 // the cartoon look (cel bands, ink outlines) only in the old look
 const toonify: typeof toonifyOld = (...a) => { if (!NEW_LOOK) toonifyOld(...a); };
 import { infill } from './world/infill';
@@ -519,6 +520,8 @@ async function start() {
   // the live weather over Goa (systems/weather.ts): rain when it really rains, the clouds, the wind, the haze, storms;
   // the ☔ button still makes it rain (or stop) whatever the sky says
   const weather = new Weather(); let rainByHand = false;
+  // storms (world/storm.ts): dark banks and rain shafts on the horizon when it rains; in a storm, lightning and thunder
+  const storm = new Storm(PACE), stormTest = location.search.includes('storm=1'); let stormWas = false, gDay = 0, gLast = 0;
   const clouds = new Clouds(), birds = new Birds(d, g), trawlers = new Trawlers(d, g);
   scene.add(birds.group, trawlers.group, clouds.mesh);
   // happenings: the day's catch, weddings, feasts, zatras, football, dolphins (systems/happenings.ts), planned each game
@@ -529,6 +532,7 @@ async function start() {
   const bow = rainbow(); scene.add(bow); let bowT = 0, wasRaining = false, hDay = -1, hLastMin = 0, liveT = 0;
   const applyWeather = () => { const w = weather.now; if (!rainByHand) rain.set(weather.raining); clouds.cover = w.cloud; clouds.wind = w.wind; clouds.windTo = w.windTo; clouds.heavy = weather.raining ? 1 : w.cloud > 0.8 ? 0.4 : 0; };
   weather.onChange = applyWeather; applyWeather(); weather.start();
+  if (stormTest) { rainByHand = true; rain.set(true); }
   void monsoon;
   btn('bRain', () => { rainByHand = true; rain.set(!rain.on); hud.whisper(rain.on ? 'Monsoon! Paus ailo, the rain has come. Everything turns green and every road becomes a river.' : 'The rain stops. Steam rises off the roads.', 5, true); });
   btn('bAuto', () => {
@@ -618,7 +622,7 @@ async function start() {
   const smallStuff = [bikes.group, cows.group, pumps.group, traffic.group, drive.group, pets.group];   // (people show and hide themselves)
   const shopTag = document.createElement('div'); shopTag.id = 'shopTag'; document.body.appendChild(shopTag);
   shopTag.style.cssText = 'position:fixed;left:50%;top:14px;transform:translateX(-50%);background:#7a1e1ee6;color:#fff4d8;font:600 14px Georgia,serif;padding:4px 12px;border-radius:6px;border:2px solid #f2c230;display:none;pointer-events:none;z-index:5';
-  (window as unknown as { rk: unknown }).rk = { kula, happenings, map, weather, clouds, birds, trawlers, rail, spray, disc, blist: blds.list, segs: roads.segs, farTrees, treeGroup, places2, nbrs, nbStats, plane, ferries, bubbles, guide, passport, get walkTo() { return walkTo; }, look, rentals, areaMgr, cows, THREE, d, g, si, bi, signals, scene, renderer, rig, child, day, traffic, people, crowd, quests, st, move, get drive() { return drive; }, carStep: (x: number, z: number, dx: number, dz: number) => carStep(x, z, dx, dz), get pos() { return [px, pz]; }, set pos(v: number[]) { px = v[0]; pz = v[1]; } };
+  (window as unknown as { rk: unknown }).rk = { storm, kula, happenings, map, weather, clouds, birds, trawlers, rail, spray, disc, blist: blds.list, segs: roads.segs, farTrees, treeGroup, places2, nbrs, nbStats, plane, ferries, bubbles, guide, passport, get walkTo() { return walkTo; }, look, rentals, areaMgr, cows, THREE, d, g, si, bi, signals, scene, renderer, rig, child, day, traffic, people, crowd, quests, st, move, get drive() { return drive; }, carStep: (x: number, z: number, dx: number, dz: number) => carStep(x, z, dx, dz), get pos() { return [px, pz]; }, set pos(v: number[]) { px = v[0]; pz = v[1]; } };
   // (development only: ?audit=r0c0,r1c0,...: run the roads/buildings/ground audit on each piece in turn, results to the local receiver)
   if (import.meta.env.DEV && location.search.includes('audit=')) setTimeout(async () => {
     const list = (new URLSearchParams(location.search).get('audit') ?? '').split(',').filter(Boolean), src = localStorage.getItem('goaAuditSrc');
@@ -784,7 +788,16 @@ async function start() {
     // planes are drawn with the far land behind everything (the camera's reach is short there); flying, among the rest
     { const far = look.far ?? scene, sky = plane.flying ? scene : far;
       if (clouds.mesh.parent !== sky) sky.add(clouds.mesh); if (trawlers.group.parent !== sky) sky.add(trawlers.group);
-      weather.update(dt); clouds.update(dt, px, pz, day.min);
+      weather.update(dt);
+      { // the season's storms: a rain turns stormy by Goa's calendar (the ☔ button's rain is a monsoon shower); live thunder always
+        const month = new Date().getMonth() + 1; if (day.min < gLast - 600) gDay++; gLast = day.min;
+        if (!rainByHand && !weather.now.live) { const want = weather.raining || mayEvening(month, day.min, gDay); if (want !== rain.on) rain.set(want); }   // May evenings, with no live reading
+        if (rain.on && !stormWas) storm.stormy = stormTest || weather.now.thunder || Math.random() < stormChance(rainByHand ? 7 : month, day.min);
+        if (weather.now.thunder) storm.stormy = true; stormWas = rain.on;
+        if (storm.group.parent !== far) far.add(storm.group); if (storm.bolts.parent !== sky) sky.add(storm.bolts);
+        storm.update(dt, look.wet, rig.camera, day.dark); weather.setFlash(storm.flash);
+        clouds.heavy = Math.max(weather.now.cloud > 0.8 ? 0.4 : 0, look.wet); clouds.cover = Math.max(weather.now.cloud, look.wet * 0.95); }   // the clouds thicken and darken as the rain comes on
+      clouds.update(dt, px, pz, day.min);
       // a new game day (the clock went round midnight, or the first frame): plan its happenings
       if (hDay < 0 || day.min < hLastMin - 600) { hDay = hDay < 0 ? dayNo : hDay + 1; happenings.plan(hDay); } hLastMin = day.min;
       happenings.update(dt, waterTime.value, day.min, px, pz, rig.camera.position, night);
@@ -895,6 +908,8 @@ async function start() {
 
     moon = moonAt(day.min, moonPh, moon); day.moonLight = moon.light;   // the moon: its light at night, its place in the sky
     day.update(dt, scene, hemi, sun, px, pz);
+    if (look.wet > 0) { sun.intensity *= 1 - 0.65 * look.wet; hemi.color.lerp(new THREE.Color(0x9aa4ae), 0.3 * look.wet); }   // under the monsoon banks: overcast, hardly a shadow, grey
+    if (storm.flash > 0) { hemi.intensity += storm.flash * 4; hemi.color.lerp(new THREE.Color(0xe4ecff), storm.flash); }   // the lightning lights everything for a blink
     windowsLit.value = Math.max(0, day.dark * 1.6 - 0.6);
     atalGlow.color.setHSL(0.78 + Math.sin(performance.now() / 4000) * 0.05, day.dark > 0.5 ? 0.8 : 0, day.dark > 0.5 ? 0.7 : 0.85);
     signals.update(dt);
@@ -987,7 +1002,7 @@ async function start() {
     if (plane.flying && plane.above > 350) cullFar = Math.min(cullFar, plane.above > 500 ? 80 : LIGHT ? 1400 : 2600);   // high up the overview shows the ground: less 3D under the plane, and above 500 m only the plane itself
     if (plane.flying) fog.near = Math.max(fog.near, camRaw * 1.2);   // high up: the haze starts further out, so the taluka shows
     fog.far = horizon ? 2 * Math.max(cullFar, camRaw * 4) - fog.near : cullFar - 150;
-    { const hz = Math.max(0.5, Math.min(1, weather.now.vis / 15000)); fog.near *= hz; fog.far *= 0.4 + 0.6 * hz; }   // thick air: the haze closes in   // with the far land behind, the haze is half way at the town's edge (look.ts bends the rest)
+    { const hz = Math.max(0.5, Math.min(1, weather.now.vis / 15000)) * (1 - look.wet * 0.35); fog.near *= hz; fog.far *= 0.4 + 0.6 * hz; }   // thick air: the haze closes in   // with the far land behind, the haze is half way at the town's edge (look.ts bends the rest)
     const hzA = Math.max(0.5, Math.min(1, weather.now.vis / 15000));   // (thick air brings even the plane's haze in)
     if (plane.flying) {   // in the air the ground is at least the plane's height away: the haze is measured from there, so the land
       // below keeps its own colours (the Ghats' dark forest, the paddy's patchwork, as from space) and only the far
@@ -996,7 +1011,7 @@ async function start() {
       fog.near = Math.max(fog.near, plane.above * 4 * hzA);
       fog.far = Math.max(fog.far, fog.near + plane.above * 30);
     }
-    if (horizon) { lightHorizon(horizon, day.dark, look.dusk, (0.65 + moon.light) / 1.1); look.setClip(px, pz, cullFar); ringFade.value.set(px, pz, cullFar); }
+    if (horizon) { lightHorizon(horizon, day.dark, look.dusk, (0.65 + moon.light) / 1.1, look.wet); look.setClip(px, pz, cullFar); ringFade.value.set(px, pz, cullFar); }
     let near = '', nd = 1e9;
     for (const p of places) { const dd = Math.hypot(p.X - px, p.Z - pz); if (dd < nd) { nd = dd; near = p.n; } }
     map.reveal(px, pz, plane.flying ? 30 : 12); map.route = places2.target ? places2.path : [];

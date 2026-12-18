@@ -78,8 +78,8 @@ export class Clouds {
     const dusk = Math.max(0, 1 - Math.abs(minute - 1110) / 70) + Math.max(0, 1 - Math.abs(minute - 380) / 60) * 0.7;
     const night = minute < 330 || minute > 1180 ? 1 : minute < 390 ? (390 - minute) / 60 : minute > 1120 ? (minute - 1120) / 60 : 0;
     const lit = new THREE.Color(1, 1, 1).lerp(new THREE.Color(1, 0.72, 0.5), Math.min(1, dusk)).lerp(new THREE.Color(0.16, 0.19, 0.3), night);
-    const sh = new THREE.Color(0.66, 0.7, 0.78).lerp(new THREE.Color(0.55, 0.42, 0.48), Math.min(1, dusk)).lerp(new THREE.Color(0.07, 0.08, 0.14), night).multiplyScalar(1 - this.heavy * 0.35);
-    this.uniforms.uLit.value.copy(lit.multiplyScalar(1 - this.heavy * 0.25)); this.uniforms.uShadow.value.copy(sh);
+    const sh = new THREE.Color(0.66, 0.7, 0.78).lerp(new THREE.Color(0.55, 0.42, 0.48), Math.min(1, dusk)).lerp(new THREE.Color(0.07, 0.08, 0.14), night).multiplyScalar(1 - this.heavy * 0.55);   // monsoon heaps: dark grey bases
+    this.uniforms.uLit.value.copy(lit.multiplyScalar(1 - this.heavy * 0.45)); this.uniforms.uShadow.value.copy(sh);
     this.uniforms.uAlpha.value = 0.75 + this.heavy * 0.2;
   }
 }

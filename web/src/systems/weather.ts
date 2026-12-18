@@ -2,7 +2,6 @@
 // it is like over Goa right now, and the world follows: how much of the sky is cloud, rain (and the thunder and
 // lightning of a storm), the wind that drives the clouds, and the haze when the air is thick. If it cannot be reached,
 // the monsoon calendar stands in (rain from June to September).
-import { audio } from './sfx';
 
 export interface WeatherNow {
   /** Cloud cover, 0 to 1. */ cloud: number;
@@ -20,7 +19,6 @@ export class Weather {
   now: WeatherNow;
   /** Called whenever a new reading comes in. */
   onChange: (w: WeatherNow) => void = () => {};
-  private flashT = 0; private nextBolt = 8;
   private flash: HTMLDivElement;
 
   constructor() {
@@ -51,29 +49,9 @@ export class Weather {
   /** Is it raining (by the live reading, or the calendar's guess)? */
   get raining() { return this.now.rain >= 0.1 || (this.now.code >= 51 && this.now.code <= 67) || (this.now.code >= 80 && this.now.code <= 99); }
 
-  /** Each frame: a storm's lightning (a flash over everything, the thunder a moment after). */
-  update(dt: number) {
-    if (this.flashT > 0) { this.flashT -= dt; this.flash.style.opacity = String(Math.max(0, this.flashT * 2.2) * (Math.random() < 0.3 ? 0.4 : 1)); }
-    if (!this.now.thunder) return;
-    this.nextBolt -= dt;
-    if (this.nextBolt <= 0) {
-      this.nextBolt = 6 + Math.random() * 18; this.flashT = 0.35;
-      const delay = 0.6 + Math.random() * 3;   // how far off: the sound comes after
-      setTimeout(() => thunder(Math.max(0.25, 1 - delay / 4)), delay * 1000);
-    }
-  }
-}
-
-/** A roll of thunder: low filtered noise swelling and dying away. */
-function thunder(loud: number) {
-  const a = audio(); if (!a) return;
-  const ctx = a.ctx, len = ctx.sampleRate * 4, b = ctx.createBuffer(1, len, ctx.sampleRate), d = b.getChannelData(0);
-  let last = 0; for (let i = 0; i < len; i++) { last = last * 0.985 + (Math.random() * 2 - 1) * 0.015; d[i] = last * 6; }
-  const src = ctx.createBufferSource(); src.buffer = b;
-  const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 180;
-  const g = ctx.createGain(); const t = ctx.currentTime;
-  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.5 * loud, t + 0.15); g.gain.exponentialRampToValueAtTime(0.001, t + 3.8);
-  src.connect(f).connect(g).connect(a.out); src.start();
+  /** The lightning's flash over the screen (world/storm.ts makes the strikes, the bolts and the thunder). */
+  setFlash(f: number) { this.flash.style.opacity = f > 0.01 ? String(Math.min(0.6, f * 0.6)) : '0'; }
+  update(_dt: number) { /* (the storms are world/storm.ts's now) */ }
 }
 
 /** Goa's time of day now, in minutes after midnight (India Standard Time, whatever the device's own zone). */
