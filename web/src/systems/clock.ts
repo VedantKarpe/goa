@@ -96,6 +96,8 @@ export class Clock {
 
   /** Rain (0 to 1): the sun goes behind the clouds and the light goes flat. */
   wet = 0;
+  /** The night's light from the moon (world/moon.ts: about 0.12 at new moon, 0.7 full and high); the old fixed one was 0.45. */
+  moonLight = 0.45;
   update(dt: number, scene: THREE.Scene, hemi: THREE.HemisphereLight, sun: THREE.DirectionalLight, cx: number, cz: number) {
     this.min = (this.min + dt * this.rate) % 1440;
     const k = this.dark;
@@ -113,6 +115,8 @@ export class Clock {
       hemi.intensity = 1.35 - 0.6 * k; hemi.color.set(0xa9c4ff).lerp(new THREE.Color(0x8a9ad0), k); hemi.groundColor.set(0xd9a877).lerp(new THREE.Color(0x3a3a50), k);
       sun.intensity = (2.2 + eve * 0.6) * (1 - k) + 0.45 * k; sun.color.set(0xfff2d6).lerp(new THREE.Color(0xffb070), eve).lerp(new THREE.Color(0x8fa6d8), k);
     }
+    sun.intensity += (this.moonLight - 0.45) * k; sun.color.lerp(new THREE.Color(0xa8bce8), 0.35 * k);   // moonlight: as strong as the moon is full and high, blue-silver
+    hemi.intensity *= 1 + (this.moonLight - 0.45) * 0.35 * k;
     if (this.wet > 0) { sun.intensity *= 1 - 0.75 * this.wet; hemi.intensity *= 1 - 0.3 * this.wet; hemi.color.lerp(new THREE.Color(0xa8b4c0), 0.6 * this.wet); }   // the monsoon: grey, flat light
     if (scene.fog) (scene.fog as THREE.Fog).color.copy(scene.background as THREE.Color);
     const on = k > 0.55;

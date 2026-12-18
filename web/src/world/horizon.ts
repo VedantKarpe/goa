@@ -2,6 +2,7 @@
 // from the Copernicus heights on a 600 m grid (tools/build_horizon.py). It is drawn first, in a scene of its own with
 // the sky, and the game is drawn over it: wherever the game has nothing (past the haze, past the map's edge) the
 // far hills and the sea show through, in the same haze.
+import { moonUniforms, MOON_GLINT } from './moon';
 import * as THREE from 'three';
 import { withCanopy, seaTone, satLand, SAT_GRADE } from './canopy';
 import { satTexture } from './terrain';
@@ -93,6 +94,11 @@ export async function buildHorizon(d: PanjimData): Promise<THREE.Group | null> {
   const land = new THREE.Mesh(geo, mat); land.frustumCulled = false; group.add(land);
   // the open sea beyond: one wide sheet, a little under the coast
   const sea = new THREE.Mesh(new THREE.PlaneGeometry(600000, 600000).rotateX(-Math.PI / 2).translate(d.W * T / 2, -14, d.H * T / 2), new THREE.MeshBasicMaterial({ color: SEA }));
+  { const sm = sea.material as THREE.MeshBasicMaterial;   // the moon's path on the open sea (world/moon.ts)
+    sm.onBeforeCompile = sh => { Object.assign(sh.uniforms, moonUniforms);
+      sh.vertexShader = 'varying vec3 vMW;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vMW = (modelMatrix * vec4(position, 1.0)).xyz;');
+      sh.fragmentShader = 'varying vec3 vMW;\n' + MOON_GLINT + sh.fragmentShader.replace('#include <opaque_fragment>', 'outgoingLight += moonGlint(vMW);\n#include <opaque_fragment>'); };
+    sm.customProgramCacheKey = () => 'sea-moon'; }
   sea.frustumCulled = false; group.add(sea);
   group.userData.mats = [mat, sea.material];
   // clouds: soft cumulus piled up round the horizon, as over Goa most afternoons (a few painted puffs, drawn once)
@@ -166,7 +172,7 @@ async function goaPicture(d: PanjimData) {
 }
 
 /** Day and night: the far land darkens with the light. */
-export function lightHorizon(g: THREE.Group, dark: number, dusk = 0) {
-  for (const m of g.userData.mats as THREE.MeshBasicMaterial[]) { const base = (m.userData.base ??= m.color.clone()) as THREE.Color; m.color.copy(base).multiplyScalar(1 - dark * 0.8); }   // each keeps its own colour (the open sea is blue)
+export function lightHorizon(g: THREE.Group, dark: number, dusk = 0, moon = 1) {   // moon: the night's light against the old fixed one (world/moon.ts), so the far land and the near ground dim alike
+  for (const m of g.userData.mats as THREE.MeshBasicMaterial[]) { const base = (m.userData.base ??= m.color.clone()) as THREE.Color; m.color.copy(base).multiplyScalar(1 - dark + dark * 0.2 * moon); }   // each keeps its own colour (the open sea is blue)
   for (const m of g.userData.clouds as THREE.SpriteMaterial[]) { m.color.setRGB(1, 1 - dusk * 0.4, 1 - dusk * 0.55).multiplyScalar(1 - dark * 0.85); m.opacity = 0.75 - dark * 0.45; }   // lit orange and pink at sunset
 }

@@ -54,6 +54,7 @@ import { Pumps } from './entities/pumps';
 import { Bikes } from './entities/bikes';
 import { toonify as toonifyOld } from './world/toon';
 import { Look, NEW_LOOK, LIGHT, HORIZON } from './world/look';
+import { moonAt, moonPhase, moonOverride, moonUniforms, type MoonState } from './world/moon';
 // the cartoon look (cel bands, ink outlines) only in the old look
 const toonify: typeof toonifyOld = (...a) => { if (!NEW_LOOK) toonifyOld(...a); };
 import { infill } from './world/infill';
@@ -230,6 +231,7 @@ async function start() {
   people.offRoad = (x, z) => move.free(x, z) && !si.at(x, z) && !g.isWet(x, z);   // people stand about off the road
   // and the everyday crowd round them: at the bus stops, markets, churches, temples, cafés, schools, houses and beaches
   const crowd = new Crowd(d, g, net, { phone: PACE, offRoad: people.offRoad, beaches: beachesOn(d) }); scene.add(crowd.group); if (!location.search.includes('crowd=off')) crowd.load();   // (?crowd=off: the streets as they were)
+  const moonPh = moonOverride() ?? moonPhase(); let moon: MoonState = moonAt(0, moonPh);   // (the real phase, from the date; ?moon=full to test)
   const day = new Clock(net, g, (x, z, iron) => bi.solid(x, z, 1.2) || (!iron && (si.at(x, z)?.half ?? 0) > 2.5)); scene.add(day.lamps);   // no lamp post inside a building; no tubelight out on another road (the iron lamps along Atal Setu stand between its carriageways)
   const quests = new Quests(d, net, g, blds.list, px, pz, (x, z) => move.free(x, z), town ?? undefined); scene.add(quests.group);
   // the areas of Goa with their own scenery and characters (Fontainhas, Miramar...) load as the child comes near them
@@ -890,6 +892,7 @@ async function start() {
     child.update(dt, rowboat.on ? 0 : speed, night && lampLit);
     child.obj.rotation.z = hurtT > 0 ? Math.sin(hurtT * 30) * 0.15 : 0; hurtT = Math.max(0, hurtT - dt);
 
+    moon = moonAt(day.min, moonPh, moon); day.moonLight = moon.light;   // the moon: its light at night, its place in the sky
     day.update(dt, scene, hemi, sun, px, pz);
     windowsLit.value = Math.max(0, day.dark * 1.6 - 0.6);
     atalGlow.color.setHSL(0.78 + Math.sin(performance.now() / 4000) * 0.05, day.dark > 0.5 ? 0.8 : 0, day.dark > 0.5 ? 0.7 : 0.85);
@@ -965,6 +968,9 @@ async function start() {
     // the sun crosses from east (morning) to west (evening), low early and late
     const sa = Math.max(0.2, Math.min(Math.PI - 0.2, (day.min - 360) / 720 * Math.PI)), sh = Math.max(0.6, Math.sin(sa))   // never so low that poles and palms cast long stripes across the town;
     sun.position.set(px + Math.cos(sa) * 260, py + sh * 260, pz + 80); sun.target.position.set(px, py, pz);
+    if (day.dark > 0.5 && moon.up > 0) { const md = moon.dir; sun.position.set(px + md.x * 260, py + Math.max(0.6, md.y) * 260, pz + md.z * 260); }   // at night the light is the moon's, from where it is
+    look.setMoon(moon.dir, moon.sun, moon.lit, day.dark);
+    { const mu = moonUniforms; mu.uMoon.value.set(moon.dir.x, moon.dir.y, moon.dir.z, moon.lit * moon.up * Math.max(0, day.dark * 1.6 - 0.6) * (1 - day.wet)); mu.uMoonT.value += dt; }   // its path on the water: only at night
     look.setSun(new THREE.Vector3(Math.cos(sa), Math.sin(sa) * 0.9 + (day.dark > 0.5 ? -0.4 : 0), 0.3).normalize(), day.dark);   // the sky follows the sun (the new look)
     // the sun itself, low over the sea in the evening: yellow, then deep orange as it goes down
     const eve = Math.max(0, Math.min(1, (day.min - 990) / 130));
@@ -989,7 +995,7 @@ async function start() {
       fog.near = Math.max(fog.near, plane.above * 4 * hzA);
       fog.far = Math.max(fog.far, fog.near + plane.above * 30);
     }
-    if (horizon) { lightHorizon(horizon, day.dark, look.dusk); look.setClip(px, pz, cullFar); ringFade.value.set(px, pz, cullFar); }
+    if (horizon) { lightHorizon(horizon, day.dark, look.dusk, (0.65 + moon.light) / 1.1); look.setClip(px, pz, cullFar); ringFade.value.set(px, pz, cullFar); }
     let near = '', nd = 1e9;
     for (const p of places) { const dd = Math.hypot(p.X - px, p.Z - pz); if (dd < nd) { nd = dd; near = p.n; } }
     map.reveal(px, pz, plane.flying ? 30 : 12); map.route = places2.target ? places2.path : [];

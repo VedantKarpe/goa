@@ -193,6 +193,13 @@ export class Look {
     if (this.bloom) { this.bloom.strength = (REAL ? 0.12 : 0.2) + dark * 0.25; this.bloom.threshold = (REAL ? 0.88 : 0.95) - dark * 0.08; }   // only the lamps themselves glow, not what they light
   }
 
+  /** The moon (world/moon.ts): where it is, where the sun truly is (for its phase), how full, how dark the sky. */
+  setMoon(dir: THREE.Vector3, sun: THREE.Vector3, lit: number, dark: number) {
+    if (!this.dome) return; const u = (this.dome.material as THREE.ShaderMaterial).uniforms;
+    u.moon.value.copy(dir); u.msun.value.copy(sun); u.mlit.value = lit;
+    u.mshow.value = Math.min(1, Math.max(0, dir.y / 0.03)) * (0.3 + 0.7 * dark) * (1 - this.wet * 0.9);   // faint by day, hidden under the horizon and in the monsoon
+  }
+
   /** Golden hour in the camera: a warmer, richer grade over the low evening sun (false: the game's own grade). */
   private graded: [THREE.Vector3, THREE.Vector3, number, number] | null = null;
   golden(on: boolean) {
@@ -256,9 +263,9 @@ export class Look {
     if (this.sky) { this.scene.remove(this.sky); }
     // the sky over the far land: blue overhead, melting into the haze at the horizon, warm round the sun
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(300000, 32, 16), new THREE.ShaderMaterial({
-      uniforms: { top: { value: new THREE.Color(0x6aa2d8) }, low: { value: new THREE.Color(0xc8d8e4) }, sun: { value: new THREE.Vector3(0, 1, 0) }, glow: { value: new THREE.Color(0xffe0a8) }, warm: { value: new THREE.Color(0xff7a30) }, rose: { value: new THREE.Color(0xd8708a) }, dusk: { value: 0 }, hz: { value: new THREE.Color(0xc8d8e4) } },
+      uniforms: { top: { value: new THREE.Color(0x6aa2d8) }, low: { value: new THREE.Color(0xc8d8e4) }, sun: { value: new THREE.Vector3(0, 1, 0) }, moon: { value: new THREE.Vector3(0, -1, 0) }, msun: { value: new THREE.Vector3(0, -1, 0) }, mshow: { value: 0 }, mlit: { value: 0 }, glow: { value: new THREE.Color(0xffe0a8) }, warm: { value: new THREE.Color(0xff7a30) }, rose: { value: new THREE.Color(0xd8708a) }, dusk: { value: 0 }, hz: { value: new THREE.Color(0xc8d8e4) } },
       vertexShader: 'varying vec3 vD; void main() { vD = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position.z = gl_Position.w; }',
-      fragmentShader: `uniform vec3 top; uniform vec3 low; uniform vec3 sun; uniform vec3 glow; uniform vec3 warm; uniform vec3 rose; uniform float dusk; uniform vec3 hz; varying vec3 vD;
+      fragmentShader: `uniform vec3 top; uniform vec3 low; uniform vec3 sun; uniform vec3 moon; uniform vec3 msun; uniform float mshow; uniform float mlit; uniform vec3 glow; uniform vec3 warm; uniform vec3 rose; uniform float dusk; uniform vec3 hz; varying vec3 vD;
         void main() {
           vec3 d = normalize(vD); float h = max(d.y, 0.0);
           // towards the sun round the horizon (1) or away from it (-1): at sunset the sun's side burns orange, the rest goes pink
@@ -268,6 +275,17 @@ export class Look {
           c = mix(mix(hz, lo, 0.35 + dusk * 0.5), c, smoothstep(0.0, 0.045, h));   // a thin pale band where the sky meets the haze
           float s = max(dot(d, normalize(sun)), 0.0);
           c += glow * (pow(s, 6.0) * (0.25 + dusk * 1.4) + pow(s, 600.0) * 3.0);   // the glow round the sun (a big one at sunset), and its disc
+          if (mshow > 0.001) {   // the moon (world/moon.ts): a disc about four times its real size, lit on the sun's side, so its phase shows; a soft halo
+            vec3 m = normalize(moon), ax = normalize(cross(m, vec3(0.0, 1.0, 0.0)) + vec3(1e-4)), ay = cross(ax, m);
+            vec2 q = vec2(dot(d, ax), dot(d, ay)) / 0.02; float r = length(q), cm = dot(d, m);
+            float disc = (1.0 - smoothstep(0.92, 1.0, r)) * step(0.0, cm);
+            vec3 nrm = q.x * ax + q.y * ay - m * sqrt(max(0.0, 1.0 - r * r));   // the moon's own surface, facing us
+            float lit = smoothstep(-0.06, 0.1, dot(nrm, normalize(msun)));
+            float mare = 0.86 + 0.14 * sin(q.x * 5.0 + 1.3) * sin(q.y * 4.0 - 0.7);   // a little shading on its face
+            vec3 mc = mix(vec3(0.025, 0.03, 0.045), vec3(1.35, 1.38, 1.3) * mare, lit);
+            c = mix(c, mc, disc * mshow);
+            float ms = max(cm, 0.0); c += vec3(0.32, 0.38, 0.5) * (pow(ms, 900.0) * 0.6 + pow(ms, 60.0) * 0.08) * mshow * mlit;   // the halo, as bright as it is full
+          }
           gl_FragColor = vec4(c, 1.0); }`,
       side: THREE.BackSide, depthWrite: false, fog: false }));
     this.dome.renderOrder = -10; this.dome.frustumCulled = false; far.add(this.dome);

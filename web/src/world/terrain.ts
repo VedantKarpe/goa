@@ -6,6 +6,7 @@ import { LazyChunks } from './lazy';
 import { Ground, T, WATER_Y, pts, inPoly, type PanjimData } from './data';
 import { NEW_LOOK, HORIZON, PAINTED } from './look';
 import { goaMap } from './goaPic';
+import { moonUniforms, MOON_GLINT } from './moon';
 import { COUNTRY_GLSL, COUNTRY_FRAG, BROOK_FRAG, hasCountry, saltAt, farmAt, brookAt } from './country';
 
 const TILE_COL: Record<string, [number, number, number]> = {
@@ -445,9 +446,9 @@ function newWater(d: PanjimData, g: Ground): THREE.MeshPhongMaterial {
   const riverTex = riverness(g);
   const mat = new THREE.MeshPhongMaterial({ color: 0x1f6a86, specular: 0x4a5c66, shininess: 140 });
   mat.onBeforeCompile = sh => {
-    sh.uniforms.uTime = waterTime; sh.uniforms.uLand = { value: tex }; sh.uniforms.uSize = { value: new THREE.Vector2(d.W * T, d.H * T) }; sh.uniforms.uLake = { value: d.wl !== undefined ? 1 : 0 }; sh.uniforms.uWet = { value: wetTex }; sh.uniforms.uDry = { value: HORIZON ? 1 : 0 }; sh.uniforms.uBeach = { value: beachTex }; sh.uniforms.uRiver = { value: riverTex }; Object.assign(sh.uniforms, waterPast);
+    sh.uniforms.uTime = waterTime; Object.assign(sh.uniforms, moonUniforms); sh.uniforms.uLand = { value: tex }; sh.uniforms.uSize = { value: new THREE.Vector2(d.W * T, d.H * T) }; sh.uniforms.uLake = { value: d.wl !== undefined ? 1 : 0 }; sh.uniforms.uWet = { value: wetTex }; sh.uniforms.uDry = { value: HORIZON ? 1 : 0 }; sh.uniforms.uBeach = { value: beachTex }; sh.uniforms.uRiver = { value: riverTex }; Object.assign(sh.uniforms, waterPast);
     sh.vertexShader = 'varying vec3 vW; varying vec2 vL;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vW = (modelMatrix * vec4(position, 1.0)).xyz; vL = position.xz;');   // vL: on the map itself (a block of the rest of Goa is moved into place)
-    sh.fragmentShader = `uniform float uTime; uniform sampler2D uLand; uniform vec2 uSize; uniform float uLake; uniform sampler2D uWet; uniform float uDry; uniform sampler2D uBeach; uniform vec4 uOpen; uniform sampler2D uRiver; uniform sampler2D uPic; uniform float uPicOn; uniform vec4 uPicXf;
+    sh.fragmentShader = MOON_GLINT + `uniform float uTime; uniform sampler2D uLand; uniform vec2 uSize; uniform float uLake; uniform sampler2D uWet; uniform float uDry; uniform sampler2D uBeach; uniform vec4 uOpen; uniform sampler2D uRiver; uniform sampler2D uPic; uniform float uPicOn; uniform vec4 uPicXf;
 varying vec3 vW; varying vec2 vL;
 float wh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float wn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -509,7 +510,8 @@ float waves(vec2 p) { return wn(p * 0.09 + vec2(uTime * 0.05, uTime * 0.02)) * 0
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       { float e = 0.6; float h0 = waves(vW.xz), hx = waves(vW.xz + vec2(e, 0.0)), hz = waves(vW.xz + vec2(0.0, e));
         vec3 wn3 = normalize(vec3(-(hx - h0) * 1.6, 1.0, -(hz - h0) * 1.6));
-        normal = normalize((viewMatrix * vec4(wn3, 0.0)).xyz); }`);
+        normal = normalize((viewMatrix * vec4(wn3, 0.0)).xyz); }`)
+      .replace('#include <opaque_fragment>', 'outgoingLight += moonGlint(vW);   // the moon\'s path on the water (world/moon.ts)\n#include <opaque_fragment>');
   };
   mat.customProgramCacheKey = () => PAINTED ? 'water-painted' : 'water-new';
   return mat;
