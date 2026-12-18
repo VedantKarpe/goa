@@ -36,10 +36,17 @@ export class Bikes {
   list: Bike[] = [];
   riding: Bike | null = null;
 
-  constructor(net: Network, private g: Ground, free: (x: number, z: number) => boolean) {
+  private seed = 515; private tries = 0;
+  /** `all` false: none parked yet; `more` parks them a few at a time (a piece of Goa made while you play). */
+  constructor(private net: Network, private g: Ground, private free: (x: number, z: number) => boolean, all = true) {
     this.group.name = 'bikes';
-    let seed = 515; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    for (let n = 0, tries = 0; n < 220 && tries < 8000; tries++) {
+    if (all) this.more(220);
+  }
+
+  /** Parks up to k more bikes; true once all are out. */
+  more(k: number): boolean {
+    const { net, g, free } = this, rnd = () => (this.seed = (this.seed * 16807) % 2147483647) / 2147483647;
+    for (let n = 0; n < k && this.list.length < 220 && this.tries < 8000; this.tries++) {
       const e = Math.floor(rnd() * net.edges.length), E = net.edges[e];
       if (E.deck !== null || E.len < 20) continue;
       const p = net.at(e, rnd() * E.len), sd = rnd() < 0.5 ? 1 : -1, off = (E.width / 2 + 2.6) * sd;
@@ -49,6 +56,7 @@ export class Bikes {
       obj.position.set(x, g.heightAt(x, z) + 0.15, z); obj.rotation.y = -Math.atan2(p.dz, p.dx) + Math.PI / 2 + (rnd() - 0.5) * 0.4;   // parked across the kerb
       this.group.add(obj); this.list.push({ obj, kind, x, z }); n++;
     }
+    return this.list.length >= 220 || this.tries >= 8000;
   }
 
   /** The parked bike within reach, if any. */

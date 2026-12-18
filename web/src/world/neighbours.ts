@@ -52,9 +52,9 @@ async function run<R>(it: Generator<void, R>, budget: number, step: string): Pro
 type Prepared = { d: PanjimData; wet: Uint8Array; corner: Float32Array; error?: string };
 let worker: Worker | null = null, jobN = 0;
 const jobs = new Map<number, (m: Prepared) => void>();
-function prepare(url: string, x0: number, y0: number, x1: number, y1: number) {
+export function prepare(url: string, x0: number, y0: number, x1: number, y1: number, whole = false) {
   if (!worker) { worker = new Worker(new URL('./groundWorker.ts', import.meta.url), { type: 'module' }); worker.onmessage = e => { const f = jobs.get(e.data.id); jobs.delete(e.data.id); f?.(e.data); }; }
-  const id = ++jobN; worker.postMessage({ id, url: new URL(url, location.href).href, x0, y0, x1, y1 });
+  const id = ++jobN; worker.postMessage({ id, url: new URL(url, location.href).href, x0, y0, x1, y1, whole });
   return new Promise<Prepared>(r => jobs.set(id, r));
 }
 

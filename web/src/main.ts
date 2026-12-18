@@ -16,18 +16,11 @@ import { Input } from './systems/input';
 import { CameraRig } from './systems/cameraRig';
 import { Movement } from './systems/movement';
 import { Hud } from './ui/hud';
-import { Network } from './world/network';
-import { Traffic } from './entities/traffic';
-import { People } from './entities/people';
-import { Clock } from './systems/clock';
-import { Quests } from './systems/quests';
 import { Minimap } from './ui/minimap';
 import { loadEvents, EventCard, type GoaEvent } from './ui/events';
 import { buildPlaques } from './world/plaques';
 import { setupShare } from './ui/share';
 import { Drive } from './entities/drive';
-import { Pets } from './entities/pets';
-import { SalesAssistants } from './entities/salesAssistants';
 import { Bubbles, type Thing } from './ui/bubbles';
 import { Guide } from './ui/guide';
 import { Passport } from './ui/passport';
@@ -37,7 +30,7 @@ import { PhotoMode } from './ui/photo';
 import { Itinerary } from './ui/itinerary';
 import { showStart, seenStart } from './ui/start';
 import { loadSave, writeSave, clearSave, type SaveData } from './systems/save';
-import { townProfile, townCast } from './systems/town';
+import { townProfile } from './systems/town';
 import { FOODS, foodOf, sounds, festivalsOn, christmasStars, Rain, monsoon, Ferries } from './systems/goanlife';
 import { Obstacles, carCircles } from './systems/obstacles';
 import { titosAt } from './areas/titosSpot';
@@ -50,8 +43,6 @@ import { groundFor } from './world/groundCache';
 import { tambdiSurlaAt, clearCompound, walkOnly, forestAround } from './areas/tambdiSurlaSpot';
 import { widenBeaches } from './world/beachSand';
 import { Boats } from './entities/boats';
-import { Pumps } from './entities/pumps';
-import { Bikes } from './entities/bikes';
 import { toonify as toonifyOld } from './world/toon';
 import { Look, NEW_LOOK, LIGHT, HORIZON } from './world/look';
 import { moonAt, moonPhase, moonOverride, moonUniforms, type MoonState } from './world/moon';
@@ -60,25 +51,19 @@ import { Storm, stormChance, mayEvening } from './world/storm';
 const toonify: typeof toonifyOld = (...a) => { if (!NEW_LOOK) toonifyOld(...a); };
 import { infill } from './world/infill';
 import { Places } from './ui/places';
-import { buildStreetLife } from './world/streetlife';
-import { Crowd } from './world/crowd';
-import { Signals } from './systems/signals';
 import { buildPromenade } from './world/promenade';
 import { Neighbours, nbStats } from './world/neighbours';
 import { SharpLand } from './world/sharpLand';
 import { Crops } from './world/crops';
 import { KulaGhars, kulaReady } from './world/kula';   // [kula hook]
 import { Rowboat } from './entities/rowboat';
-import { Cows } from './entities/cows';
-import { Rentals } from './entities/rentals';
 import { donaPaulaLand, shiftDP } from './areas/donapaulaLand';
 import { kingfisherAt, KF_R } from './areas/kingfisherSpot';
 import { oldGoaAt } from './areas/oldgoaSpot';
 import { museumsOn, underMuseum } from './areas/museumsSpot';
 import { beachesOn } from './areas/beachSpot';
-import { buildShops, buildLoveSign } from './world/shops';
-import { AreaManager } from './areas/manager';
-import { areas, beachSand } from './areas/registry';
+import { buildLoveSign } from './world/shops';
+import { beachSand } from './areas/registry';
 import { loadTalukas, talukaTown } from './ui/taluka';
 import { closeTop, backCloses } from './ui/closers';
 import { SkyRings } from './ui/skyRings';
@@ -93,6 +78,8 @@ import { Trawlers } from './entities/trawlers';
 import { Happenings, rainbow } from './systems/happenings';
 import { Reporter } from './ui/report';
 import { warm, warmMaterials } from './world/warm';
+import { PieceWorld, pieceBase, fetchPiece, townFirst, lifeStage } from './world/pieceWorld';
+import type { PieceInfo as GoaPiece } from './world/neighbours';
 
 async function start() {
   showLoader();
@@ -223,38 +210,28 @@ async function start() {
   else if (!home && d.places.length) { px = d.places[0][1] * T; pz = d.places[0][2] * T; }   // a piece of Goa: start in its biggest town
   if (!move.free(px, pz)) for (let r = 2; r < 200 && !move.free(px, pz); r += 2) { px = (92 + OX) * T + r; }
 
-  const net = new Network(d, g);
-  const streetLife = buildStreetLife(net, g, (x, z) => move.free(x, z) && (si.at(x, z)?.deck ?? null) === null); scene.add(streetLife.group);   // nothing parked on a flyover or its ramps
-  const traffic = new Traffic(net, g, 48); scene.add(traffic.group);
-  const signals = new Signals(net, g, (x, z) => bi.solid(x, z, 1.2)); scene.add(signals.group); traffic.signals = signals;
-  // Panjim's own people; every other piece of Goa its own, made from its map (systems/town.ts)
+  // the living layer of this piece (world/pieceWorld.ts): its streets' traffic, people, crowd, tasks, lamps, shops and
+  // the rest. The next pieces of Goa get theirs as you near them (below); the one you are in is `cur`, and its systems
+  // are the ones the game talks to (`traffic`, `people`...), in its own metres: (px - ox, pz - oz)
   const town = home ? null : townProfile(d, pieceKey() ?? (d as { away?: string }).away ?? 'goa');
-  const people = new People(net, g, d, town ? townCast(town) : undefined); scene.add(people.group);
-  people.offRoad = (x, z) => move.free(x, z) && !si.at(x, z) && !g.isWet(x, z);   // people stand about off the road
-  // and the everyday crowd round them: at the bus stops, markets, churches, temples, cafés, schools, houses and beaches
-  const crowd = new Crowd(d, g, net, { phone: PACE, offRoad: people.offRoad, beaches: beachesOn(d) }); scene.add(crowd.group); if (!location.search.includes('crowd=off')) crowd.load();   // (?crowd=off: the streets as they were)
+  const here0 = (d as { away?: string }).away ? null : { r: d.piece?.r ?? 0, c: d.piece?.c ?? 0 };
+  const W0 = new PieceWorld({ key: here0 ? `r${here0.r}c${here0.c}` : 'trip', r: here0?.r ?? 0, c: here0?.c ?? 0, d, g, segs: roads.segs, si, bi, houses: blds.list, free: (x, z) => move.free(x, z) }, 0, 0);
+  const crowdOn = !location.search.includes('crowd=off');   // (?crowd=off: the streets as they were)
+  { const it = W0.build({ phone: PACE, town, sx: px, sz: pz, lights: true, crowd: crowdOn, clock: () => day.min, points: () => st.points }); while (!it.next().done) { /* all at once, under the loader */ } }
+  scene.add(W0.group);
+  const net = W0.net, streetLife = W0.streetLife, day = W0.lamps;   // (the game's clock is the home piece's: its lamps and the day's light)
+  let { traffic, signals, people, crowd, quests, areaMgr, shops, assistants, rentals, cows, bikes, pets, pumps } = W0;
+  let cur = W0, ox = 0, oz = 0;
+  let adoptHere = () => {}, lifeTick = () => {};   // (set below, once the rest of the game is there)
+  const lives: PieceWorld[] = [W0];
   const moonPh = moonOverride() ?? moonPhase(); let moon: MoonState = moonAt(0, moonPh);   // (the real phase, from the date; ?moon=full to test)
-  const day = new Clock(net, g, (x, z, iron) => bi.solid(x, z, 1.2) || (!iron && (si.at(x, z)?.half ?? 0) > 2.5)); scene.add(day.lamps);   // no lamp post inside a building; no tubelight out on another road (the iron lamps along Atal Setu stand between its carriageways)
-  const quests = new Quests(d, net, g, blds.list, px, pz, (x, z) => move.free(x, z), town ?? undefined); scene.add(quests.group);
   // the areas of Goa with their own scenery and characters (Fontainhas, Miramar...) load as the child comes near them
   const sand = beachSand(d);
   if (sand.length) d.places.push(['Miramar', sand.reduce((a, q) => a + q[0], 0) / sand.length / T, sand.reduce((a, q) => a + q[1], 0) / sand.length / T]);
   // Dona Paula lies past the map's southern edge: its land is walkable, and the pilots go there
   if (home) { shiftDP(((d.ox ?? 90) - 90) * T, (d.oy ?? 0) * T); move.extra.push(donaPaulaLand); }   // Dona Paula's jetty, out over the water (on the home map only)
-  const areaMgr = new AreaManager(areas(d), { d, g, houses: blds.list, segs: roads.segs, free: (x, z) => move.free(x, z), net, clock: () => day.min, points: () => st.points, figure: c => people.build(c).obj }, scene);
-  areaMgr.onLoaded = (name, grp, inst, first) => {
-    if (name === 'Fontainhas') toonify(grp, [], () => true); else toonify(grp, [grp], () => false);   // the cartoon look, ink outlines as before
-    if (first && inst.cast?.length) people.add(inst.cast);   // the area's own people move into town
-  };   // the cartoon look, ink outlines as before
-  // shops from OpenStreetMap, the famous places to eat also in the Places guide
-  const shops = buildShops(d, g, roads.segs); scene.add(shops.group);
-  const assistants = new SalesAssistants(shops.list, c => people.build(c), people.group, (x, z) => move.free(x, z) && !si.at(x, z) && !g.isWet(x, z), (x, z) => g.heightAt(x, z));
+  // the famous places to eat also in the Places guide
   for (const s of shops.list) if (s.famous) d.places.push([s.name, s.x / T, s.z / T]);
-  // the cows: some resting by the market and Church Square, the rest out on the streets
-  const restAt = d.places.filter(([n]) => n === 'Panjim Bazaar' || n === 'Church Square').map(([, x, y]) => [x * T, y * T] as [number, number]);
-  // drunk tourists in rental cars: avoid them at all times
-  const rentals = new Rentals(net, g, (x, z) => !bi.solid(x, z, 1) && !g.isWet(x, z)); scene.add(rentals.group);
-  rentals.onWarn = m => { hud.whisper(m, 3, true); sfx.honk(); };
   const dangerEl = document.createElement('div'); dangerEl.id = 'danger'; dangerEl.style.display = 'none';
   dangerEl.innerHTML = '<div class="arr">➤</div><div class="txt"></div>'; document.body.appendChild(dangerEl);
   const dangerArrow = dangerEl.querySelector('.arr') as HTMLElement, dangerTxt = dangerEl.querySelector('.txt') as HTMLElement;
@@ -265,8 +242,6 @@ async function start() {
 #danger.hot .arr{animation:dpulse .35s infinite alternate;font-size:44px}
 #danger.hot .txt{background:#e01010}
 @keyframes dpulse{from{opacity:1}to{opacity:.35}}`; document.head.appendChild(dst);
-  const cows = new Cows(net, g, (x, z) => move.free(x, z), restAt); scene.add(cows.group); traffic.cows = cows.list;
-  for (let i = 0; i < sand.length && i < 60; i += 9) { const [x, z] = sand[i]; cows.addAt(x + 3, z + 2, i % 2 === 0); }   // cows on Miramar beach
   // "I love Goa" on the riverfront: the open bank west of the Old Secretariat, where the road leaves room by the water
   if (home) {
     let best: [number, number] | null = null, bd = 1e9;
@@ -286,7 +261,6 @@ async function start() {
     map.names = list.map(([n, rank, lat, lon]) => [n, rank, (lon - clon) * kx + d.W / 2, (clat - lat) * ky + d.H / 2] as [string, number, number, number]);
   }).catch(() => { /* the map without names */ });
   scene.add(buildPromenade(d, g, bi, (x, z) => { const s = si.at(x, z); return !!s && s.half > 2; }, drawnLand));   // no railing across a street
-  const bikes = new Bikes(net, g, (x, z) => move.free(x, z) && !si.at(x, z)); scene.add(bikes.group);
   const places2 = new Places(d, g, scene, p => hud.whisper(`Okay, ${p.name}. Follow the green light, patrao. ${p.note}`, 6));
   const rings = new SkyRings((x, z) => g.groundAt(x, z)); scene.add(rings.group);   // flying there: a ring over the place to fly through
   places2.trips = new URLSearchParams(location.search).get('map') ? [['Back to Panjim', '', 'The pilot flies you home to the city']] : [['Selaulim Dam', 'selaulim', 'Sanguem, South Goa · the dam, the lake and the spillway']];
@@ -359,7 +333,6 @@ async function start() {
   document.getElementById('bDisc')!.addEventListener('click', e => { (e.currentTarget as HTMLElement).blur(); passport.close(); disc.toggle(); });
   const mapX = document.getElementById('mapX')!; mapX.addEventListener('click', () => { if (whats) closeWhats(); else map.close(); });
   setInterval(() => { mapX.style.display = map.isBig && !whats ? 'block' : 'none'; }, 200);
-  const pets = new Pets(net, (x, z) => g.heightAt(x, z), (x, z) => move.free(x, z) && !si.at(x, z)); scene.add(pets.group);
   // the car you drive is car-sized: its four corners must be on open ground and its body clear of trees, posts and other
   // cars; a hit at an angle slides along, as walking does
   let shake = 0;
@@ -377,23 +350,26 @@ async function start() {
   };
   const drive = new Drive(net, (x, z) => g.heightAt(x, z), (x, z) => move.free(x, z), streetLife.parked); scene.add(drive.group);
   const boats = new Boats(g, d.casinos ?? []); scene.add(boats.group);
-  const pumps = new Pumps(net, g, (x, z) => !bi.solid(x, z, 9) && !g.isWet(x, z) && !si.at(x, z)); scene.add(pumps.group);
 
   const rig = new CameraRig(), input = new Input(renderer.domElement), hud = new Hud();
   const st = { points: 0, lamp: true };
   let knockX = 0, knockZ = 0, hurtT = 0;
   // whoever answers: their words in a speech bubble over their head (when there is one to point at), else the box
-  const say = (m: string, secs: number, at?: { x: number; z: number; y?: number }) => { if (at) bubbles.speak(at.x, (at.y ?? g.heightAt(at.x, at.z)) + 3.4, at.z, m, secs); else hud.whisper(m, secs, true); };
+  const say = (m: string, secs: number, at?: { x: number; z: number; y?: number }) => { if (at) bubbles.speak(at.x, (at.y ?? groundAt(at.x, at.z)) + 3.4, at.z, m, secs); else hud.whisper(m, secs, true); };
+  /** Someone in the current piece (its metres), where they stand in the game's. */
+  const G = <P extends { x: number; z: number }>(o: P) => ({ x: o.x + ox, z: o.z + oz });
   const talk = (at?: { x: number; z: number }) => {
-    const said = areaMgr.talk(px, pz); if (said) { say(said, 9, at); guide.did('talk'); return; }
-    const giver = quests.giverNear(px, pz); if (giver) { say(quests.accept(giver), 10, at); sfx.pick(); guide.did('talk'); return; }   // tasks start only when you ask
-    const tt = assistants.near(px, pz); if (tt) { say(assistants.talk(tt), 6, at ?? tt); passport.give('assistant'); return; }
-    const pet = pets.near(px, pz, 2.5) ?? (people.near(px, pz) ? null : pets.near(px, pz));
+    adoptHere();   // (talking to the next piece's people: it is the one you are in now)
+    const lx = px - ox, lz = pz - oz;   // (the current piece's metres)
+    const said = areaMgr.talk(lx, lz); if (said) { say(said, 9, at); guide.did('talk'); return; }
+    const giver = quests.giverNear(lx, lz); if (giver) { say(quests.accept(giver), 10, at); sfx.pick(); guide.did('talk'); return; }   // tasks start only when you ask
+    const tt = assistants.near(lx, lz); if (tt) { say(assistants.talk(tt), 6, at ?? G(tt)); passport.give('assistant'); return; }
+    const pet = pets.near(lx, lz, 2.5) ?? (people.near(lx, lz) ? null : pets.near(lx, lz));
     if (pet) { const m = pets.feed(pet); hud.whisper(m, 7, true); guide.did('feed'); if (pets.mine === pet && pet.fed === 3) { sfx.done(); sfx.bark(); passport.give('dog'); } else sfx.pick(); return; }
-    const p = people.near(px, pz);
-    if (p) { say(people.talk(px, pz, quests.target), 7, at ?? p); guide.did('talk'); sfx.pick(); return; }
-    const c = crowd.talk(px, pz);
-    if (c) { say(c.line, 6, c); guide.did('talk'); sfx.pick(); }
+    const p = people.near(lx, lz);
+    if (p) { say(people.talk(lx, lz, quests.target), 7, at ?? G(p)); guide.did('talk'); sfx.pick(); return; }
+    const c = crowd.talk(lx, lz);
+    if (c) { say(c.line, 6, G(c)); guide.did('talk'); sfx.pick(); }
     else hud.whisper('Nobody here to ask, patrao. Go near someone and ask.');
   };
   // tap a bubble: the child walks over, then does it
@@ -414,7 +390,7 @@ async function start() {
     if (plane.flying) { plane.land(); hud.whisper('Coming down! Find a field or a road under you, patrao.', 3); return; }
     if (map.isBig) return;
     if (drive.riding) { drive.park(); }
-    if (bikes.riding) bikes.park(px, pz);
+    if (bikes.riding) bikes.park(px - ox, pz - oz);
     if (traffic.riding) traffic.hopOff();
     walkTo = null; child.obj.visible = false;
     plane.takeOff(px, pz, move.standY(px, pz), child.heading); rig.flyView(); flyBtn.textContent = '🛬 Land'; passport.give('fly'); document.body.classList.add('flying');
@@ -422,14 +398,15 @@ async function start() {
   };
   bubbles.onTap = () => unlockAudio();
   const lift = () => {
-    if (drive.riding) { drive.lights(0); const o = drive.park(); if (o && move.free(o.x, o.z)) { px = o.x; pz = o.z; } child.obj.visible = true; pets.hopOut(px, pz); hud.whisper('Parked. Pull the handbrake, patrao, this is Goa, everything rolls downhill.', 3); return; }
+    adoptHere();   // (a lift from the next piece's traffic: it is the one you are in now)
+    if (drive.riding) { drive.lights(0); const o = drive.park(); if (o && move.free(o.x, o.z)) { px = o.x; pz = o.z; } child.obj.visible = true; pets.hopOut(px - ox, pz - oz); hud.whisper('Parked. Pull the handbrake, patrao, this is Goa, everything rolls downhill.', 3); return; }
     const car = traffic.riding || bikes.riding ? null : drive.near(px, pz);
     if (car) { const cc = drive.enter(car); passport.give('drive'); guide.did('drive'); rig.driveView(); child.obj.visible = false; hud.whisper(cc.taxi ? 'Taxi uncle is having tea, he says take it, bring it back full tank! W to go, S to brake, A/D to steer, H to honk.' : 'Keys in the ignition! W to go, S to brake, A/D to steer, H to honk. Drive slow, no?', 6); return; }
-    if (bikes.riding) { bikes.park(px, pz); hud.whisper('Parked. Lock it, no? Somebody will take it otherwise.', 2); return; }
-    const bk = traffic.riding ? null : bikes.near(px, pz);
+    if (bikes.riding) { bikes.park(px - ox, pz - oz); hud.whisper('Parked. Lock it, no? Somebody will take it otherwise.', 2); return; }
+    const bk = traffic.riding ? null : bikes.near(px - ox, pz - oz);
     if (bk) { bikes.mount(bk); hud.whisper(bk.kind === 'scooter' ? 'Vroom! Keys were in it only. Go slow near the church, men.' : 'Tring tring! Pedal, patrao, pedal!', 3); return; }
-    if (traffic.riding) { const o = traffic.hopOff(); if (o && move.free(o.x, o.z)) { px = o.x; pz = o.z; } else { px = Math.max(T * 1.5, Math.min((d.W - 1.5) * T, px)); pz = Math.max(T * 1.5, Math.min((d.H - 1.5) * T, pz)); } }
-    else if (!traffic.hopOn(px, pz)) hud.whisper('No vehicle near. Stand beside the road and wait for a pilot.', 3);
+    if (traffic.riding) { const o = traffic.hopOff(); if (o && move.free(o.x + ox, o.z + oz)) { px = o.x + ox; pz = o.z + oz; } else if (cur === W0) { px = Math.max(T * 1.5, Math.min((d.W - 1.5) * T, px)); pz = Math.max(T * 1.5, Math.min((d.H - 1.5) * T, pz)); } }
+    else if (!traffic.hopOn(px - ox, pz - oz)) hud.whisper('No vehicle near. Stand beside the road and wait for a pilot.', 3);
   };
   // the keys, all of them, on a card (⌨ Keys at the bottom, or K)
   const keysEl = document.getElementById('keys')!;
@@ -454,12 +431,22 @@ async function start() {
     if (k === 'escape') closeTop();
   };
   addEventListener('pointerdown', unlockAudio);
-  traffic.onEvent = (kind, text) => {
+  const onTraffic = (kind: string, text: string) => {
     if (plane.flying) return;   // the street's honks and bumps are not heard up there
     if (kind === 'honk') { if (Math.random() < 0.5) sfx.honk(); return; }
     if (kind === 'crash') sfx.crash();
     if (text) hud.whisper(text, 4);
   };
+  /** A piece's living layer joins the game: its traffic's honks, its rental cars' warnings, its areas' look and people. */
+  const hookWorld = (w: PieceWorld) => {
+    w.traffic.onEvent = (k, t) => { if (w === cur) onTraffic(k, t); };
+    w.rentals.onWarn = m => { if (w !== cur) return; hud.whisper(m, 3, true); sfx.honk(); };
+    w.areaMgr.onLoaded = (name, grp, inst, first) => {
+      if (name === 'Fontainhas') toonify(grp, [], () => true); else toonify(grp, [grp], () => false);   // the cartoon look, ink outlines as before
+      if (first && inst.cast?.length) w.people.add(inst.cast);   // the area's own people move into town
+    };
+  };
+  hookWorld(W0);
   for (const sel of ['.btns', '.act', '#audioBtns']) document.querySelector(sel)?.addEventListener('contextmenu', e => e.preventDefault());   // a long press on a button is not a copy menu
   const btn = (id: string, f: () => void) => document.getElementById(id)!.addEventListener('click', e => { (e.currentTarget as HTMLElement).blur(); unlockAudio(); f(); });
   // the turn buttons turn the view for as long as they are held (and work while the other thumb walks)
@@ -513,7 +500,7 @@ async function start() {
   };
   // the river ferries: each boat runs its real route; wait at a ramp and ride across
   const ferries = new Ferries(); scene.add(ferries.group); ferries.load(d, T, (x, z, not) => { let best = 'the other bank', bd = 1e9; for (const q of d.places) { if (q[0] === not || shopNames.has(q[0]) || /setu|ponte|bridge|church|temple|chapel|market|road|circle|stand|ferry/i.test(q[0])) continue; const dd = Math.hypot(q[1] * T - x, q[2] * T - z); if (dd < bd) { bd = dd; best = q[0]; } } return best; });
-  ferries.onBoard = f => { if (bikes.riding) bikes.park(px, pz); if (drive.riding) { drive.park(); child.obj.visible = true; } passport.give('ferry'); sfx.honk(); hud.whisper(`All aboard the ${f.name}! Free for people on foot, patrao. Hold the railing.`, 6, true); };
+  ferries.onBoard = f => { if (bikes.riding) bikes.park(px - ox, pz - oz); if (drive.riding) { drive.park(); child.obj.visible = true; } passport.give('ferry'); sfx.honk(); hud.whisper(`All aboard the ${f.name}! Free for people on foot, patrao. Hold the railing.`, 6, true); };
   ferries.onLanded = (x, z) => { for (let r = 0; r < 80; r += 3) for (let a = 0; a < 6.28; a += r ? 3 / r : 7) { const qx = x + Math.cos(a) * r, qz = z + Math.sin(a) * r; if (move.free(qx, qz) && !g.isWet(qx, qz)) { px = qx; pz = qz; hud.whisper('Across the river! Mind the step, patrao.', 4, true); return; } } };
   // the monsoon: rain from June to September, or any time with ☔
   const rain = new Rain(); scene.add(rain.obj);
@@ -619,10 +606,9 @@ async function start() {
   let highUp = false;
   const bottomRay = new THREE.Vector3();   // flying high (the full trees give way to the simple canopies)
   let lazyFar = 900;   // how far out the squares are built (set with the culling)
-  const smallStuff = [bikes.group, cows.group, pumps.group, traffic.group, drive.group, pets.group];   // (people show and hide themselves)
   const shopTag = document.createElement('div'); shopTag.id = 'shopTag'; document.body.appendChild(shopTag);
   shopTag.style.cssText = 'position:fixed;left:50%;top:14px;transform:translateX(-50%);background:#7a1e1ee6;color:#fff4d8;font:600 14px Georgia,serif;padding:4px 12px;border-radius:6px;border:2px solid #f2c230;display:none;pointer-events:none;z-index:5';
-  (window as unknown as { rk: unknown }).rk = { storm, kula, happenings, map, weather, clouds, birds, trawlers, rail, spray, disc, blist: blds.list, segs: roads.segs, farTrees, treeGroup, places2, nbrs, nbStats, plane, ferries, bubbles, guide, passport, get walkTo() { return walkTo; }, look, rentals, areaMgr, cows, THREE, d, g, si, bi, signals, scene, renderer, rig, child, day, traffic, people, crowd, quests, st, move, get drive() { return drive; }, carStep: (x: number, z: number, dx: number, dz: number) => carStep(x, z, dx, dz), get pos() { return [px, pz]; }, set pos(v: number[]) { px = v[0]; pz = v[1]; } };
+  (window as unknown as { rk: unknown }).rk = { storm, kula, happenings, map, weather, clouds, birds, trawlers, rail, spray, disc, blist: blds.list, segs: roads.segs, farTrees, treeGroup, places2, nbrs, nbStats, plane, ferries, bubbles, guide, passport, get walkTo() { return walkTo; }, look, get rentals() { return rentals; }, get areaMgr() { return areaMgr; }, get cows() { return cows; }, THREE, d, g, si, bi, get signals() { return signals; }, scene, renderer, rig, child, day, get traffic() { return traffic; }, get people() { return people; }, get crowd() { return crowd; }, get quests() { return quests; }, lives, get cur() { return cur; }, get off() { return [ox, oz]; }, st, move, get drive() { return drive; }, carStep: (x: number, z: number, dx: number, dz: number) => carStep(x, z, dx, dz), get pos() { return [px, pz]; }, set pos(v: number[]) { px = v[0]; pz = v[1]; } };
   // (development only: ?audit=r0c0,r1c0,...: run the roads/buildings/ground audit on each piece in turn, results to the local receiver)
   if (import.meta.env.DEV && location.search.includes('audit=')) setTimeout(async () => {
     const list = (new URLSearchParams(location.search).get('audit') ?? '').split(',').filter(Boolean), src = localStorage.getItem('goaAuditSrc');
@@ -645,11 +631,11 @@ async function start() {
   const startDay = (first: boolean, before = '') => {
     const pool = d.places.filter(q => STARTS.includes(q[0]) || q[0] === 'Miramar'), pick = pool[Math.floor(Math.random() * pool.length)];
     let name = pick?.[0] ?? 'Church Square'; const p = first ? pick : null;
-    if (!first || !pick) { let nd = 1e9; for (const q of d.places) { const dd = Math.hypot(q[1] * T - px, q[2] * T - pz); if (dd < nd) { nd = dd; name = q[0]; } } }   // morning finds you where you are
+    if (!first || !pick) { let nd = 1e9; for (const q of cur.d.places) { const dd = Math.hypot(q[1] * T + ox - px, q[2] * T + oz - pz); if (dd < nd) { nd = dd; name = q[0]; } } }   // morning finds you where you are (on whichever piece)
     if (p) {
       let x = p[1] * T, z = p[2] * T;
       for (let r = 0; r < 300 && !move.free(x, z); r += 3) { x = p[1] * T + Math.cos(r) * r; z = p[2] * T + Math.sin(r) * r; }
-      if (move.free(x, z)) { if (traffic.riding) traffic.hopOff(); if (bikes.riding) bikes.park(px, pz); px = x; pz = z; }
+      if (move.free(x, z)) { if (traffic.riding) traffic.hopOff(); if (bikes.riding) bikes.park(px - ox, pz - oz); px = x; pz = z; }
     }
     const task = quests.startDay(Math.floor(Math.random() * 4));
     hud.whisper(first ? `${before}Good afternoon, patrao! Day ${dayNo + 1}: you are in ${name} today. ${task ?? ''}` : `${before}Good morning, patrao! Day ${dayNo + 1}, near ${name}. ${task ?? ''}`, 10, true);
@@ -662,9 +648,9 @@ async function start() {
     for (let r = 0; r < 300 && !move.free(x, z); r += 3) { x = p.x + Math.cos(r) * r; z = p.z + Math.sin(r) * r; }
     if (!move.free(x, z)) { hud.whisper(`The pilot can't find a way to ${p.name}, men.`, 3); return; }
     hud.whisper(`Waiting for a pilot to ${p.name}...`, 3, true);
-    await areaMgr.ready(x, z);
+    await W0.areaMgr.ready(x, z);
     blds.lazy.ensure(x, z, 600); (terrain.userData.lazy as LazyChunks).ensure(x, z, 1500); roads.lazy.ensure(x, z, 1500);   // the houses there, built before the pilot drops you
-    if (traffic.riding) traffic.hopOff(); if (bikes.riding) bikes.park(px, pz); if (drive.riding) { drive.park(); child.obj.visible = true; }
+    if (traffic.riding) traffic.hopOff(); if (bikes.riding) bikes.park(px - ox, pz - oz); if (drive.riding) { drive.park(); child.obj.visible = true; }
     px = x; pz = z; day.min = Math.min(day.min + 10, 1439);   // the ride takes ten minutes
     hud.whisper(`The pilot drops you at ${p.name}. "Thirty rupees, patrao. Okay okay, for you twenty." ${p.note}`, 6, true);
   };
@@ -746,15 +732,17 @@ async function start() {
   blds.lazy.ensure(px, pz, 450); (terrain.userData.lazy as LazyChunks).ensure(px, pz, 1000); roads.lazy.ensure(px, pz, 1000);   // (out to 450 m and 1 km: the rest, in the haze, in the first second or two of play, below)
   const startedAt = performance.now();
   // what you can bump into besides walls: trunks, posts, signals, bollards, the parked cars, traffic, taxis and cows
+  let obsRef: Obstacles | null = null;
   {
     const obs = new Obstacles();
     obs.addFrom(treeGroup, 0.5);
     scene.traverse(o => { if (o.name === 'street lights' || o.name === 'signals') obs.addFrom(o, 0.3); if (o.name === 'bollards') obs.addFrom(o, 0.35, 0); });
     for (const pc of streetLife.parked) for (const c of carCircles(pc.x, pc.z, pc.h, 7, 1.4, pc)) obs.add(c);
+    obsRef = obs;
     const R: Record<string, number> = { bus: 1.7, car: 1.4 };
-    obs.moving.push(() => traffic.list.flatMap(v => carCircles(v.x, v.z, Math.atan2(v.hz, v.hx), v.len, R[v.kind] ?? 0.6, v)));
+    obs.moving.push(() => lives.flatMap(w => w.ready ? w.traffic.list.flatMap(v => carCircles(v.x + w.ox, v.z + w.oz, Math.atan2(v.hz, v.hx), v.len, R[v.kind] ?? 0.6, v)) : []));
     obs.moving.push(() => drive.list.flatMap(c => carCircles(c.x, c.z, c.h, 7, 1.4, c)));
-    obs.moving.push(() => cows.list.map(c => ({ x: c.x, z: c.z, r: 1 })));
+    obs.moving.push(() => lives.flatMap(w => w.ready ? w.cows.list.map(c => ({ x: c.x + w.ox, z: c.z + w.oz, r: 1 })) : []));
     if (nbrs) { nbrs.onBlock = (t, _k, all) => { warm(renderer, all, rig.camera, scene, look.clipPlanes); obs.addFrom(t, 0.5); }; nbrs.onDrop = t => obs.forget(t); }   // the trunks on the next pieces of Goa too (forgotten again when the block is dropped)
     move.obs = obs; move.alive = c => !(c.tag && typeof c.tag === 'object' && 'start' in (c.tag as object)) || (c.tag as { mesh: unknown }).mesh !== null;   // a kerb car driven away is gone
   }
@@ -772,7 +760,7 @@ async function start() {
     for (const at of [720, 1080]) if (lastMin < at && day.min >= at) sounds.churchBell(Math.max(0, 1 - near(churchSpots) / 1500), 12);
     lastMin = day.min;
     bellT -= 1; const dt2 = near(templeSpots); if (dt2 < 120 && bellT <= 0 && day.min > 330 && day.min < 1260) { bellT = 6 + Math.random() * 6; sounds.templeBell(1 - dt2 / 120); }
-    hornT -= 1; if (day.min > 360 && day.min < 630 && hornT <= 0) { const pd = people.list.filter(p => /poder|baker/.test(p.c.job) && p.phase !== 'home').reduce((a, p) => Math.min(a, Math.hypot(p.x - px, p.z - pz)), Infinity); if (pd < 80) { hornT = 5 + Math.random() * 4; sounds.poderHorn(1 - pd / 80); } }
+    hornT -= 1; if (day.min > 360 && day.min < 630 && hornT <= 0) { const pd = people.list.filter(p => /poder|baker/.test(p.c.job) && p.phase !== 'home').reduce((a, p) => Math.min(a, Math.hypot(p.x + ox - px, p.z + oz - pz)), Infinity); if (pd < 80) { hornT = 5 + Math.random() * 4; sounds.poderHorn(1 - pd / 80); } }
   }, 1000);
   // the start screen over the live town (once a visit; travelling on goes straight in)
   let title = false;
@@ -780,6 +768,78 @@ async function start() {
     title = true; document.body.classList.add('title');
     showStart({ carry: saved ? `Day ${dayNo + 1}, near ${nearestPlace(px, pz)}` : null, note: fests[0]?.line, onPlay: () => { title = false; document.body.classList.remove('title'); unlockAudio(); rain.set(rain.on); }, onFresh: () => passport.onReset() });
   }
+  // ---- the next pieces of Goa come alive (world/pieceWorld.ts) ----
+  // Near an edge, the piece over it is fetched and worked out in the worker, then its living layer (traffic, people,
+  // crowd, tasks, lamps, shops...) is made a few milliseconds a frame. About a kilometre inside it (or the moment you talk
+  // to its people or wave down its traffic) it becomes the current piece. Far behind, it is dropped again. Phones keep
+  // fewer (memory): at most two pieces besides the one you started on. The starting piece's own is never dropped.
+  const NEAR = PACE ? 900 : 1500, DROP = PACE ? 2000 : 3000, HAND = 1000, MAXN = PACE ? 2 : 3;
+  type Rect = { x: number; z: number; w: number; h: number };
+  const rectOf = (p: { r: number; c: number; W: number; H: number }): Rect => ({ x: (p.c - (here?.c ?? 0)) * d.W * T, z: ((here?.r ?? 0) - p.r) * d.H * T, w: p.W * T, h: p.H * T });
+  const rectW = (w: PieceWorld): Rect => ({ x: w.ox, z: w.oz, w: w.d.W * T, h: w.d.H * T });
+  /** How far outside a piece (x, z) is (0 inside), and how deep inside it (negative outside). */
+  const outside = (x: number, z: number, R: Rect) => Math.hypot(Math.max(R.x - x, 0, x - R.x - R.w), Math.max(R.z - z, 0, z - R.z - R.h));
+  const depth = (x: number, z: number, R: Rect) => Math.min(x - R.x, R.x + R.w - x, z - R.z, R.z + R.h - z);
+  const lifeStats = { made: [] as { key: string; town: string; ms: number; worst: number; steps: number }[], handovers: [] as string[], dropped: [] as string[], worst: 0, slow: [] as [string, number][] };
+  (window as unknown as { rkLife: unknown }).rkLife = lifeStats;
+  let making: { key: string; it: Generator<void, PieceWorld>; t0: number; worst: number; steps: number } | null = null, fetching = '';
+  function* makeLife(p: GoaPiece, got: { d: typeof d; wet: Uint8Array; corner: Float32Array }, ex: number, ez: number): Generator<void, PieceWorld> {
+    const base = yield* pieceBase(p, got), R = rectOf(p); lifeStage.now = 'town';
+    base.d = townFirst(base.d, ex - R.x, ez - R.z);   // its people: the town or village you are walking into
+    const w = new PieceWorld(base, R.x, R.z), tp = townProfile(base.d, p.key), f = base.d.places[0]; yield;
+    yield* w.build({ phone: PACE, town: tp, sx: f ? f[1] * T : base.d.W * T / 2, sz: f ? f[2] * T : base.d.H * T / 2, lights: false, crowd: crowdOn, clock: () => day.min, points: () => st.points });
+    lifeStage.now = 'toon'; toonify(w.group, w.group.children.filter(o => o.name !== 'street life' && o.name !== 'shops'), () => false); yield;
+    // its shaders made now, a part at a time, not as each thing first comes into view
+    for (const o of [...w.group.children]) { lifeStage.now = 'warm ' + o.name; warm(renderer, o, rig.camera, scene, look.clipPlanes); yield; }
+    lifeStage.now = 'obstacles';
+    if (obsRef) {
+      obsRef.addFrom(w.lamps.lamps, 0.3); yield; obsRef.addFrom(w.signals.group, 0.3); yield;
+      let n = 0; for (const pc of w.streetLife.parked) { for (const c of carCircles(pc.x + w.ox, pc.z + w.oz, pc.h, 7, 1.4, pc)) obsRef.add({ ...c, from: w.group }); if (++n % 400 === 0) yield; }
+    }
+    return w;
+  }
+  /** A slice of the living layer being made (from the frame's building budget). */
+  const lifeStep = (budget: number) => {
+    if (!making) return;
+    const t0 = performance.now();
+    for (;;) {
+      const t1 = performance.now(), r = making.it.next(), dt = performance.now() - t1; making.steps++; making.worst = Math.max(making.worst, dt); if (dt > 40 && lifeStats.slow.length < 30) lifeStats.slow.push([lifeStage.now, Math.round(dt)]); lifeStats.worst = Math.max(lifeStats.worst, dt);
+      if (r.done) {
+        const w = r.value; scene.add(w.group); hookWorld(w);
+        lives.push(w); lifeStats.made.push({ key: w.key, town: w.name, ms: Math.round(performance.now() - making.t0), worst: Math.round(making.worst), steps: making.steps });
+        making = null; break;
+      }
+      if (performance.now() - t0 >= budget) break;
+    }
+  };
+  const adopt = (w: PieceWorld) => {
+    if (w === cur || !w.ready) return;
+    cur = w; ox = w.ox; oz = w.oz;
+    ({ traffic, signals, people, crowd, quests, areaMgr, shops, assistants, rentals, cows, bikes, pets, pumps } = w);
+    lifeStats.handovers.push(w.key);
+    if (!w.met) { w.met = true; const task = quests.startDay(dayNo); hud.whisper(`Welcome to ${w.name}, patrao! ${task ?? ''}`.trim(), 8, true); }
+  };
+  W0.met = true;
+  /** The piece you are standing in becomes the current one (before talking to its people or waving down its traffic). */
+  adoptHere = () => { if (traffic.riding || bikes.riding || plane.flying) return; const w = lives.find(q => q !== cur && q.ready && depth(px, pz, rectW(q)) > 0); if (w) adopt(w); };
+  const dropLife = (w: PieceWorld) => { w.dispose(); obsRef?.forget(w.group); lives.splice(lives.indexOf(w), 1); lifeStats.dropped.push(w.key); };
+  lifeTick = () => {
+    if (!here || !nbrs || !pieces.length) return;
+    if (!traffic.riding && !bikes.riding && !plane.flying) for (const w of lives) if (w !== cur && w.ready && depth(px, pz, rectW(w)) > HAND) { adopt(w); break; }
+    for (const w of [...lives]) if (w !== W0 && w !== cur && outside(px, pz, rectW(w)) > DROP) dropLife(w);
+    if (making || fetching || (plane.flying && plane.above > 250)) return;   // (from high up the streets' life is not seen)
+    const cand = pieces.filter(p => !(p.r === here.r && p.c === here.c) && !lives.some(w => w.key === p.key)).map(p => ({ p, dd: outside(px, pz, rectOf(p)) })).filter(a => a.dd < NEAR).sort((a, b) => a.dd - b.dd)[0];
+    if (!cand) return;
+    if (lives.length - 1 >= MAXN) {   // no room: the farthest of the others makes way, if it is further off than this one
+      let far: PieceWorld | null = null, fd = -1;
+      for (const w of lives) { if (w === W0 || w === cur) continue; const dd = outside(px, pz, rectW(w)); if (dd > fd) { fd = dd; far = w; } }
+      if (!far || fd <= cand.dd + 300) return;
+      dropLife(far);
+    }
+    const p = cand.p as GoaPiece, ex = px, ez = pz; fetching = p.key;
+    fetchPiece(p).then(got => { if (got.error) throw new Error(got.error); making = { key: p.key, it: makeLife(p, got, ex, ez), t0: performance.now(), worst: 0, steps: 0 }; })
+      .catch(e => console.warn('piece life', p.key, e)).finally(() => { fetching = ''; });
+  };
   const frame = (dt: number) => {
     if (title) rig.turn(dt * 0.07);   // the start screen: the camera circles slowly
     photo.update(dt); rain.update(dt, rig.camera.position); look.wet += ((rain.on ? 1 : 0) - look.wet) * Math.min(1, dt * 0.5); day.wet = look.wet;
@@ -810,7 +870,7 @@ async function start() {
     day.rate = goldenWas ? 0 : night ? 3 : 2;   // (held still at golden hour while the camera is open)
     let speed = 0;
     ferries.update(dt);
-    const held = plane.flying ? null : ferries.hold() ?? areaMgr.hold();   // on a ride: a ferry, or in an area (a jet ski at Dona Paula)
+    const ah = areaMgr.hold(), held = plane.flying ? null : ferries.hold() ?? (ah && { ...ah, x: ah.x + ox, z: ah.z + oz });   // on a ride: a ferry, or in an area (a jet ski at Dona Paula)
     plane.lights(day.dark, performance.now() / 1000);   // the plane's lights at dusk and at night (off once it lands)
     if (plane.flying) {
       const m = input.move(), w = Math.abs(m.x) > 0.12;   // flying: the stick's sideways push banks and turns, its up and down climbs and dives
@@ -821,7 +881,7 @@ async function start() {
       if (said && said !== 'landed') hud.whisper(said, 3);
       if (plane.flying) { px = plane.x; pz = plane.z; child.heading = plane.h; rig.chase(plane.h, dt * 1.5); rig.flyHeight(plane.above); if (!nbrs) { const way = edgeWay(px, pz, T * 3); if (way) travel(way[0], way[1]); } }   // the view swings round behind the plane; the rest of Goa streams in round it (no loading while flying)
     } else if (held) {
-      if (bikes.riding) bikes.park(px, pz);
+      if (bikes.riding) bikes.park(px - ox, pz - oz);
       if (traffic.riding) traffic.hopOff();
       px = held.x; pz = held.z; child.heading = held.heading;
     } else if (drive.riding && drive.auto) {
@@ -849,7 +909,7 @@ async function start() {
       drive.lights(day.dark);
     } else if (traffic.riding) {
       // riding: the child sits on the vehicle
-      const v = traffic.riding; px = v.x; pz = v.z; child.heading = Math.atan2(v.hz, v.hx);
+      const v = traffic.riding; px = v.x + ox; pz = v.z + oz; child.heading = Math.atan2(v.hz, v.hx);
     } else {
       // walk: screen directions turned to the ground under the current view
       const m = input.move(), run = input.has('shift') ? 2 : 1;
@@ -899,7 +959,7 @@ async function start() {
     const gy = move.standY(px, pz);
     if (rowboat.on && (plane.flying || drive.riding || traffic.riding || held)) rowboat.leave();
     const py = plane.flying ? plane.y : held ? held.y : rowboat.on ? rowboat.seat : drive.riding ? gy + 1.2 : traffic.riding ? traffic.riding.obj.position.y + 2.2 : bikes.riding ? gy + 0.6 : gy;
-    bikes.follow(px, gy + 0.15, pz, child.heading, performance.now() / 1000);
+    bikes.follow(px - ox, gy + 0.15, pz - oz, child.heading, performance.now() / 1000);
     child.obj.position.set(px, py, pz);
     const lampLit = st.lamp;   // the child's torch (L turns it off)
     rowboat.update(dt, px, pz, child.heading, speed > 0);
@@ -912,29 +972,39 @@ async function start() {
     if (storm.flash > 0) { hemi.intensity += storm.flash * 4; hemi.color.lerp(new THREE.Color(0xe4ecff), storm.flash); }   // the lightning lights everything for a blink
     windowsLit.value = Math.max(0, day.dark * 1.6 - 0.6);
     atalGlow.color.setHSL(0.78 + Math.sin(performance.now() / 4000) * 0.05, day.dark > 0.5 ? 0.8 : 0, day.dark > 0.5 ? 0.7 : 0.85);
-    signals.update(dt);
     waterTime.value += dt; spray.update(waterTime.value, px, pz); rail.update(dt, px, pz);
-    const hit = traffic.update(dt, px, pz, night);
+    const lx = px - ox, lz = pz - oz;   // (where the child is in the current piece's own metres)
+    // the other pieces' living layers round you go on living too (their people, traffic, lamps), unless far off
+    for (const w of lives) if (w !== cur && w.ready) {
+      const wx = px - w.ox, wz = pz - w.oz, away = Math.hypot(Math.max(-wx, 0, wx - w.d.W * T), Math.max(-wz, 0, wz - w.d.H * T));
+      if (away > 1500) continue;
+      w.signals.update(dt); w.traffic.update(dt, wx, wz, night); w.people.update(dt, day.min, wx, wz); w.crowd.update(dt, day.min, wx, wz, plane.flying && plane.above > 200, PACE ? 0.3 : 0.8);
+      w.cows.update(dt); w.areaMgr.update(dt, performance.now() / 1000, wx, wz); w.lamps.min = day.min; w.lamps.lampsNow(wx, wz);
+    }
+    if (cur !== W0) { cur.lamps.min = day.min; cur.lamps.lampsNow(lx, lz); }   // (the home piece's lamps are the game clock's, above)
+    signals.update(dt);
+    const hit = traffic.update(dt, lx, lz, night);
     if (hit && !traffic.riding && !drive.riding && !plane.flying) { knockX = hit.kx; knockZ = hit.kz; hurtT = 0.6; }
-    people.update(dt, day.min, px, pz);
-    crowd.update(dt, day.min, px, pz, plane.flying && plane.above > 200, PACE ? 0.6 : 1.5);
-    if (!drive.riding && !traffic.riding && !plane.flying) { const call = assistants.update(dt, px, pz, performance.now() / 1000); if (call) { const t = assistants.near(px, pz) ?? assistants.list.reduce((a, b) => Math.hypot(a.x - px, a.z - pz) < Math.hypot(b.x - px, b.z - pz) ? a : b); say(call, 4, t); passport.give('assistant'); } }
-    { const c = rentals.closest(px, pz); pets.update(dt, px, pz, input.has('shift'), !!(drive.riding || traffic.riding || bikes.riding || plane.flying), c ? c.d : 1e9, sfx.bark); }
+    people.update(dt, day.min, lx, lz);
+    crowd.update(dt, day.min, lx, lz, plane.flying && plane.above > 200, PACE ? 0.6 : 1.5);
+    if (!drive.riding && !traffic.riding && !plane.flying) { const call = assistants.update(dt, lx, lz, performance.now() / 1000); if (call) { const t = assistants.near(lx, lz) ?? assistants.list.reduce((a, b) => Math.hypot(a.x - lx, a.z - lz) < Math.hypot(b.x - lx, b.z - lz) ? a : b); say(call, 4, G(t)); passport.give('assistant'); } }
+    { const c = rentals.closest(lx, lz); pets.update(dt, lx, lz, input.has('shift'), !!(drive.riding || traffic.riding || bikes.riding || plane.flying), c ? c.d : 1e9, sfx.bark); }
     // the rental cars: hit by one and you lose (safe while riding a pilot or the bus)
-    if (rentals.update(dt, px, pz, night, !!traffic.riding || plane.flying)) {
-      sfx.crash(); rentals.clearNear(px, pz); st.points = Math.max(0, st.points - 25); if (drive.riding) { drive.park(); child.obj.visible = true; }
-      if (bikes.riding) bikes.park(px, pz);
-      const spots = d.places.filter(q => STARTS.includes(q[0])), q = spots[Math.floor(Math.random() * spots.length)];
-      let x = q[1] * T, z = q[2] * T; for (let r = 0; r < 300 && !move.free(x, z); r += 3) { x = q[1] * T + Math.cos(r) * r; z = q[2] * T + Math.sin(r) * r; }
+    if (rentals.update(dt, lx, lz, night, !!traffic.riding || plane.flying)) {
+      sfx.crash(); rentals.clearNear(lx, lz); st.points = Math.max(0, st.points - 25); if (drive.riding) { drive.park(); child.obj.visible = true; }
+      if (bikes.riding) bikes.park(lx, lz);
+      // you wake up in one of the town's places: Panjim's, or the piece you are on (its own town)
+      const spots = cur === W0 ? d.places.filter(q => STARTS.includes(q[0])) : cur.d.places.slice(0, 1), q = spots[Math.floor(Math.random() * spots.length)];
+      let x = q[1] * T + ox, z = q[2] * T + oz; for (let r = 0; r < 300 && !move.free(x, z); r += 3) { x = q[1] * T + ox + Math.cos(r) * r; z = q[2] * T + oz + Math.sin(r) * r; }
       px = x; pz = z;
       showCard('Oops, a rental car!', `A rental car with the red sign got you, patrao. Minus 25 points. You wake up in ${q[0]}. Keep away from those cars!`, 4);
     }
     // the danger indicator: a red arrow at the screen edge pointing at the nearest rental within 120 m
     {
-      const c = traffic.riding ? null : rentals.closest(px, pz);
+      const c0 = traffic.riding ? null : rentals.closest(lx, lz), c = c0 && { ...c0, x: c0.x + ox, z: c0.z + oz };
       if (!c || c.d > 120) dangerEl.style.display = 'none';
       else {
-        const v = new THREE.Vector3(c.x, g.heightAt(c.x, c.z) + 3, c.z).project(rig.camera);
+        const v = new THREE.Vector3(c.x, groundAt(c.x, c.z) + 3, c.z).project(rig.camera);
         let sx = v.x, sy = -v.y; if (v.z > 1) { sx = -sx; sy = -sy; }
         const onScreen = v.z <= 1 && Math.abs(sx) < 0.85 && Math.abs(sy) < 0.8;
         const k = onScreen ? 1 : 0.85 / Math.max(Math.abs(sx), Math.abs(sy) / 0.8 * 0.85, 1e-3);
@@ -947,28 +1017,28 @@ async function start() {
       }
     }
     // rush hours: the roads fill up 8-10 am and 5-7:30 pm, thin out at midday and empty late at night
-    { const h = day.min / 60; traffic.count = (h >= 8 && h < 10) || (h >= 17 && h < 19.5) ? 58 : (h >= 7 && h < 21) ? 34 : (h >= 21 && h < 23) || (h >= 6 && h < 7) ? 20 : 10; }
-    const az = areaMgr.tick(px, pz); if (az) { if (/sand|beach|push/i.test(az.msg ?? '')) passport.give('beach'); if (/jet ?ski/i.test(az.msg ?? '')) passport.give('jetski'); st.points = Math.max(0, st.points + az.pts); if (az.msg) { sfx.done(); hud.whisper(az.msg, 6, true); } }
-    boats.update(dt, day.dark); cows.update(dt); areaMgr.update(dt, performance.now() / 1000, px, pz);
+    { const h = day.min / 60, n = (h >= 8 && h < 10) || (h >= 17 && h < 19.5) ? 58 : (h >= 7 && h < 21) ? 34 : (h >= 21 && h < 23) || (h >= 6 && h < 7) ? 20 : 10; for (const w of lives) if (w.ready) w.traffic.count = n; }
+    const az = areaMgr.tick(lx, lz); if (az) { if (/sand|beach|push/i.test(az.msg ?? '')) passport.give('beach'); if (/jet ?ski/i.test(az.msg ?? '')) passport.give('jetski'); st.points = Math.max(0, st.points + az.pts); if (az.msg) { sfx.done(); hud.whisper(az.msg, 6, true); } }
+    boats.update(dt, day.dark); cows.update(dt); areaMgr.update(dt, performance.now() / 1000, lx, lz);
     // the shop the child is standing by
     shopT -= dt;
     if (shopT <= 0) {
-      const lb = document.getElementById('bLift')!, lt = drive.riding ? 'Park' : bikes.riding ? 'Get off' : traffic.riding ? 'Get off' : drive.near(px, pz) ? '🚗 Drive' : bikes.near(px, pz) ? 'Ride' : 'Lift';
+      const lb = document.getElementById('bLift')!, lt = drive.riding ? 'Park' : bikes.riding ? 'Get off' : traffic.riding ? 'Get off' : drive.near(px, pz) ? '🚗 Drive' : bikes.near(lx, lz) ? 'Ride' : 'Lift';
       if (lb.textContent !== lt) { lb.textContent = lt; lb.classList.toggle('hot', lt === '🚗 Drive'); }
       const ab = document.getElementById('bAuto')!; ab.style.display = drive.riding ? '' : 'none'; const at = drive.auto ? 'Stop auto' : 'Auto drive'; if (ab.textContent !== at) { ab.textContent = at; ab.classList.toggle('hot', !!drive.auto); }
       shopT = 0.4; let nm = '';
-      for (const s of shops.list) if (Math.hypot(s.x - px, s.z - pz) < 12) { nm = s.name; break; }
+      for (const s of shops.list) if (Math.hypot(s.x - lx, s.z - lz) < 12) { nm = s.name; break; }
       shopTag.textContent = nm; shopTag.style.display = nm && !plane.flying ? 'block' : 'none';
-      const cw = cows.near(px, pz, 4); if (cw && !cowSaid) { hud.whisper(['Moo. The cow does not move, men. Go around.', 'Aay deva, a cow sitting right in the middle!', 'Careful, patrao, she is chewing. Don\'t disturb.'][Math.floor(Math.random() * 3)], 3); cowSaid = true; } else if (!cw) cowSaid = false;
+      const cw = cows.near(lx, lz, 4); if (cw && !cowSaid) { hud.whisper(['Moo. The cow does not move, men. Go around.', 'Aay deva, a cow sitting right in the middle!', 'Careful, patrao, she is chewing. Don\'t disturb.'][Math.floor(Math.random() * 3)], 3); cowSaid = true; } else if (!cw) cowSaid = false;
     }
-    pumps.update(dt, px, pz, 100);
+    pumps.update(dt, lx, lz, 100);
     // morning: a new day, a new place
     if (night !== wasNight) {
       if (!night) { dayNo++; startDay(false); }
       wasNight = night;
     }
     if (cardT > 0) { cardT -= dt; if (cardT <= 0) card.style.display = 'none'; }
-    const q = quests.update(dt, px, pz);
+    const q = quests.update(dt, lx, lz);
     if (q && q.msg.length > 40) { helped++; passport.give('help1'); if (helped >= 3) passport.give('help3'); }
     if (q) { st.points += q.pts; const big = q.msg.length > 40; (big ? sfx.done : sfx.pick)(); hud.whisper(q.msg, big ? 9 : 2); }
 
@@ -1016,10 +1086,10 @@ async function start() {
     for (const p of places) { const dd = Math.hypot(p.X - px, p.Z - pz); if (dd < nd) { nd = dd; near = p.n; } }
     map.reveal(px, pz, plane.flying ? 30 : 12); map.route = places2.target ? places2.path : [];
     mapT -= dt;
-    if (mapT <= 0) { mapT = map.busy ? 0 : PACE ? 0.25 : 0.1; map.wp = places2.target?.name === 'Waypoint' ? [places2.target.x, places2.target.z] : null; map.draw(px, pz, rig.yaw, [...quests.pins, ...(places2.target ? [{ x: places2.target.x, z: places2.target.z, name: places2.target.name, done: false }] : [])], night); }
+    if (mapT <= 0) { mapT = map.busy ? 0 : PACE ? 0.25 : 0.1; map.wp = places2.target?.name === 'Waypoint' ? [places2.target.x, places2.target.z] : null; map.draw(px, pz, rig.yaw, [...quests.pins.map(s => ({ ...s, x: s.x + ox, z: s.z + oz })), ...(places2.target ? [{ x: places2.target.x, z: places2.target.z, name: places2.target.name, done: false }] : [])], night); }
     // vehicles, people and quest markers come and go: give the new ones the cartoon look too
     inkT -= dt;
-    if (inkT <= 0) { inkT = 0.5; for (const gr of [traffic.group, people.group, quests.group]) toonify(gr, [gr], () => false); }
+    if (inkT <= 0) { inkT = 0.5; for (const w of lives) if (w.ready) for (const gr of [w.traffic.group, w.people.group, w.quests.group]) toonify(gr, [gr], () => false); }
     disc.update(px, pz, performance.now() / 1000, !plane.flying);   // places are found on foot, not from the air
     const seen = places2.update(px, pz, rig.camera, performance.now() / 1000, !plane.flying);
     if (seen) { st.points += 5; hud.whisper(`${seen.name}! ${seen.note}`, 6); passport.give('p:' + seen.name); }
@@ -1035,22 +1105,23 @@ async function start() {
     cullT -= dt;
     if (cullT <= 0) {
       cullT = 0.3;
-      areaMgr.refresh(px, pz);
+      for (const w of lives) if (w.ready) w.areaMgr.refresh(px - w.ox, pz - w.oz);
+      lifeTick();   // the next piece's living layer: made as you near it, handed over once you are well inside, dropped far behind
       const far = cullFar, near = 320;
-      cullInstances(LIGHT ? 380 : 520); map.loadedR = far;
+      cullInstances(LIGHT ? 380 : 520); map.loadedR = far; for (const w of lives) if (w !== W0 && w.ready) w.cullInstances(px - w.ox, pz - w.oz, LIGHT ? 380 : 520);
       lazyFar = far;   // the squares coming into view are built a few at a time, every frame (below)
       cullChunks(blds.group, px, pz, far); lodBuildings(blds.group, rig.camera.position.x, rig.camera.position.y, rig.camera.position.z); for (const sq of roads.group.children) cullChunks(sq, px, pz, far + 250);
       nbrs?.lodBuildings(rig.camera.position);   // houses: near, every porch and tank; far, the light version
       { const overview = plane.flying && plane.above > 500; terrain.visible = blds.group.visible = roads.group.visible = !overview; }
       canopyAmount.value = plane.flying ? 1 - Math.max(0, Math.min(1, (plane.above - 450) / 70)) : 1;   // the woods' crowns on the flat land, gone in the overview   // over 500 m the map below, not a little disc of 3D ground under the plane   // the streets, square by square
       if (starGroup) cullChunks(starGroup, px, pz, Math.min(far, 900));   // Christmas stars near the child
-      cullChunks(streetLife.group, px, pz, Math.min(far, NEW_LOOK ? 600 : far)); streetLife.near(px, pz, Math.min(far, NEW_LOOK ? 600 : far)); cullChunks(terrain, px, pz, far + 100);   // building squares beyond the haze
+      for (const w of lives) if (w.ready) { cullChunks(w.streetLife.group, px - w.ox, pz - w.oz, Math.min(far, NEW_LOOK ? 600 : far)); w.streetLife.near(px - w.ox, pz - w.oz, Math.min(far, NEW_LOOK ? 600 : far)); } cullChunks(terrain, px, pz, far + 100);   // building squares beyond the haze
       highUp = plane.flying && plane.above > (highUp ? 320 : 380);   // (a margin: hovering round one height switched the trees back and forth)
       const high = highUp;   // high up: the overview shows the green, and cars are specks
       // the full trees: out to where the haze takes them; flying high, still in a ring below the plane, so the woods under you
       // never turn into the simple canopies (they changed shape all at once as you climbed) and the swap happens far out
       const treeFar = plane.flying && plane.above > 500 ? 0 : high ? (LIGHT ? 300 : 450) : NEW_LOOK ? Math.min(far + 170, LIGHT ? 420 : 700) : far + 170;   // (over 500 m the overview: no trees left in a little patch under the plane)
-      traffic.group.visible = !high;
+      for (const w of lives) if (w.ready) w.traffic.group.visible = !high;
       // the full trees' ring: the same size, but centred from the camera two fifths of the way to the child (the camera trails
       // far behind the plane: centred on the child alone, the ground nearest the camera, biggest on screen, got the simple
       // canopies, flat blobs up close). A wider ring took a phone's frame past eleven million triangles
@@ -1076,20 +1147,22 @@ async function start() {
       sharp?.update(px, pz, plane.flying);
       crops.update(px, pz, !plane.flying);
       kula?.update(px, pz, (x, z) => inPiece(x, z) ? g.heightAt(x, z) : nbrs?.groundAt(x, z) ?? null, (x, z) => inPiece(x, z) && (bi.solid(x, z, 2) || !!si.at(x, z)));   // [kula hook] the areca plantations round the player (world/kula.ts)   // any height: low over the coast the next piece's ground may not be in yet, and the far land's 40 m picture smears there (was above 350 m only)
-      for (const gr of smallStuff) for (const o of gr.children) o.visible = Math.hypot(o.position.x - px, o.position.z - pz) < near || o.position.lengthSq() === 0;
+      for (const w of lives) if (w.ready) for (const gr of w.smallStuff) for (const o of gr.children) o.visible = Math.hypot(o.position.x + w.ox - px, o.position.z + w.oz - pz) < near || o.position.lengthSq() === 0;   // (people show and hide themselves)
+      for (const o of drive.group.children) o.visible = Math.hypot(o.position.x - px, o.position.z - pz) < near || o.position.lengthSq() === 0;
     }
     // the squares of houses and ground coming into view: one at a time, nearest first, while the frame has time (phones:
     // one a frame; a burst of them every few frames, tens of milliseconds each on a phone, was the lag)
     { const t0 = performance.now(), early = performance.now() - startedAt < 4000, budget = PACE ? (early ? 6 : 0) : early ? 14 : 4, slice = PACE ? 3 : 4;   // (a square is built a slice of a few ms at a time; phones one slice a frame: several were the stutter flying over a town; in the first seconds more, for the squares left out of the start)
       // whichever square is nearest the child, here or past this piece's edge (the ground a little ahead of the houses)
-      const list = [{ lz: terrain.userData.lazy as LazyChunks, x: px, z: pz, r: lazyFar + 600, bias: 150, shade: groundShade.at }, { lz: blds.lazy, x: px, z: pz, r: lazyFar + 300, bias: 0, shade: groundShade.at }, { lz: roads.lazy, x: px, z: pz, r: lazyFar + 600, bias: 120, shade: groundShade.at }, { lz: crowd.lazy, x: px, z: pz, r: crowd.buildR, bias: -60, shade: groundShade.at }, ...(nbrs?.waiting() ?? [])];
+      const list = [{ lz: terrain.userData.lazy as LazyChunks, x: px, z: pz, r: lazyFar + 600, bias: 150, shade: groundShade.at }, { lz: blds.lazy, x: px, z: pz, r: lazyFar + 300, bias: 0, shade: groundShade.at }, { lz: roads.lazy, x: px, z: pz, r: lazyFar + 600, bias: 120, shade: groundShade.at }, ...lives.filter(w => w.ready).map(w => ({ lz: w.crowd.lazy, x: px - w.ox, z: pz - w.oz, r: w.crowd.buildR, bias: -60, shade: groundShade.at })), ...(nbrs?.waiting() ?? [])];
       for (;;) {
         let best = null as (typeof list)[number] | null, bd = Infinity;
         for (const c of list) { const dd = c.lz.nearest(c.x, c.z, c.r) - c.bias; if (dd < bd) { bd = dd; best = c; } }
         if (!best) break;
         const prev = groundShade.at; groundShade.at = best.shade; best.lz.ensureOne(best.x, best.z, best.r, slice); groundShade.at = prev;
         if (performance.now() - t0 >= budget) break;
-      } }
+      }
+      lifeStep(PACE ? 3 : 5); }   // (and a slice of the next piece's living layer, when one is being made)
     look.render();
     // the things you can tap, a few times a second
     bubT -= dt;
@@ -1097,17 +1170,25 @@ async function start() {
       bubT = 0.2;
       const on = !drive.riding && !traffic.riding && !bikes.riding && !held && !map.isBig && !plane.flying, list: (Thing & { d: number })[] = [];
       if (on) {
-        const add = (key: string, x: number, z: number, icon: string, label: string, act: () => void, h = 3) => { const d2 = Math.hypot(x - px, z - pz); if (d2 < 18) list.push({ key, x, z, y: g.heightAt(x, z) + h, icon, label, act, d: d2 }); };
-        const go = (x: number, z: number, then: () => void) => { walkTo = { x, z, then }; };
-        quests.waiting.forEach((q, i) => add('q' + i, q.at!.x, q.at!.z, '!', 'Help', () => go(q.at!.x, q.at!.z, () => talk(q.at!)), 3.6));
-        for (const p of people.list) if (p.phase !== 'home' && !quests.waiting.some(q => Math.hypot(q.at!.x - p.x, q.at!.z - p.z) < 3)) add('p' + p.c.name, p.x, p.z, '💬', p.c.name.split(' ')[0].replace(/^(Mrs?\.|Mr\.|Fr\.|Dr\.)$/, p.c.name.split(' ')[1] ?? ''), () => go(p.x, p.z, () => talk(p)), 3.2);
-        for (const t of assistants.list) add('t' + t.shop.name, t.x, t.z, '₹', 'Deals', () => go(t.x, t.z, () => talk(t)), 3.2);
-        for (const a of pets.list) if (a !== pets.mine) add('a' + a.hx + ',' + a.hz, a.x, a.z, '🍪', a.kind === 'dog' ? 'Feed' : 'Cat', () => go(a.x, a.z, () => talk(a)), 1.3);
+        // (x, z: in a piece's own metres; wx, wz: that piece's place) the bubbles of every piece round you, the next one's too
+        let wx = 0, wz = 0;
+        const add = (key: string, x0: number, z0: number, icon: string, label: string, act: () => void, h = 3) => { const x = x0 + wx, z = z0 + wz, d2 = Math.hypot(x - px, z - pz); if (d2 < 18) list.push({ key, x, z, y: groundAt(x, z) + h, icon, label, act, d: d2 }); };
+        const go = (x0: number, z0: number, then: () => void) => { walkTo = { x: x0 + wx, z: z0 + wz, then }; };
+        for (const w of lives) {
+          if (!w.ready) continue; wx = w.ox; wz = w.oz;
+          const lpx = px - wx, lpz = pz - wz; if (lpx < -40 || lpz < -40 || lpx > w.d.W * T + 40 || lpz > w.d.H * T + 40) continue;
+          const k = w === W0 ? '' : w.key, ww = w.quests.waiting, gx = wx, gz = wz, at = (o: { x: number; z: number }) => ({ x: o.x + gx, z: o.z + gz });
+          ww.forEach((q, i) => add(k + 'q' + i, q.at!.x, q.at!.z, '!', 'Help', () => go(q.at!.x, q.at!.z, () => talk(at(q.at!))), 3.6));
+          for (const p of w.people.list) if (p.phase !== 'home' && !ww.some(q => Math.hypot(q.at!.x - p.x, q.at!.z - p.z) < 3)) add(k + 'p' + p.c.name, p.x, p.z, '💬', p.c.name.split(' ')[0].replace(/^(Mrs?\.|Mr\.|Fr\.|Dr\.)$/, p.c.name.split(' ')[1] ?? ''), () => go(p.x, p.z, () => talk(at(p))), 3.2);
+          for (const t of w.assistants.list) add(k + 't' + t.shop.name, t.x, t.z, '₹', 'Deals', () => go(t.x, t.z, () => talk(at(t))), 3.2);
+          for (const a of w.pets.list) if (a !== w.pets.mine) add(k + 'a' + a.hx + ',' + a.hz, a.x, a.z, '🍪', a.kind === 'dog' ? 'Feed' : 'Cat', () => go(a.x, a.z, () => talk(at(a))), 1.3);
+          for (const p of w.people.list) if (p.phase === 'work' && foodOf(p.c.job).length) add(k + 'f' + p.c.name, p.x + 0.8, p.z, '🍛', 'Eat', () => go(p.x, p.z, () => eat(p.c.job, p.c.name.split(' ')[0])), 3.9);
+          for (const s of w.shops.list) if (/cafe|restaurant|fast_food|bakery/.test(s.kind)) add(k + 's' + s.x + s.z, s.x, s.z, '🍛', s.kind === 'bakery' ? 'Bakery' : 'Café', () => go(s.x, s.z, () => eat(s.kind === 'bakery' ? 'bakery' : 'cafe', '')), 4.5);
+        }
+        wx = 0; wz = 0;   // (the rest are the game's own: already in its metres)
         for (const e of allEv) if (e.type === 'business') add('b' + e.id, e.x, e.z, '🏪', e.title.replace(' (sample)', ''), () => evCard.show(e), 5.5);
-        for (const p of people.list) if (p.phase === 'work' && foodOf(p.c.job).length) add('f' + p.c.name, p.x + 0.8, p.z, '🍛', 'Eat', () => go(p.x, p.z, () => eat(p.c.job, p.c.name.split(' ')[0])), 3.9);
         const ramp = ferries.riding ? null : ferries.rampNear(px, pz);
         if (ramp) add('ferry', ramp.x, ramp.z, '⛴', 'Ferry', () => go(ramp.x, ramp.z, () => { if (!ferries.wait(ramp.f, ramp.end)) hud.whisper(`Waiting for the ${ramp.f.name}. It comes and goes all day, patrao: stand by the ramp.`, 5, true); }), 2.5);
-        for (const s of shops.list) if (/cafe|restaurant|fast_food|bakery/.test(s.kind)) add('s' + s.x + s.z, s.x, s.z, '🍛', s.kind === 'bakery' ? 'Bakery' : 'Café', () => go(s.x, s.z, () => eat(s.kind === 'bakery' ? 'bakery' : 'cafe', '')), 4.5);
         const car = drive.near(px, pz, 14); if (car) add('car', car.x, car.z, '🚗', 'Drive', () => go(car.x, car.z, () => lift()), 2.6);
       }
       if (plane.flying && plane.phase === 'cruise' && plane.above < 220) {   // flying low: what's on below shows, tap one for its card
@@ -1135,7 +1216,7 @@ async function start() {
     // the sea, now and then, when it is close
     waveT -= dt; if (waveT <= 0) { waveT = 3.2; if ([[25, 0], [-25, 0], [0, 25], [0, -25]].some(([a, b]) => g.isWet(px + a, pz + b))) sfx.wave(); }
     const t = quests.target;
-    const hint = t && quests.cur?.kind !== 'collect' ? `${Math.round(Math.hypot(t.x - px, t.z - pz) / 10) * 10} m` : '';
+    const hint = t && quests.cur?.kind !== 'collect' ? `${Math.round(Math.hypot(t.x + ox - px, t.z + oz - pz) / 10) * 10} m` : '';
     hud.update(dt, renderer, { points: st.points, time: day.label + (night ? ' · night' : ''), placeName: nd < 400 ? near : '', objective: quests.objective, riding: !!traffic.riding || !!drive.riding, hint });
   };
   (window as unknown as { rkFrame: (dt: number) => void }).rkFrame = frame;   // for tests: run one frame by hand
