@@ -80,6 +80,9 @@ if (PAINTED) THREE.ShaderChunk.lights_lambert_pars_fragment = THREE.ShaderChunk.
 export const LIGHT = q.includes('lite');
 /** The one-street close-up detail pilot (Fontainhas, areas/streetDetail.ts): behind a flag until it is approved. */
 export const STREET_DETAIL = /[?&]detail=street(&|$)/.test(location.search);
+/** (the pilot) Is the camera up high (the reel's view, 45 m or more over the child)? main.ts sets it every frame; the
+ *  detail is then drawn out to the edge of that view instead of only near the child. */
+export const detailView = { high: false };
 
 export class Look {
   sky: Sky | null = null;

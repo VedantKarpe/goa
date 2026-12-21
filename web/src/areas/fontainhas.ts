@@ -10,7 +10,9 @@ import { T, type Ground } from '../world/data';
 import type { AreaContext, AreaInstance } from './types';
 import type { Cast } from '../entities/cast';
 import { dressSteps, louvreTexture, type KitOut } from './fontainhasKit';
-import { STREET_DETAIL, buildStreetDetail, detailHouses, DETAIL_FRONTS } from './streetDetail';
+import { STREET_DETAIL, buildStreetDetail, detailHouses, DETAIL_FRONTS, reach } from './streetDetail';
+import { buildHighDetail } from './highDetail';
+import { CENTRE } from './panjimCentre';
 
 const NAMES = ['Casa Rosa', 'Casa Lourdes', 'Vila Fernandes', 'Casa Azul', 'Casa de Sousa', 'Vila Maria', 'Casa Menezes', 'Casa Pinto', 'Vila Gracia', 'Casa Dias'];
 const TARGET = 'Casa Lourdes';
@@ -28,7 +30,7 @@ export class Fontainhas {
   /** Still building the kit? */
   get building() { return this.steps !== null; }
   /** Each frame: build a little more of the kit, and show its squares near the child. */
-  near(px: number, pz: number) { if (this.steps && this.steps.next().done) this.steps = null; for (const c of this.kitCells) { const [x, z] = c.userData.at as [number, number]; c.visible = Math.hypot(x - px, z - pz) < SHOW; } }
+  near(px: number, pz: number) { if (this.steps && this.steps.next().done) this.steps = null; const R = STREET_DETAIL ? reach(SHOW) : SHOW; for (const c of this.kitCells) { const [x, z] = c.userData.at as [number, number]; c.visible = Math.hypot(x - px, z - pz) < R; } }   // (?detail=street: out to the edge of the high view)
   private plates: { name: string; x: number; z: number; wall: string }[] = [];
   task: 'none' | 'seek' | 'done' = 'none';
   private target: { x: number; z: number; wall: string } | null = null;
@@ -160,6 +162,10 @@ export function build(ctx: AreaContext): AreaInstance {
   const f = new Fontainhas(ctx.houses, ctx.segs, ctx.g, chapel, STREET_DETAIL ? () => detailHouses(ctx.d, ctx.houses) : undefined);
   const street = STREET_DETAIL ? buildStreetDetail(ctx.d, ctx.g, ctx.houses, ctx.free) : null;   // the close-up detail on the quarter's streets (?detail=street)
   if (street) f.group.add(street.group);
+  // and what the high view sees of every house round here: roofs, ledges, shade, yards (the houses nearer Panjim's centre are its)
+  const fx = 9266, fz = 7300, outside = (x: number, z: number) => Math.hypot(x - CENTRE.x, z - CENTRE.z) > CENTRE.R;
+  const high = STREET_DETAIL ? buildHighDetail(ctx.d, ctx.g, ctx.houses, ctx.free, h => { const x = (h.bb[0] + h.bb[2]) / 2, z = (h.bb[1] + h.bb[3]) / 2; return !!h.quarter || (Math.hypot(x - fx, z - fz) < 260 && outside(x, z)); }, 61, { x: fx, z: fz, R: 240, keep: outside }) : null;
+  if (high) f.group.add(high.group);
   const here = chapel ?? f.uncleAt, at = (dx: number, dz: number) => ({ x: here.x + dx, z: here.z + dz });
   // the people of Fontainhas
   const cast: Cast[] = [
@@ -174,7 +180,7 @@ export function build(ctx: AreaContext): AreaInstance {
   ];
   return {
     group: f.group, cast,
-    update: (_dt, _t, px, pz) => { f.near(px, pz); street?.near(px, pz, !f.building); },   // (the street detail waits for the kit to finish building: one at a time)
+    update: (_dt, _t, px, pz) => { f.near(px, pz); street?.near(px, pz, !f.building); high?.near(px, pz, !f.building); },   // (the street detail waits for the kit to finish building: one at a time)
     talk: (px, pz) => (f.nearUncle(px, pz) ? f.talk() : null),
     tick: (px, pz) => { const m = f.update(px, pz); return m ? { msg: m, pts: 40 } : null; },
   };

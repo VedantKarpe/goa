@@ -13,17 +13,20 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { T, pts, type PanjimData, type Ground } from '../world/data';
 import type { Building } from '../world/buildings';
-import { LIGHT } from '../world/look';
+import { LIGHT, detailView } from '../world/look';
 import { slicer } from '../world/slice';
 
 export { STREET_DETAIL } from '../world/look';   // the pilot is behind a flag until it is approved: ?detail=street
-const PHONE = LIGHT || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+export const PHONE = LIGHT || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
 const CELL = 60, SHOW = PHONE ? 90 : 130;
+/** How far the detail is drawn from the child: `near` in the street view; in the high view (the reel's, 45 m or more up)
+ *  out to the edge of what it sees, then the town's own simpler forms (phones: not as far). */
+export const reach = (near: number) => detailView.high ? (PHONE ? 170 : 280) : near;
 const ROAD = 0.2, KERB = 0.15, PAVE = 1.5, KTOP = 0.18;   // the road's lift (as roads.ts draws it), kerb height, pavement width, kerbstone width
 type P2 = [number, number];
 
 /** A bag of triangles: positions, colours (with alpha if asked), texture coordinates if asked. */
-class Geo {
+export class Geo {
   P: number[] = []; C: number[] = []; U: number[] = []; I: number[] = [];
   constructor(readonly alpha = false, readonly uv = false) {}
   v(x: number, y: number, z: number, c: THREE.Color, a = 1, u = 0, w = 0) {
@@ -218,7 +221,8 @@ export function buildStreetDetail(d: PanjimData, g: Ground, houses: Building[], 
     group,
     near(px, pz, build = true) {
       if (!done && build) done = !!it.next().done;   // (built a few milliseconds a frame: in one go it held a frame 40 ms)
-      for (const c of groups) { const [x, z] = c.userData.at as [number, number]; c.visible = Math.abs(x - px) < SHOW + CELL / 2 && Math.abs(z - pz) < SHOW + CELL / 2 && Math.hypot(x - px, z - pz) < SHOW + CELL * 0.4; }
+      const R = reach(SHOW);
+      for (const c of groups) { const [x, z] = c.userData.at as [number, number]; const dd = Math.hypot(x - px, z - pz); c.visible = Math.abs(x - px) < R + CELL / 2 && Math.abs(z - pz) < R + CELL / 2 && dd < R + CELL * 0.4; if (c.visible) for (const f of c.userData.fine as THREE.Object3D[]) f.visible = dd < SHOW + CELL * 0.4; }   // (the wires and name plates: near only, from up high the wires were a scribble)
     },
   };
 }
@@ -284,8 +288,6 @@ function* streetSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: nu
 
   // (only the houses within 20 m of the street: their corners, or their middle)
   const along = near0.filter(h => { const r = 20 + Math.hypot(h.bb[2] - h.bb[0], h.bb[3] - h.bb[1]) / 2; return distToStreet((h.bb[0] + h.bb[2]) / 2, (h.bb[1] + h.bb[3]) / 2, r + 4) < r; });
-  // (and those within 45 m: their roofs and walls are what the high view sees)
-  const wide = near0.filter(h => { const r = 45 + Math.hypot(h.bb[2] - h.bb[0], h.bb[3] - h.bb[1]) / 2; return distToStreet((h.bb[0] + h.bb[2]) / 2, (h.bb[1] + h.bb[3]) / 2, r + 4) < r; });
   const ups = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
   const place = (x: number, y: number, z: number, yaw: number) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(ups, yaw), one);
   const poles: { x: number; z: number; y: number; nx: number; nz: number; ri: number }[] = [];
@@ -404,7 +406,7 @@ function* streetSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: nu
 
   // where a street meets another: its name on a corner wall; where it meets a bigger road, a zebra across the lane
   // and a stop line before it (once a named street)
-  const spots: Record<string, number[][]> = { zebra: [], plate: [], cafe: [], auto: [], cart: [], pole: poles.map(p => [Math.round(p.x), Math.round(p.z)]) };   // (where things are: for checking)
+  const spots: Record<string, number[][]> = { zebra: [], plate: [], cafe: [], auto: [], cart: [], car: [], pole: poles.map(p => [Math.round(p.x), Math.round(p.z)]) };   // (where things are: for checking)
   const plateMats = new Map<string, THREE.MeshBasicMaterial>(), plated: { name: string; x: number; z: number }[] = [], zebraed = new Set<string>();
   const plateMat = (name: string) => { let m = plateMats.get(name); if (!m) plateMats.set(name, m = new THREE.MeshBasicMaterial({ map: plateTexture(name) })); return m; };
   for (const E of ends) {
@@ -463,10 +465,7 @@ function* streetSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: nu
       const surf = (x: number, z: number) => { const ds = distToStreet(x, z); return (ds > -0.2 && ds < PAVE + 0.1 ? g.groundAt(x, z) + ROAD + KERB : g.heightAt(x, z) + 0.12) + 0.03; };
       const W = 1.1, ya = surf(a[0] + nx * 0.3, a[1] + nz * 0.3), yb = surf(b[0] + nx * 0.3, b[1] + nz * 0.3);
       G.quad(G.v(a[0] + nx * 0.02, ya, a[1] + nz * 0.02, BLACK, 0.42), G.v(b[0] + nx * 0.02, yb, b[1] + nz * 0.02, BLACK, 0.42), G.v(b[0] + nx * W, yb, b[1] + nz * W, BLACK, 0), G.v(a[0] + nx * W, ya, a[1] + nz * W, BLACK, 0));
-      if (dS < 6) {   // under the eaves (the street side only)
-        const o = 0.11, y1 = h.top - 0.44, y0 = h.top - 1.7;
-        G.quad(G.v(a[0] + nx * o, y1, a[1] + nz * o, BLACK, 0.34), G.v(a[0] + nx * o, y0, a[1] + nz * o, BLACK, 0), G.v(b[0] + nx * o, y0, b[1] + nz * o, BLACK, 0), G.v(b[0] + nx * o, y1, b[1] + nz * o, BLACK, 0.34));
-      }
+      // (under the eaves: areas/highDetail.ts, on every wall)
     }
   }
 
@@ -517,59 +516,7 @@ function* streetSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: nu
     }
   }
 
-  // seen from above: the roofs' ridge and hip tiles, each run edged with the white lime that beds them, and the walls
-  // weathered by the monsoon (a darker damp band at the foot, streaks run down from the eaves)
-  const CAP = new THREE.BoxGeometry(1, 0.17, 0.34), LIME = new THREE.BoxGeometry(1, 0.06, 0.5), X = new THREE.Vector3(1, 0, 0);
-  const capRun = (c: Cell, a: THREE.Vector3, b: THREE.Vector3, tile: number) => {
-    const dir = b.clone().sub(a), L = dir.length(); if (L < 0.3) return;
-    const q = new THREE.Quaternion().setFromUnitVectors(X, dir.divideScalar(L)), mid = a.clone().add(b).multiplyScalar(0.5);
-    c.parts.push(painted(CAP.clone().translate(0, 0.1, 0), tile, new THREE.Matrix4().compose(mid, q, new THREE.Vector3(L + 0.2, 1, 1))));
-    c.parts.push(painted(LIME.clone().translate(0, 0.03, 0), 0xe4dccb, new THREE.Matrix4().compose(mid, q, new THREE.Vector3(L + 0.1, 1, 1))));
-  };
-  for (const h of wide) {
-    if (due()) yield;
-    const R = h.roof; if (!R) continue;
-    const c = cellAt((h.bb[0] + h.bb[2]) / 2, (h.bb[1] + h.bb[3]) / 2), y = h.top, tile = new THREE.Color(0x8e3b22).offsetHSL(0, 0, (rnd() - 0.5) * 0.06).getHex();
-    const V = (x: number, yy: number, z: number) => new THREE.Vector3(x, yy, z);
-    if (R.length >= 7) {   // over a rectangle: the same numbers roofs.ts (rectRoof) builds it from
-      const [cx, cz, ux, uz, a, b, gable] = R, vx = -uz, vz = ux, A = a + 0.65, B = b + 0.65, rise = Math.min(4.2, B * 0.55);
-      const P = (s2: number, t: number, hh: number) => V(cx + ux * s2 + vx * t, y + hh, cz + uz * s2 + vz * t);
-      if (gable) {
-        capRun(c, P(-A, 0, rise), P(A, 0, rise), tile);
-        for (const sd of [-1, 1]) for (const td of [-1, 1]) capRun(c, P(sd * A, td * B, 0), P(sd * A, 0, rise), tile);   // the verges up each gable end
-      } else {
-        const rl = Math.max(0.01, A - B);
-        capRun(c, P(-rl, 0, rise), P(rl, 0, rise), tile);
-        for (const sd of [-1, 1]) for (const td of [-1, 1]) capRun(c, P(sd * A, td * B, 0), P(sd * rl, 0, rise), tile);
-      }
-    } else {   // drawn in from the outline (hipRoof): hips from each corner, and the ring at the top
-      const rise = R[0], n = h.p.length, cx = h.p.reduce((s2, q) => s2 + q[0], 0) / n, cz = h.p.reduce((s2, q) => s2 + q[1], 0) / n;
-      const at = (i: number, k: number, hh: number) => V(cx + (h.p[i][0] - cx) * k, y + hh, cz + (h.p[i][1] - cz) * k);
-      for (let i = 0; i < n; i++) { capRun(c, at(i, 1.12, 0), at(i, 0.35, rise), tile); capRun(c, at(i, 0.35, rise), at((i + 1) % n, 0.35, rise), tile); }
-    }
-  }
-  for (const h of wide) {
-    if (due()) yield;
-    if (h.top - h.base < 2.4) continue;
-    let a2 = 0; for (let k = 0; k < h.p.length; k++) { const a = h.p[k], b = h.p[(k + 1) % h.p.length]; a2 += a[0] * b[1] - b[0] * a[1]; }
-    for (let k = 0; k < h.p.length; k++) {
-      let a = h.p[k], b = h.p[(k + 1) % h.p.length]; if (a2 < 0) [a, b] = [b, a];
-      const L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 1.5) continue;
-      const nx = (b[1] - a[1]) / L, nz = -(b[0] - a[0]) / L, mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
-      if (!free(mx + nx * 0.8, mz + nz * 0.8)) continue;
-      const c = cellAt(mx, mz), G = c.ao, o = 0.1, ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L;
-      const y0 = Math.min(g.heightAt(a[0], a[1]), g.heightAt(b[0], b[1]), h.base) - 0.2;
-      // the damp band along the foot of the wall
-      G.quad(G.v(a[0] + nx * o, y0, a[1] + nz * o, BLACK, 0.2), G.v(b[0] + nx * o, y0, b[1] + nz * o, BLACK, 0.2), G.v(b[0] + nx * o, h.base + 0.9, b[1] + nz * o, BLACK, 0), G.v(a[0] + nx * o, h.base + 0.9, a[1] + nz * o, BLACK, 0));
-      // streaks down from the eaves
-      for (let t = 0.6; t < L - 0.6; t += 1.1 + rnd() * 1.6) {
-        if (rnd() < 0.4) continue;
-        const w = 0.3 + rnd() * 0.4, len = 1.2 + rnd() * 2.6, top = h.top - 0.5, al = 0.1 + rnd() * 0.08;
-        const x0 = a[0] + ux * t + nx * o, z0 = a[1] + uz * t + nz * o, x1 = x0 + ux * w, z1 = z0 + uz * w;
-        G.quad(G.v(x0, top, z0, BLACK, al), G.v(x0, top - len, z0, BLACK, 0), G.v(x1, top - len, z1, BLACK, 0), G.v(x1, top, z1, BLACK, al));
-      }
-    }
-  }
+  // (the roofs' ridge tiles and the walls' weathering, seen from above: areas/highDetail.ts, for every house round here)
 
   // things in the street, sparingly
   const SCOOTER = (() => {   // a scooter, facing +x: wheels, floorboard, body, leg shield, seat, handlebar, headlamp
@@ -600,6 +547,14 @@ function* streetSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: nu
   ];
   const FRUIT = [0xf08a1c, 0x3f8a2e, 0xf2d23a, 0xc8282a, 0x7a3a8a, 0x8ac83a], LUMP = new THREE.IcosahedronGeometry(0.17, 0);
   const UMBR = new THREE.ConeGeometry(0.95, 0.35, 8, 1, true).translate(0, 2.25, 0), STICK = new THREE.CylinderGeometry(0.025, 0.025, 1.4, 5).translate(0.3, 1.55, 0);
+  // a car parked along the kerb, facing +x: body, dark glass, roof, wheels (from above: a coloured block with its roof and glass)
+  const CAR: [THREE.BufferGeometry, number | 'body'][] = [
+    [new THREE.BoxGeometry(4.1, 0.7, 1.7).translate(0, 0.62, 0), 'body'], [new THREE.BoxGeometry(2.2, 0.55, 1.52).translate(-0.2, 1.24, 0), 0x26303a],
+    [new THREE.BoxGeometry(1.9, 0.07, 1.46).translate(-0.25, 1.53, 0), 'body'],
+    ...[[1.35, 0.78], [1.35, -0.78], [-1.35, 0.78], [-1.35, -0.78]].map(([wx, wz]) => [new THREE.BoxGeometry(0.62, 0.56, 0.22).translate(wx, 0.3, wz), 0x18181a] as [THREE.BufferGeometry, number]),
+  ];
+  const CAR_COLS = [0xf2f2f0, 0xf2f2f0, 0xb8bcc2, 0x8a8f96, 0xb8282a, 0x1f2a44, 0x1c1c1e, 0x7a1f2a, 0x2a5a8a];
+  const carAt = (x: number, y: number, z: number, yaw: number) => { const c = cellAt(x, z), m = place(x, y, z, yaw), body = CAR_COLS[Math.floor(rnd() * CAR_COLS.length)]; for (const [geo, hex] of CAR) c.parts.push(painted(geo.clone(), hex === 'body' ? body : hex, m)); spots.car.push([Math.round(x), Math.round(z)]); };
   const autoAt = (x: number, y: number, z: number, yaw: number) => { const c = cellAt(x, z), m = place(x, y, z, yaw); for (const [geo, hex] of AUTO) c.parts.push(painted(geo.clone(), hex, m)); spots.auto.push([Math.round(x), Math.round(z)]); };
   const cartAt = (x: number, y: number, z: number, yaw: number) => {
     const c = cellAt(x, z), m = place(x, y, z, yaw); for (const [geo, hex] of CART) c.parts.push(painted(geo.clone(), hex, m)); spots.cart.push([Math.round(x), Math.round(z)]);
@@ -607,7 +562,7 @@ function* streetSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: nu
     for (let k = 0; k < n; k++) c.parts.push(painted(LUMP.clone().translate(-0.7 + 1.4 * ((k + 0.5) / n), 1.02 + (k % 2) * 0.12, (rnd() - 0.5) * 0.5), FRUIT[(tone + (k % 3 === 0 ? 1 : 0)) % FRUIT.length], m));
     if (rnd() < 0.5) c.parts.push(painted(STICK.clone(), 0x6a6a6a, m), painted(UMBR.clone().translate(0.3, 0, 0), [0xd8402a, 0x2f7a4a, 0x1f4f8a, 0xf2c230][Math.floor(rnd() * 4)], m));
   };
-  let autos = 0, carts = 0;
+  let autos = 0, carts = 0, cars = 0;
   let bins = 0, pots = 0;
   const want = PHONE ? 0.5 : 1, km = pilot.reduce((s2, p) => { for (let i = 1; i < p.line.length; i++) s2 += Math.hypot(p.line[i][0] - p.line[i - 1][0], p.line[i][1] - p.line[i - 1][1]); return s2; }, 0) / 1000;
   const BINS = Math.max(3, Math.round(6 * km)), POTS = 16 * km * want, CAFES = Math.max(1, Math.round(km));   // (as many as the pilot street had, a kilometre for a kilometre)
@@ -630,10 +585,16 @@ function* streetSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: nu
         const off = F.e + PAVE - 0.35, x = F.x + F.nx * off * F.s, z = F.z + F.nz * off * F.s, c = cellAt(x, z), m = place(x, F.y + KERB, z, rnd() * 6);
         c.parts.push(painted(POT.clone(), 0xa4573c, m), painted(LEAVES.clone(), rnd() < 0.5 ? 0x3f7a2e : 0x4f8a34, m)); pots++;
       }
+      // cars parked along the kerb, on streets with room for them (two lanes: 6 m or more), not across a side street's mouth
+      let parked = false;
+      if (F.e >= 2.9 && r >= 0.46 && r < 0.46 + 0.2 * want && cars < 40 * want) {
+        const off = F.e - 1.05, x = F.x + F.nx * off * F.s, z = F.z + F.nz * off * F.s;
+        if (!crossing(x + F.dx * 2.6, z + F.dz * 2.6, F.dx, F.dz, 1.5) && !crossing(x - F.dx * 2.6, z - F.dz * 2.6, F.dx, F.dz, 1.5)) { carAt(x, F.y, z, Math.atan2(-F.dz, F.dx) + (rnd() < 0.5 ? 0 : Math.PI)); cars++; parked = true; }
+      }
       // a town centre: autos parked along the kerb (by the market, a row of them waiting), and hand-carts on the pavement
-      if (opts.shops && r >= 0.3 * want) {
+      if (opts.shops && r >= 0.3 * want && !parked) {
         const mk = opts.market, byMarket = !!mk && Math.hypot(F.x - mk.x, F.z - mk.z) < 140, r2 = rnd(), along = Math.atan2(-F.dz, F.dx) + (rnd() < 0.5 ? 0 : Math.PI);
-        if (r2 < (byMarket ? 0.3 : 0.06) * want && autos < 24 * want && spots.auto.every(([qx, qz]) => Math.hypot(qx - F.x, qz - F.z) > (byMarket ? 45 : 30))) {   // (a stand of autos now and then, not a queue the length of the street)
+        if (r2 < (byMarket ? 0.3 : 0.06) * want && autos < 24 * want && spots.auto.every(([qx, qz]) => Math.hypot(qx - F.x, qz - F.z) > (byMarket ? 45 : 30)) && spots.car.every(([qx, qz]) => Math.hypot(qx - F.x, qz - F.z) > 7)) {   // (a stand of autos now and then, not a queue the length of the street)
           const n = byMarket ? 2 + Math.floor(rnd() * 2) : 1, off = F.e - 0.8, fwd = Math.atan2(-F.dz, F.dx);
           for (let k = 0; k < n; k++) { const x = F.x + F.nx * off * F.s + F.dx * k * 2.9, z = F.z + F.nz * off * F.s + F.dz * k * 2.9; if (crossing(x, z, F.dx, F.dz, 1.5)) break; autoAt(x, F.y, z, fwd); autos++; }
         } else if (r2 < (byMarket ? 0.65 : 0.11) * want && carts < 30 * want) {
@@ -679,8 +640,9 @@ function* streetSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: nu
     if (signMat && !c.signs.empty) { const sg = c.signs.build(); sg.deleteAttribute('color'); const m = new THREE.Mesh(sg, signMat); m.receiveShadow = true; cg.add(m); }
     if (!c.flat.empty) { const m = new THREE.Mesh(c.flat.build(), flatMat); m.receiveShadow = true; cg.add(m); }
     if (!c.ao.empty) { const m = new THREE.Mesh(c.ao.build(), aoMat); m.renderOrder = 6; cg.add(m); }
-    if (c.wires.length) { const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(c.wires, 3)); cg.add(new THREE.LineSegments(lg, wireMat)); }
-    for (const p of c.plates) cg.add(p);
+    const fine: THREE.Object3D[] = []; cg.userData.fine = fine;
+    if (c.wires.length) { const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(c.wires, 3)); const ln = new THREE.LineSegments(lg, wireMat); cg.add(ln); fine.push(ln); }
+    for (const p of c.plates) { cg.add(p); fine.push(p); }
     groups.push(cg); group.add(cg);
   }
   group.userData.spots = spots;
