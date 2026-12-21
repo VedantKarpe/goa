@@ -14,7 +14,7 @@ export function crop(d: PanjimData, x0: number, y0: number, x1: number, y1: numb
   for (let j = 0; j < eh; j++) for (let i = 0; i < ew; i++) elev.push(d.elev[(gy0 + j) * d.ew + gx0 + i]);
   return { ...d, W, H, rows: d.rows.slice(y0, y1).map(r => r.slice(x0, x1)), ew, eh, elev,
     b: feats(d.b), r: feats(d.r), p: feats(d.p), water: d.water.filter(near).map(mv), mang: d.mang.filter(near).map(mv), marsh: d.marsh.filter(near).map(mv),
-    streams: d.streams ? feats(d.streams) : undefined, cliff: d.cliff?.filter(near).map(mv), salt: d.salt?.filter(near).map(mv), farm: d.farm ? feats(d.farm) : undefined, brook: d.brook?.filter(near).map(mv), crest: d.crest && near(d.crest.poly) ? { ...d.crest, p: mv(d.crest.p), poly: mv(d.crest.poly) } : undefined,
+    streams: d.streams ? feats(d.streams) : undefined, cliff: d.cliff?.filter(near).map(mv), salt: d.salt?.filter(near).map(mv), plaza: d.plaza?.filter(near).map(mv), farm: d.farm ? feats(d.farm) : undefined, brook: d.brook?.filter(near).map(mv), crest: d.crest && near(d.crest.poly) ? { ...d.crest, p: mv(d.crest.p), poly: mv(d.crest.poly) } : undefined,
     places: at(d.places, 1) ?? [], named: at(d.named, 2), shops: at(d.shops, 2), casinos: at(d.casinos, 1), lm: [] };
 }
 
@@ -24,6 +24,6 @@ export function crop(d: PanjimData, x0: number, y0: number, x1: number, y1: numb
 export function owned(d: PanjimData, W: number, H: number): PanjimData {
   const mine = (f: Flat) => f.length > 1 && f[0] >= 0 && f[0] < W && f[1] >= 0 && f[1] < H;
   const feats = <A extends [Flat, ...unknown[]]>(l: A[]) => l.filter(q => mine(q[0]));
-  return { ...d, b: feats(d.b), r: feats(d.r), p: feats(d.p), streams: d.streams ? feats(d.streams) : undefined };
+  return { ...d, b: feats(d.b), r: feats(d.r), p: feats(d.p), plaza: d.plaza?.filter(mine), streams: d.streams ? feats(d.streams) : undefined };
 }
 

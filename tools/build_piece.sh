@@ -42,6 +42,7 @@ PY
   python tools/kula_tags.py   # [kula] the kula ghars (areca and spice plantations) of all Goa, from every piece's download
   python tools/osm_terrain.py $NAME   # the ground's shape from OpenStreetMap: cliffs, embankments, cuttings, long tunnels, bridge=no
   python tools/country_tags.py $NAME   # the countryside: salt pans, upland fields and hill paddy, streams in the woods, tracks and earth paths
+  python tools/plaza_tags.py $NAME   # squares and promenades (closed highway=pedestrian areas): paved open ground, not a path round the edge
   rm -f data/$NAME.osm.json data/$NAME.elev.json data/$NAME.overture.json data/$NAME.map.json data/$NAME.real.json data/$NAME.shops.json data/$NAME.sights.json
   echo "$NAME: $(du -h web/public/data/goa/$NAME.json | cut -f1), $(( $(date +%s) - T0 ))s"
 done

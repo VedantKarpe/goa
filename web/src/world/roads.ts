@@ -121,10 +121,52 @@ export function buildRoads(d: PanjimData, g: Ground): { group: THREE.Group; segs
 /** The same, in small steps (it pauses at each `yield`): a neighbouring piece is built a few milliseconds a frame. */
 /** What every part of one map's roads needs, worked out once a map: the grid of road lines, the paired halves of the
  *  divided roads, the bridges' profiles. */
-interface Prep { grid: Map<number, [number, number, number, number, number, number][]>; pair: Map<number, { D: number; side: number }>; profiles: ReturnType<typeof bridgeProfiles> }
+interface Prep { grid: Map<number, [number, number, number, number, number, number][]>; pair: Map<number, { D: number; side: number }>; profiles: ReturnType<typeof bridgeProfiles>; plazas: Plaza[]; cap: Map<number, number> }
+
+/** A square or promenade (tools/plaza_tags.py: a closed highway=pedestrian area in OpenStreetMap), in metres. */
+interface Plaza { q: [number, number][]; x0: number; z0: number; x1: number; z1: number }
+function plazasOf(d: PanjimData): Plaza[] {
+  return (d.plaza ?? []).map(f => {
+    const q = pts(f).map(([x, y]) => [x * T, y * T] as [number, number]);
+    let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (const [x, z] of q) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+    return { q, x0, z0, x1, z1 };
+  }).filter(p => p.q.length >= 3);
+}
+function inPlaza(p: Plaza, x: number, z: number): boolean {
+  if (x < p.x0 || x > p.x1 || z < p.z0 || z > p.z1) return false;
+  let c = false; const q = p.q;
+  for (let i = 0, j = q.length - 1; i < q.length; j = i++) if ((q[i][1] > z) !== (q[j][1] > z) && x < (q[j][0] - q[i][0]) * (z - q[i][1]) / (q[j][1] - q[i][1]) + q[i][0]) c = !c;
+  return c;
+}
+/** How far (x, z) is from the plaza's edge (only looked at within `r` of its box: past that, Infinity). */
+function plazaEdge(p: Plaza, x: number, z: number, r: number): number {
+  if (x < p.x0 - r || x > p.x1 + r || z < p.z0 - r || z > p.z1 + r) return Infinity;
+  let best = Infinity; const q = p.q;
+  for (let i = 0, j = q.length - 1; i < q.length; j = i++) {
+    const ax = q[j][0], az = q[j][1], vx = q[i][0] - ax, vz = q[i][1] - az, L2 = vx * vx + vz * vz || 1e-9, t = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / L2));
+    best = Math.min(best, Math.hypot(ax + vx * t - x, az + vz * t - z));
+  }
+  return best;
+}
+/** Each street layout's squares, for the street index that is made from it (StreetIndex.fill). */
+const plazaSegs = new WeakMap<Seg[], Plaza[]>();
+const KERB_GAP = 0.3;   // between a carriageway's edge and the paving of the square beside it: the kerb stone
 const preps = new WeakMap<PanjimData, Prep>();
 function* prepSteps(d: PanjimData, g: Ground): Generator<void, Prep> {
   const profiles = bridgeProfiles(d, g); yield;
+  // squares and promenades: no road is drawn over one. A road running beside a square is as wide as the ground between
+  // its middle line and the square's edge (Panjim's Church Square: its two one-way carriageways either side of the
+  // promenade), and two halves of a road with a square between them are two roads, not one wide one.
+  const plazas = plazasOf(d), cap = new Map<number, number>();
+  if (plazas.length) for (let ri = 0; ri < d.r.length; ri++) {
+    if (ri % 200 === 199) yield;
+    const [f, w, fl] = d.r[ri]; if (fl & 9) continue;   // (bridges and Atal Setu keep theirs)
+    const h = w * ROAD_K / 2, q = pts(f).map(([x, y]) => [x * T, y * T] as [number, number]); if (q.length < 2) continue;
+    const S = resample(q, 3), near: number[] = [];
+    for (const [x, z] of S) { let e = Infinity; for (const p of plazas) if (!inPlaza(p, x, z)) e = Math.min(e, plazaEdge(p, x, z, h)); if (e < h) near.push(e); }
+    if (near.length >= Math.max(3, S.length * 0.3)) { near.sort((a, b) => a - b); cap.set(ri, Math.max(3, 2 * (near[Math.floor(near.length * 0.1)] - KERB_GAP))); }
+  }
+  const across = (x: number, z: number, nx: number, nz: number) => plazas.some(p => inPlaza(p, (x + nx) / 2, (z + nz) / 2));
   // where roads lie on top of each other (dual carriageways, slip roads, service roads at a big junction), only the
   // road actually underneath keeps its markings: otherwise every road's dashes are painted across the others
   const C = 25, grid = new Map<number, [number, number, number, number, number, number][]>();
@@ -132,7 +174,7 @@ function* prepSteps(d: PanjimData, g: Ground): Generator<void, Prep> {
     if (ri % 60 === 59) yield;
     const [f, w] = d.r[ri], q = pts(f).map(([x, y]) => [x * T, y * T]);
     for (let i = 1; i < q.length; i++) {
-      const sg: [number, number, number, number, number, number] = [q[i - 1][0], q[i - 1][1], q[i][0], q[i][1], w * ROAD_K / 2, ri];
+      const sg: [number, number, number, number, number, number] = [q[i - 1][0], q[i - 1][1], q[i][0], q[i][1], Math.min(w * ROAD_K, cap.get(ri) ?? Infinity) / 2, ri];
       for (let x = Math.floor((Math.min(sg[0], sg[2]) - 12) / C); x <= Math.floor((Math.max(sg[0], sg[2]) + 12) / C); x++)
         for (let z = Math.floor((Math.min(sg[1], sg[3]) - 12) / C); z <= Math.floor((Math.max(sg[1], sg[3]) + 12) / C); z++) { const k = x * 65536 + z; let a = grid.get(k); if (!a) grid.set(k, a = []); a.push(sg); }
     }
@@ -155,14 +197,14 @@ function* prepSteps(d: PanjimData, g: Ground): Generator<void, Prep> {
         const t = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / (sl * sl))), px = ax + vx * t, pz = az + vz * t, dd = Math.hypot(px - x, pz - z);
         if (dd < best) { best = dd; nx = px; nz = pz; }
       }
-      if (best < 35) { Ds.push(best); side += Math.sign((nx - x) * -dz + (nz - z) * dx); }
+      if (best < 35 && !(plazas.length && across(x, z, nx, nz))) { Ds.push(best); side += Math.sign((nx - x) * -dz + (nz - z) * dx); }
     }
     if (Ds.length && Ds.length >= S.length * 0.5) { Ds.sort((p, q2) => p - q2); pair.set(i, { D: Ds[Ds.length >> 1], side: Math.sign(side) || 1 }); }
   }
   const MED = 1.8;   // the median: a raised kerb with a planted strip down the middle
   // the halves are narrower now: the check for 'is this spot on another road' uses their new widths
   for (const cell of grid.values()) for (const sg of cell) { const pr = pair.get(sg[5]); if (pr) sg[4] = Math.min(sg[4], Math.max(6.5, pr.D - MED) / 2); }
-  const pp: Prep = { grid, pair, profiles }; preps.set(d, pp); return pp;
+  const pp: Prep = { grid, pair, profiles, plazas, cap }; preps.set(d, pp); return pp;
 }
 
 /** Which part of the roads to build: some roads and footpaths only (the rest left out), and whether to give the street
@@ -185,7 +227,7 @@ export function* roadSteps(d: PanjimData, g: Ground, part: RoadPart = {}): Gener
       for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) n += houses.get((cx + a) * 65536 + cz + b) ?? 0; }
     return m > 0 && n / m < 45;   // a village or open country: under ~45 houses in the 300 m square round each point (a town centre has 100+)
   };
-  const { grid, pair, profiles } = preps.get(d) ?? (yield* prepSteps(d, g)), C = 25;
+  const { grid, pair, profiles, plazas, cap } = preps.get(d) ?? (yield* prepSteps(d, g)), C = 25;
   const onOther = (x: number, z: number, self: number) => {
     for (const [ax, az, bx, bz, h, ri] of grid.get(Math.floor(x / C) * 65536 + Math.floor(z / C)) ?? []) {
       if (ri === self) continue;
@@ -215,7 +257,7 @@ export function* roadSteps(d: PanjimData, g: Ground, part: RoadPart = {}): Gener
     const pq = pair.get(ri), bridge = (flags & 1) !== 0;
     const one = !!pq && pq.D < 13;            // the two halves of one ordinary road (OSM splits some): meet in the middle, a broken centre line
     const pr = one ? undefined : pq;          // a real dual carriageway: a median between the halves
-    const width = (d.r[ri][6] = (flags & 8) ? ATAL_LANE : bridge ? w * 1.15 : one ? Math.max(5, pq!.D * 1.02) : pr ? Math.max(6.5, Math.min(w * ROAD_K, pr.D - MED)) : w * ROAD_K);   // the drawn width, kept for the traffic lanes and parked cars   // a half of a divided road fits beside its other half
+    const width = (d.r[ri][6] = Math.min(cap.get(ri) ?? Infinity, (flags & 8) ? ATAL_LANE : bridge ? w * 1.15 : one ? Math.max(5, pq!.D * 1.02) : pr ? Math.max(6.5, Math.min(w * ROAD_K, pr.D - MED)) : w * ROAD_K));   // (cap: no wider than the ground beside a square)   // the drawn width, kept for the traffic lanes and parked cars   // a half of a divided road fits beside its other half
     // a bridge is held level: at the height of the higher of its two ends, and never lower than 5 m over the water
     const prof = bridge ? profiles.get(f) ?? null : null;
     const deck: Deck = prof, shift = (k: number): Deck => (prof ? (s: number) => prof(s) + k : null);
@@ -291,7 +333,26 @@ export function* roadSteps(d: PanjimData, g: Ground, part: RoadPart = {}): Gener
       else ribbon(line, 2.2, g, 0.16, (flags & 2) ? Math.max(4, g.heightAt(...line[0]) + 0.3) : null, path, pathI); }
     if (wantSegs) for (let i = 1; i < line.length; i++) segs.push({ ax: line[i - 1][0], az: line[i - 1][1], bx: line[i][0], bz: line[i][1], half: 1.6, deck: null });
   }
-  yield;
+  // squares and promenades: paved open ground, the pavements' stone (with the layout: once a map, not a square at a time).
+  // Cut into triangles no more than 2.5 m a side, each corner on the ground, so the paving follows a slope (the west end
+  // of Panjim's Church Square climbs 0.7 m in 15 m) and never dips under the ground's own mesh.
+  if (wantSegs) for (const p of plazas) {
+    const ring = resample([...p.q, p.q[0]], 4).slice(0, -1);
+    if (ring.length < 3) continue;
+    const put = (a: [number, number], b: [number, number], c: [number, number], n: number): void => {
+      const ab = Math.hypot(b[0] - a[0], b[1] - a[1]), bc = Math.hypot(c[0] - b[0], c[1] - b[1]), ca = Math.hypot(a[0] - c[0], a[1] - c[1]), L = Math.max(ab, bc, ca);
+      if (L > 2.5 && n < 14) {   // halve the longest side
+        if (L === ab) { const m: [number, number] = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; put(a, m, c, n + 1); put(m, b, c, n + 1); }
+        else if (L === bc) { const m: [number, number] = [(b[0] + c[0]) / 2, (b[1] + c[1]) / 2]; put(a, b, m, n + 1); put(a, m, c, n + 1); }
+        else { const m: [number, number] = [(c[0] + a[0]) / 2, (c[1] + a[1]) / 2]; put(a, b, m, n + 1); put(m, b, c, n + 1); }
+        return;
+      }
+      const up = (b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1]) > 0, k = pave.length / 3;   // (each face turned to look up)
+      for (const [x, z] of up ? [a, b, c] : [a, c, b]) pave.push(x, g.groundAt(x, z) + 0.2, z);   // (a kerb's height over the road)
+      paveI.push(k, k + 1, k + 2);
+    };
+    for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(ring.map(([x, z]) => new THREE.Vector2(x, z)), [])) put(ring[a], ring[b], ring[c], 0);
+  }
   // (worn, as Panjim's are; each layer only if this part has any of it)
   const layers: [number[], number[], number, number, Parameters<typeof wear>[1] | undefined][] = [
     [pave, paveI, NEW_LOOK ? 0xd6cbb6 : 0xa65a46, 1, 'pavement'], [verge, vergeI, 0x9a5634, 1, undefined], [path, pathI, 0xcdb98e, 1, undefined], [asph, asphI, NEW_LOOK ? 0x6a6c71 : 0x5c5e62, 2, 'asphalt'],
@@ -312,6 +373,7 @@ export function* roadSteps(d: PanjimData, g: Ground, part: RoadPart = {}): Gener
   // in map squares, so only the streets near the child are drawn (one mesh for all of them was millions of triangles,
   // drawn every frame however far away)
   for (const m of [...group.children]) if ((m as THREE.Mesh).isMesh && !(m as THREE.InstancedMesh).isInstancedMesh) { const sq = yield* chunkSteps(m as THREE.Mesh); group.remove(m); group.add(sq); }
+  if (plazas.length) plazaSegs.set(segs, plazas);   // (the street index lays the ground under them too)
   return { group, segs };
 }
 
@@ -349,11 +411,13 @@ function* chunkSteps(mesh: THREE.Mesh): Generator<void, THREE.Group> {
 /** A grid of street segments for quick "is this on a street?" lookups. */
 export class StreetIndex {
   private cells = new Map<number, Seg[]>();
+  private plazas: Plaza[] = [];
   private static C = 20;
   /** Made at once (`segs` given), or empty, to be filled a few milliseconds a frame with `fill`. */
   constructor(segs?: Seg[]) { if (segs) { const it = this.fill(segs); while (!it.next().done); } }
   *fill(segs: Seg[]): Generator<void, void> {
     const C = StreetIndex.C, due = slicer();
+    this.plazas.push(...(plazaSegs.get(segs) ?? []));
     for (const s of segs) {
       if (due()) yield;
       const x0 = Math.floor((Math.min(s.ax, s.bx) - s.half) / C), x1 = Math.floor((Math.max(s.ax, s.bx) + s.half) / C);
@@ -365,6 +429,8 @@ export class StreetIndex {
   /** The street surface's height at (X, Z), on a street or its pavement (`pave` metres past its edge), else null:
    *  the ground there is laid just under it, so a road never floats over a slope with a gap under its edge. */
   surface(X: number, Z: number, g: { groundAt(x: number, z: number): number }, pave = 2.6): number | null {
+    // under a square (and a metre round it) the ground lies well under the paving: a slope's own bumps never show through
+    for (const p of this.plazas) if (inPlaza(p, X, Z) || plazaEdge(p, X, Z, 1) < 1) return g.groundAt(X, Z) - 0.3;
     const a = this.cells.get(Math.floor(X / StreetIndex.C) * 65536 + Math.floor(Z / StreetIndex.C));
     if (!a) return null;
     let best: number | null = null, bd = 1e9;

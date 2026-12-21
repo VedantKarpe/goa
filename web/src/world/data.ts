@@ -30,6 +30,7 @@ export interface PanjimData {
   piece?: { r: number; c: number };
   cliff?: Flat[];                                      // cliffs from OpenStreetMap (tools/osm_terrain.py): lines, tiles
   peaks?: [number, number, number][];                  // surveyed hilltops: x, y (tiles), height m
+  plaza?: Flat[];                                      // squares and promenades (tools/plaza_tags.py: closed highway=pedestrian areas): outlines, tiles; paved, and no road on them
   salt?: Flat[]; farm?: [Flat, number][]; brook?: Flat[];   // the countryside (tools/country_tags.py): salt pans, upland fields (1 vegetables, 2 hill paddy), streams in the woods
   kxLat?: number;                                       // the latitude whose east-west scale the map is drawn at (all pieces of Goa share the home map's)                     // a piece of Goa (tools/build_piece.sh): r pieces north and c east of the home one
 }
