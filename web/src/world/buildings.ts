@@ -8,6 +8,8 @@ import { Ground, T, pts, inPoly, type PanjimData } from './data';
 import { BAY, facadeTexture, facadeMaterial } from './facade';
 import { NEW_LOOK, REAL, LIGHT, STREET_DETAIL } from './look';
 import { civicLook, civicForm, fortWalls, type CivicRec, type Cls } from './civic';
+/** Footprints drawn by an area instead (lat, lon of their middle): the Ashoka pillar in Panjim's garden. */
+const REPLACED: [number, number][] = [[15.499709, 73.828316]];
 const LIME = new THREE.Color(0xf2e8d2);
 
 /** How lit the windows are (0 by day, 1 at night); the clock sets it. */
@@ -369,6 +371,9 @@ export function* buildingSteps(d: PanjimData, g: Ground, segs: { ax: number; az:
   // real footprints (Overture) stay as they are; ?plain: the old boxes, for comparisons
   const allB = location.search.includes('plain') || d.ovt ? d.b : terraces(d.b, d.named ?? [], fq ? [fq[1], fq[2]] : undefined);   // ?plain: the old boxes, for comparisons
   yield;
+  // (?detail=street) footprints an area draws as something else, not as a house: the Ashoka pillar's plinth in
+  // Panjim's municipal garden (areas/churchSquare.ts). Each stays solid, as a low block.
+  const replaced = STREET_DETAIL ? REPLACED.map(([la, lo]) => { const [clat, clon] = d.centre, kx = 111320 * Math.cos((d.kxLat ?? clat) * Math.PI / 180); return [(lo - clon) * kx + d.W * T / 2, (clat - la) * 110540 + d.H * T / 2]; }) : [];
   const one = (e: (typeof allB)[number], idx: number) => {
     const [f, lv, kind, area] = e, rec = (e as unknown[])[5] as CivicRec | undefined;
     const p = pts(f).map(([x, y]) => [x * T, y * T] as [number, number]);
@@ -384,6 +389,7 @@ export function* buildingSteps(d: PanjimData, g: Ground, segs: { ax: number; az:
     // is this one of the named buildings? (its recorded middle falls inside this outline)
     const mx = p.reduce((a, q) => a + q[0], 0) / p.length, mz = p.reduce((a, q) => a + q[1], 0) / p.length;
     { const k = Math.floor(mx / CHUNK) * 4096 + Math.floor(mz / CHUNK); let b = buckets.get(k); if (!b) buckets.set(k, b = []); geos = b; }
+    if (replaced.some(([x, z]) => Math.hypot(x - mx, z - mz) < 4)) { const xs = p.map(v => v[0]), zs = p.map(v => v[1]), b0 = g.heightAt(mx, mz); list.push({ p, bb: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)], base: b0, top: b0 + 1 } as Building); return; }
     // a building the road runs through (the map's footprint and the drawn road disagree): leave it out, not over the road
     if (segs.length && !kind && !rec?.[5] && streetDist(mx, mz) < 0.5) return;
     const nm = named.find(n => inPoly(p, n[2] * T, n[3] * T) || Math.hypot(n[2] * T - mx, n[3] * T - mz) < 6);

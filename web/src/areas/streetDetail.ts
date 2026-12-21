@@ -40,7 +40,9 @@ class Geo {
     g.setIndex(this.I); g.computeVertexNormals(); return g;
   }
 }
-interface Cell { solid: Geo; flat: Geo; pave: Geo; ao: Geo; parts: THREE.BufferGeometry[]; wires: number[]; plates: THREE.Mesh[] }
+interface Cell { solid: Geo; flat: Geo; pave: Geo; ao: Geo; signs: Geo; parts: THREE.BufferGeometry[]; wires: number[]; plates: THREE.Mesh[] }
+/** What else a place's streets get: shop fronts on the ground floors facing them (a town centre). */
+export interface DetailOpts { shops?: boolean; /** the market: autos wait in a row and hand-carts crowd the pavements near it */ market?: { x: number; z: number } }
 
 const col = (hex: number) => new THREE.Color(hex);
 const KERB_FACE = col(0xb9b4aa), KERB_TOP = col(0xd6d1c6), PAVE_SIDE = col(0xaaa395), GUTTER = col(0x4d4f53), WHITE = col(0xf1f0ea), BLACK = col(0x000000), TINT = col(0xffffff);
@@ -62,8 +64,46 @@ function plateTexture(name: string): THREE.CanvasTexture {
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
 
+/** Shop signboards, generic (no real business names): 2 columns of 16 boards, each 256 x 64. */
+const SIGNS = ['GENERAL STORES', 'BAKERY', 'MEDICAL STORES', 'CLOTH HOUSE', 'TAILORS', 'HARDWARE', 'BAR & RESTAURANT', 'SWEETS',
+  'XEROX & STD', 'FRUIT STALL', 'PHOTO STUDIO', 'JEWELLERS', 'MOBILE REPAIRS', 'CAFE & SNACKS', 'FOOTWEAR', 'BOOK DEPOT',
+  'PROVISION STORES', 'CHEMIST', 'OPTICIANS', 'ELECTRICALS', 'CASHEW & FENI', 'TEA STALL', 'BEAUTY PARLOUR', 'STATIONERY',
+  'TRAVELS', 'FANCY STORES', 'RICE & FISH THALI', 'WATCH REPAIRS', 'TEXTILES', 'PAAN SHOP', 'CYCLE MART', 'KIRANA'];
+const SIGN_COLS = ['#1f4f8a', '#b8282a', '#f2c230', '#2f7a4a', '#f4f0e6', '#6a2a6a', '#e06a1c', '#14141a'];
+function signTexture(): THREE.CanvasTexture {
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 1024; const c = cv.getContext('2d')!;
+  for (let i = 0; i < 32; i++) {
+    const x = (i % 2) * 256, y = Math.floor(i / 2) * 64, bg = SIGN_COLS[(i * 5) % SIGN_COLS.length], light = bg === '#f2c230' || bg === '#f4f0e6';
+    c.fillStyle = bg; c.fillRect(x, y, 256, 64); c.strokeStyle = light ? '#7a1f1f' : '#f4f0e6'; c.lineWidth = 3; c.strokeRect(x + 4, y + 4, 248, 56);
+    c.fillStyle = light ? '#7a1f1f' : (i % 3 ? '#ffffff' : '#ffe27a'); c.font = '700 30px Arial, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(SIGNS[i], x + 128, y + 34, 232);
+  }
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+}
+
+/** An auto-rickshaw (parts and colours), facing +x, standing on y = 0. */
+// (a town centre) an auto-rickshaw, facing +x: black below, yellow hood and canopy, three wheels
+export function autoParts(): [THREE.BufferGeometry, number][] {
+  return [
+    [new THREE.CylinderGeometry(0.22, 0.22, 0.14, 10).rotateX(Math.PI / 2).translate(0.95, 0.22, 0), 0x1c1c1e],
+    [new THREE.CylinderGeometry(0.22, 0.22, 0.14, 10).rotateX(Math.PI / 2).translate(-0.75, 0.22, 0.6), 0x1c1c1e],
+    [new THREE.CylinderGeometry(0.22, 0.22, 0.14, 10).rotateX(Math.PI / 2).translate(-0.75, 0.22, -0.6), 0x1c1c1e],
+    [new THREE.BoxGeometry(2.1, 0.5, 1.2).translate(-0.05, 0.6, 0), 0x1f1f22],
+    [new THREE.BoxGeometry(0.4, 0.95, 0.9).translate(0.85, 0.85, 0), 0xf2c230],
+    [new THREE.BoxGeometry(0.05, 0.5, 0.95).translate(0.68, 1.42, 0), 0xbcd6de],
+    [new THREE.BoxGeometry(0.9, 0.95, 1.26).translate(-0.62, 1.3, 0), 0xf2c230],
+    [new THREE.BoxGeometry(1.75, 0.08, 1.32).translate(-0.18, 1.8, 0), 0xf2c230],
+    [new THREE.BoxGeometry(0.05, 0.55, 0.05).translate(0.66, 1.5, 0.6), 0x2a2a2c],
+    [new THREE.BoxGeometry(0.05, 0.55, 0.05).translate(0.66, 1.5, -0.6), 0x2a2a2c],
+    [new THREE.BoxGeometry(0.08, 0.12, 0.16).translate(1.06, 1.0, 0), 0xf4f0dc],
+    [new THREE.BoxGeometry(0.03, 0.42, 0.9).translate(-1.08, 1.42, 0), 0x2a2a2e],   // the back window of the canopy
+    [new THREE.BoxGeometry(0.03, 0.1, 0.5).translate(-1.08, 0.72, 0), 0xf2c230],    // the number plate
+    [new THREE.BoxGeometry(0.03, 0.08, 0.12).translate(-1.12, 0.62, 0.5), 0xc8282a], [new THREE.BoxGeometry(0.03, 0.08, 0.12).translate(-1.12, 0.62, -0.5), 0xc8282a],   // tail lamps
+  ];
+}
+
 /** Painted copy of a geometry (vertex colour, no texture coordinates), placed by a matrix. */
-function painted(geo: THREE.BufferGeometry, hex: number, m: THREE.Matrix4): THREE.BufferGeometry {
+export function painted(geo: THREE.BufferGeometry, hex: number, m: THREE.Matrix4): THREE.BufferGeometry {
   const g = geo.index ? geo.toNonIndexed() : geo; g.applyMatrix4(m); g.deleteAttribute('uv');
   const n = g.attributes.position.count, c = col(hex), a = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; }
@@ -74,7 +114,7 @@ function painted(geo: THREE.BufferGeometry, hex: number, m: THREE.Matrix4): THRE
  *  A way that runs mostly among the quarter's houses (within 20 m of one) is taken whole, named or not. A named
  *  street with 30 m or more among them is taken as well, out to 80 m past the quarter's houses (the edge streets:
  *  their far ends run on into the town), unless half of all of it is among them: then it is taken end to end. */
-interface Way { ri: number; line: P2[]; w: number; name: string }
+export interface Way { ri: number; line: P2[]; w: number; name: string }
 const waysOf = new WeakMap<PanjimData, Way[]>();
 const NEAR = 4;   // (20 m squares out from a quarter house: how far a named street's detail runs past them)
 export function detailWays(d: PanjimData, houses: Building[]): Way[] {
@@ -142,9 +182,37 @@ export const DETAIL_FRONTS = PHONE ? 3 : 4;
 
 export interface StreetDetail { group: THREE.Group; near(px: number, pz: number, build?: boolean): void }
 
-export function buildStreetDetail(d: PanjimData, g: Ground, houses: Building[], free: (x: number, z: number) => boolean): StreetDetail {
+/** Panjim's centre, the grid of streets west of Fontainhas round Church Square and the market: every street of
+ *  5-10 m (one carriageway, not a bridge) within `R` metres of the middle, cut to that circle, and not one the
+ *  Fontainhas detail already has. */
+export function* centreWays(d: PanjimData, houses: Building[], cx: number, cz: number, R: number, due: () => boolean = () => false): Generator<void, Way[]> {
+  const out: Way[] = [], quarter = new Set(detailWays(d, houses).map(w => w.ri));
+  yield;
+  for (let ri = 0; ri < d.r.length; ri++) {
+    if ((ri & 255) === 255 && due()) yield;
+    const [f, w, flags, , ni, , dw] = d.r[ri];
+    if (w < 5 || w > 10 || (flags & 1) || quarter.has(ri)) continue;
+    const width = dw ?? w; if (Math.abs(width - w) > 0.3) continue;   // (one half of a divided road, or a square drawn wider: not a street)
+    const fx = f[0] * T, fz = f[1] * T; if (Math.hypot(fx - cx, fz - cz) > R + 600) continue;
+    const line = pts(f).map(([x, y]) => [x * T, y * T] as P2), name = d.names[ni] ?? '';
+    let run: P2[] = [];
+    const flush = () => { let L = 0; for (let i = 1; i < run.length; i++) L += Math.hypot(run[i][0] - run[i - 1][0], run[i][1] - run[i - 1][1]); if (L >= 12) out.push({ ri, line: run, w: width, name }); run = []; };
+    for (let i = 1; i < line.length; i++) {
+      const [ax, az] = line[i - 1], [bx, bz] = line[i], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 8));
+      for (let k = 0; k < n; k++) {
+        const p0: P2 = [ax + (bx - ax) * k / n, az + (bz - az) * k / n], p1: P2 = [ax + (bx - ax) * (k + 1) / n, az + (bz - az) * (k + 1) / n];
+        if (Math.hypot((p0[0] + p1[0]) / 2 - cx, (p0[1] + p1[1]) / 2 - cz) < R) { if (!run.length) run.push(p0); run.push(p1); } else if (run.length) flush();
+      }
+    }
+    if (run.length) flush();
+  }
+  return out;
+}
+
+/** The close-up detail along some streets (`ways`, worked out on the first step): built a little each frame. */
+export function buildStreetDetail(d: PanjimData, g: Ground, houses: Building[], free: (x: number, z: number) => boolean, ways: (due: () => boolean) => Generator<void, Way[]> = function* () { return detailWays(d, houses); }, seed0 = 31, opts: DetailOpts = {}): StreetDetail {
   const group = new THREE.Group(); group.name = 'street detail';
-  const groups: THREE.Group[] = [], it = streetSteps(d, g, houses, free, group, groups);
+  const groups: THREE.Group[] = [], it = streetSteps(d, g, houses, free, group, groups, ways, seed0, opts);
   let done = false;
   return {
     group,
@@ -155,24 +223,24 @@ export function buildStreetDetail(d: PanjimData, g: Ground, houses: Building[], 
   };
 }
 
-function* streetSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: number, z: number) => boolean, group: THREE.Group, groups: THREE.Group[]): Generator<void, void> {
+function* streetSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: number, z: number) => boolean, group: THREE.Group, groups: THREE.Group[], ways: (due: () => boolean) => Generator<void, Way[]>, seed0: number, opts: DetailOpts): Generator<void, void> {
   const due = slicer(3);
   const cells = new Map<string, Cell>();
   const cellAt = (x: number, z: number) => {
     const k = Math.floor(x / CELL) + ',' + Math.floor(z / CELL); let c = cells.get(k);
-    if (!c) cells.set(k, c = { solid: new Geo(), flat: new Geo(), pave: new Geo(false, true), ao: new Geo(true), parts: [], wires: [], plates: [] });
+    if (!c) cells.set(k, c = { solid: new Geo(), flat: new Geo(), pave: new Geo(false, true), ao: new Geo(true), parts: [], wires: [], plates: [], signs: new Geo(false, true) });
     return c;
   };
-  let seed = 31; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  let seed = seed0; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 
   // the quarter's streets, and every road near them (for the gaps where another road joins or crosses)
-  const pilot = detailWays(d, houses), others: { ax: number; az: number; bx: number; bz: number; half: number; ri: number }[] = [];
+  yield; const pilot = yield* ways(due), others: { ax: number; az: number; bx: number; bz: number; half: number; ri: number }[] = [];
   if (!pilot.length) return;
   yield;
   const bb = pilot.reduce((m, p) => { for (const [x, z] of p.line) { m[0] = Math.min(m[0], x); m[1] = Math.min(m[1], z); m[2] = Math.max(m[2], x); m[3] = Math.max(m[3], z); } return m; }, [1e9, 1e9, -1e9, -1e9]);
   for (let ri = 0; ri < d.r.length; ri++) {
     if ((ri & 255) === 255 && due()) yield;
-    const [f, w] = d.r[ri], q = pts(f);
+    const [f, w0, , , , , dw] = d.r[ri], w = dw ?? w0, q = pts(f);   // (the width as drawn)
     for (let i = 1; i < q.length; i++) {
       const ax = q[i - 1][0] * T, az = q[i - 1][1] * T, bx = q[i][0] * T, bz = q[i][1] * T;
       if (Math.max(ax, bx) < bb[0] - 30 || Math.min(ax, bx) > bb[2] + 30 || Math.max(az, bz) < bb[1] - 30 || Math.min(az, bz) > bb[3] + 30) continue;
@@ -335,8 +403,8 @@ function* streetSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: nu
   }
 
   // where a street meets another: its name on a corner wall; where it meets a bigger road, a zebra across the lane
-  // and a stop line before it (once a street)
-  const spots: Record<string, number[][]> = { zebra: [], plate: [], cafe: [], pole: poles.map(p => [Math.round(p.x), Math.round(p.z)]) };   // (where things are: for checking)
+  // and a stop line before it (once a named street)
+  const spots: Record<string, number[][]> = { zebra: [], plate: [], cafe: [], auto: [], cart: [], pole: poles.map(p => [Math.round(p.x), Math.round(p.z)]) };   // (where things are: for checking)
   const plateMats = new Map<string, THREE.MeshBasicMaterial>(), plated: { name: string; x: number; z: number }[] = [], zebraed = new Set<string>();
   const plateMat = (name: string) => { let m = plateMats.get(name); if (!m) plateMats.set(name, m = new THREE.MeshBasicMaterial({ map: plateTexture(name) })); return m; };
   for (const E of ends) {
@@ -345,8 +413,8 @@ function* streetSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: nu
     if (!o) continue;
     const ux = -E.dx, uz = -E.dz, nx = -uz, nz = ux;   // u: into the lane, away from the junction
     const c = cellAt(E.x, E.z);
-    if (o.half >= 4 && !zebraed.has(E.name || 'way' + E.ri)) {
-      zebraed.add(E.name || 'way' + E.ri);
+    if (E.name && o.half >= 4 && !zebraed.has(E.name)) {
+      zebraed.add(E.name);
       // the crossing: 2.5 m deep, starting a metre and a half inside the lane from the bigger road's edge
       const vx = o.bx - o.ax, vz = o.bz - o.az, L2 = vx * vx + vz * vz || 1, t = Math.max(0, Math.min(1, ((E.x - o.ax) * vx + (E.z - o.az) * vz) / L2));
       const gap = o.half - Math.hypot(o.ax + vx * t - E.x, o.az + vz * t - E.z);
@@ -398,6 +466,53 @@ function* streetSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: nu
       if (dS < 6) {   // under the eaves (the street side only)
         const o = 0.11, y1 = h.top - 0.44, y0 = h.top - 1.7;
         G.quad(G.v(a[0] + nx * o, y1, a[1] + nz * o, BLACK, 0.34), G.v(a[0] + nx * o, y0, a[1] + nz * o, BLACK, 0), G.v(b[0] + nx * o, y0, b[1] + nz * o, BLACK, 0), G.v(b[0] + nx * o, y1, b[1] + nz * o, BLACK, 0.34));
+      }
+    }
+  }
+
+  // a town centre: shops on the ground floors that face the street. Each bay of 3.5-4.5 m: the open front (a dark room
+  // with a counter) or a rolled-down shutter, a striped canvas awning over it, and a signboard above
+  if (opts.shops) {
+    const AWN = [0x2f7a4a, 0xb8282a, 0x1f4f8a, 0xe0a020, 0x6a2a6a, 0x2a8a8a], STRIPE = col(0xf4f0e6);
+    for (const h of along) {
+      if (due()) yield;
+      if (h.quarter || h.top - h.base < 5.5) continue;
+      let a2 = 0; for (let k = 0; k < h.p.length; k++) { const a = h.p[k], b = h.p[(k + 1) % h.p.length]; a2 += a[0] * b[1] - b[0] * a[1]; }
+      for (let k = 0; k < h.p.length; k++) {
+        let a = h.p[k], b = h.p[(k + 1) % h.p.length]; if (a2 < 0) [a, b] = [b, a];
+        const L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 4) continue;
+        const nx = (b[1] - a[1]) / L, nz = -(b[0] - a[0]) / L, ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L, mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
+        const fd = distToStreet(mx + nx * 0.3, mz + nz * 0.3, 12); if (fd > 7 || fd < 0 || !free(mx + nx * 1.2, mz + nz * 1.2)) continue;   // (a wall facing the street within a few metres, open ground in front)
+        { const sx = mx + nx * (fd + 1), sz = mz + nz * (fd + 1); if (distToStreet(sx, sz, 12) > fd) continue; }   // (and it faces the street, not away from it)
+        const n = Math.max(1, Math.round((L - 0.8) / 4)), bw = (L - 0.8) / n, y0 = h.base;
+        for (let i = 0; i < n; i++) {
+          if (rnd() < 0.15) continue;   // (here and there a plain wall)
+          const t0 = 0.4 + i * bw + 0.15, t1 = 0.4 + (i + 1) * bw - 0.15, P = (t: number, out: number, y: number): [number, number, number] => [a[0] + ux * t + nx * out, y0 + y, a[1] + uz * t + nz * out];
+          const c = cellAt(a[0] + ux * (t0 + t1) / 2, a[1] + uz * (t0 + t1) / 2), G = c.solid;
+          const q = (p0: number[], p1: number[], p2: number[], p3: number[], cl: THREE.Color) => G.quad(G.v(p0[0], p0[1], p0[2], cl), G.v(p1[0], p1[1], p1[2], cl), G.v(p2[0], p2[1], p2[2], cl), G.v(p3[0], p3[1], p3[2], cl));
+          const shut = rnd() < 0.25;
+          // the front: a dark room with a lit back, a counter across it; or a rolled-down grey shutter
+          q(P(t0, 0.03, 0.05), P(t1, 0.03, 0.05), P(t1, 0.03, 2.6), P(t0, 0.03, 2.6), shut ? col(0x8c9096) : col(0x2a2420));
+          if (shut && !PHONE) { for (let y = 0.35; y < 2.6; y += 0.3) q(P(t0, 0.04, y), P(t1, 0.04, y), P(t1, 0.04, y + 0.04), P(t0, 0.04, y + 0.04), col(0x6c7076)); }
+          else {
+            q(P(t0 + 0.3, 0.04, 1.1), P(t1 - 0.3, 0.04, 1.1), P(t1 - 0.3, 0.04, 2.2), P(t0 + 0.3, 0.04, 2.2), col(0x8a6a3a));   // shelves of goods at the back
+            if (!PHONE) for (let y = 1.4; y < 2.2; y += 0.35) q(P(t0 + 0.3, 0.05, y), P(t1 - 0.3, 0.05, y), P(t1 - 0.3, 0.05, y + 0.05), P(t0 + 0.3, 0.05, y + 0.05), col(0xd8c8a0));
+            const cc = col(0x6a4a2a);   // the counter
+            q(P(t0, 0.75, 0.05), P(t1, 0.75, 0.05), P(t1, 0.75, 0.95), P(t0, 0.75, 0.95), cc); q(P(t0, 0.03, 0.95), P(t1, 0.03, 0.95), P(t1, 0.75, 0.95), P(t0, 0.75, 0.95), col(0x8a6a4a));
+          }
+          // the awning: striped canvas sloping out over the pavement, with a hanging valance
+          const aw = col(AWN[Math.floor(rnd() * AWN.length)]), out = 1.3, hi = 2.95, lo = 2.55, S = Math.max(2, Math.round((t1 - t0) / (PHONE ? 0.9 : 0.45)));   // (phones: broader stripes, half the pieces)
+          for (let s2 = 0; s2 < S; s2++) {
+            const ta = t0 - 0.1 + (t1 - t0 + 0.2) * s2 / S, tb = t0 - 0.1 + (t1 - t0 + 0.2) * (s2 + 1) / S, cl = s2 % 2 ? STRIPE : aw;
+            q(P(ta, 0.02, hi), P(tb, 0.02, hi), P(tb, out, lo), P(ta, out, lo), cl);
+            q(P(ta, out, lo), P(tb, out, lo), P(tb, out, lo - 0.25), P(ta, out, lo - 0.25), cl);
+          }
+          // the signboard (its own texture: a board from the atlas)
+          const si = Math.floor(rnd() * 32), u0 = (si % 2) * 0.5, v1 = 1 - Math.floor(si / 2) / 16, v0 = v1 - 1 / 16, SG = c.signs;
+          const s0 = P(t0, 0.06, 3.05), s1 = P(t1, 0.06, 3.05), s3 = P(t1, 0.06, 3.05 + Math.min(0.7, (t1 - t0) / 4.2)), s4 = P(t0, 0.06, 3.05 + Math.min(0.7, (t1 - t0) / 4.2));
+          // (seen from the street, the wall runs from t1 on the left to t0 on the right: the text reads that way)
+          SG.quad(SG.v(s0[0], s0[1], s0[2], TINT, 1, u0 + 0.5, v0), SG.v(s1[0], s1[1], s1[2], TINT, 1, u0, v0), SG.v(s3[0], s3[1], s3[2], TINT, 1, u0, v1), SG.v(s4[0], s4[1], s4[2], TINT, 1, u0 + 0.5, v1));
+        }
       }
     }
   }
@@ -473,9 +588,29 @@ function* streetSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: nu
   const SCOOT_COLS = [0xb8282a, 0xf0efea, 0x1f1f22, 0x2a4f8a, 0x8a8f96, 0x7a1f2a, 0x3f6f4a];
   const BIN = new THREE.CylinderGeometry(0.28, 0.25, 0.78, 10).translate(0, 0.39, 0), LID = new THREE.CylinderGeometry(0.3, 0.3, 0.06, 10).translate(0, 0.8, 0);
   const POT = new THREE.CylinderGeometry(0.24, 0.17, 0.4, 8).translate(0, 0.2, 0), LEAVES = new THREE.IcosahedronGeometry(0.42, 0).translate(0, 0.72, 0);
+  const AUTO = autoParts();
+  // a hand-cart: a wooden bed on two big wheels, legs at the front, handles behind, a heap of fruit or veg on it
+  const CART: [THREE.BufferGeometry, number][] = [
+    [new THREE.BoxGeometry(1.8, 0.1, 0.95).translate(0, 0.85, 0), 0x8a5a2a],
+    [new THREE.BoxGeometry(1.8, 0.14, 0.05).translate(0, 0.95, 0.46), 0x6a4420], [new THREE.BoxGeometry(1.8, 0.14, 0.05).translate(0, 0.95, -0.46), 0x6a4420],
+    [new THREE.CylinderGeometry(0.38, 0.38, 0.06, 12).rotateX(Math.PI / 2).translate(-0.25, 0.38, 0.52), 0x3a2a1a],
+    [new THREE.CylinderGeometry(0.38, 0.38, 0.06, 12).rotateX(Math.PI / 2).translate(-0.25, 0.38, -0.52), 0x3a2a1a],
+    [new THREE.BoxGeometry(0.06, 0.8, 0.06).translate(0.82, 0.4, 0.4), 0x6a4420], [new THREE.BoxGeometry(0.06, 0.8, 0.06).translate(0.82, 0.4, -0.4), 0x6a4420],
+    [new THREE.BoxGeometry(0.6, 0.05, 0.05).translate(-1.15, 0.85, 0.4), 0x6a4420], [new THREE.BoxGeometry(0.6, 0.05, 0.05).translate(-1.15, 0.85, -0.4), 0x6a4420],
+  ];
+  const FRUIT = [0xf08a1c, 0x3f8a2e, 0xf2d23a, 0xc8282a, 0x7a3a8a, 0x8ac83a], LUMP = new THREE.IcosahedronGeometry(0.17, 0);
+  const UMBR = new THREE.ConeGeometry(0.95, 0.35, 8, 1, true).translate(0, 2.25, 0), STICK = new THREE.CylinderGeometry(0.025, 0.025, 1.4, 5).translate(0.3, 1.55, 0);
+  const autoAt = (x: number, y: number, z: number, yaw: number) => { const c = cellAt(x, z), m = place(x, y, z, yaw); for (const [geo, hex] of AUTO) c.parts.push(painted(geo.clone(), hex, m)); spots.auto.push([Math.round(x), Math.round(z)]); };
+  const cartAt = (x: number, y: number, z: number, yaw: number) => {
+    const c = cellAt(x, z), m = place(x, y, z, yaw); for (const [geo, hex] of CART) c.parts.push(painted(geo.clone(), hex, m)); spots.cart.push([Math.round(x), Math.round(z)]);
+    const n = PHONE ? 4 : 8, tone = Math.floor(rnd() * FRUIT.length);
+    for (let k = 0; k < n; k++) c.parts.push(painted(LUMP.clone().translate(-0.7 + 1.4 * ((k + 0.5) / n), 1.02 + (k % 2) * 0.12, (rnd() - 0.5) * 0.5), FRUIT[(tone + (k % 3 === 0 ? 1 : 0)) % FRUIT.length], m));
+    if (rnd() < 0.5) c.parts.push(painted(STICK.clone(), 0x6a6a6a, m), painted(UMBR.clone().translate(0.3, 0, 0), [0xd8402a, 0x2f7a4a, 0x1f4f8a, 0xf2c230][Math.floor(rnd() * 4)], m));
+  };
+  let autos = 0, carts = 0;
   let bins = 0, pots = 0;
   const want = PHONE ? 0.5 : 1, km = pilot.reduce((s2, p) => { for (let i = 1; i < p.line.length; i++) s2 += Math.hypot(p.line[i][0] - p.line[i - 1][0], p.line[i][1] - p.line[i - 1][1]); return s2; }, 0) / 1000;
-  const BINS = Math.max(3, Math.round(6 * km)), POTS = 16 * km * want, CAFES = Math.max(1, Math.round(1.5 * km));   // (as many as the pilot street had, a kilometre for a kilometre)
+  const BINS = Math.max(3, Math.round(6 * km)), POTS = 16 * km * want, CAFES = Math.max(1, Math.round(km));   // (as many as the pilot street had, a kilometre for a kilometre)
   for (const K of kerbLines) {
     let acc = rnd() * 9;
     for (let i = 1; i < K.length; i++) {
@@ -494,6 +629,16 @@ function* streetSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: nu
       } else if (r < 0.46 && pots < POTS) {   // a pot plant by the wall
         const off = F.e + PAVE - 0.35, x = F.x + F.nx * off * F.s, z = F.z + F.nz * off * F.s, c = cellAt(x, z), m = place(x, F.y + KERB, z, rnd() * 6);
         c.parts.push(painted(POT.clone(), 0xa4573c, m), painted(LEAVES.clone(), rnd() < 0.5 ? 0x3f7a2e : 0x4f8a34, m)); pots++;
+      }
+      // a town centre: autos parked along the kerb (by the market, a row of them waiting), and hand-carts on the pavement
+      if (opts.shops && r >= 0.3 * want) {
+        const mk = opts.market, byMarket = !!mk && Math.hypot(F.x - mk.x, F.z - mk.z) < 140, r2 = rnd(), along = Math.atan2(-F.dz, F.dx) + (rnd() < 0.5 ? 0 : Math.PI);
+        if (r2 < (byMarket ? 0.3 : 0.06) * want && autos < 24 * want && spots.auto.every(([qx, qz]) => Math.hypot(qx - F.x, qz - F.z) > (byMarket ? 45 : 30))) {   // (a stand of autos now and then, not a queue the length of the street)
+          const n = byMarket ? 2 + Math.floor(rnd() * 2) : 1, off = F.e - 0.8, fwd = Math.atan2(-F.dz, F.dx);
+          for (let k = 0; k < n; k++) { const x = F.x + F.nx * off * F.s + F.dx * k * 2.9, z = F.z + F.nz * off * F.s + F.dz * k * 2.9; if (crossing(x, z, F.dx, F.dz, 1.5)) break; autoAt(x, F.y, z, fwd); autos++; }
+        } else if (r2 < (byMarket ? 0.65 : 0.11) * want && carts < 30 * want) {
+          const off = F.e + KTOP + 0.6, x = F.x + F.nx * off * F.s, z = F.z + F.nz * off * F.s; cartAt(x, F.y + KERB, z, along); carts++;
+        }
       }
       // café tables under umbrellas: here and there (150 m apart at least), where there is open ground in front of the houses
       if (spots.cafe.length < CAFES && i > K.length * 0.3 && spots.cafe.every(([qx, qz]) => Math.hypot(qx - F.x, qz - F.z) > 150) && rnd() < 0.5) {
@@ -519,6 +664,7 @@ function* streetSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: nu
 
   // the squares: each its own meshes, shown near the child only
   const paveMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: paverTexture() });
+  const signMat = opts.shops ? new THREE.MeshLambertMaterial({ map: signTexture(), side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }) : null;
   const solidMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   const flatMat = new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const aoMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, side: THREE.DoubleSide });
@@ -530,6 +676,7 @@ function* streetSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: nu
     for (const s of solid) if (!s.attributes.normal) s.computeVertexNormals();
     if (solid.length) { const m = new THREE.Mesh(mergeGeometries(solid.map(s => s.index ? s.toNonIndexed() : s))!, solidMat); m.castShadow = m.receiveShadow = true; cg.add(m); }
     if (!c.pave.empty) { const m = new THREE.Mesh(c.pave.build(), paveMat); m.receiveShadow = true; cg.add(m); }
+    if (signMat && !c.signs.empty) { const sg = c.signs.build(); sg.deleteAttribute('color'); const m = new THREE.Mesh(sg, signMat); m.receiveShadow = true; cg.add(m); }
     if (!c.flat.empty) { const m = new THREE.Mesh(c.flat.build(), flatMat); m.receiveShadow = true; cg.add(m); }
     if (!c.ao.empty) { const m = new THREE.Mesh(c.ao.build(), aoMat); m.renderOrder = 6; cg.add(m); }
     if (c.wires.length) { const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(c.wires, 3)); cg.add(new THREE.LineSegments(lg, wireMat)); }

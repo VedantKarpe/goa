@@ -14,6 +14,7 @@ import { stationsOn } from './stations';
 import { dudhsagarAt } from './dudhsagar';
 import { tambdiSurlaAt } from './tambdiSurlaSpot';
 import { museumsOn } from './museumsSpot';
+import { STREET_DETAIL } from '../world/look';
 
 /** Miramar's sand (world tile centres): the base game uses it for the place pin and the beach cows. */
 export function beachSand(d: PanjimData): [number, number][] {
@@ -47,6 +48,8 @@ export function areas(d: PanjimData): AreaEntry[] {
   }
   const fq = place('Fontainhas');
   if (fq) out.push({ name: 'Fontainhas', ...fq, r: 200, load: () => import('./fontainhas') });
+  // Panjim's centre: the street detail round Church Square and the market (only with ?detail=street, until approved)
+  if (STREET_DETAIL && place('Church Square')) out.push({ name: 'Panjim centre', x: 8880, z: 7060, r: 320, load: () => import('./panjimCentre') });
   const sand = beachSand(d);
   if (sand.length) out.push({ name: 'Miramar', x: sand.reduce((a, q) => a + q[0], 0) / sand.length, z: sand.reduce((a, q) => a + q[1], 0) / sand.length, r: 220, load: () => import('./miramar') });
   const kf = kingfisherAt(d);
