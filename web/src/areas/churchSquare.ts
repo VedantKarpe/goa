@@ -15,7 +15,7 @@ import { autoParts, painted } from './streetDetail';
 
 type LL = [number, number];
 const PILLAR: LL = [15.499709, 73.828316];
-const BENCHES: LL[] = [[15.49869, 73.82875], [15.49868, 73.82863], [15.49869, 73.82849], [15.49872, 73.82831], [15.49873, 73.82816]];
+const BENCHES: LL[] = [[15.4986858, 73.8287478], [15.4986833, 73.8286325], [15.4986936, 73.8284903], [15.4987194, 73.8283092], [15.4987337, 73.8281577]];   // (OpenStreetMap nodes 4081428415-19, as mapped: the first stands at the kerb)
 const AUTO_STAND: LL = [15.49842, 73.82885];
 /** The garden's paths (OpenStreetMap), lat/lon. */
 const PATHS: LL[][] = [
@@ -45,10 +45,12 @@ export function buildChurchSquare(d: PanjimData, g: Ground): THREE.Group {
   const place = (x: number, y: number, z: number, yaw: number) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(up, yaw), one);
   const add = (geo: THREE.BufferGeometry, hex: number, m: THREE.Matrix4) => parts.push(painted(geo, hex, m));
   const yawOf = (dx: number, dz: number) => Math.atan2(-dz, dx);   // (turns +x to point along dx, dz)
-  // (nothing goes on a drawn street: the promenade's strip is drawn as one for now, Praça da Igreja)
+  // (nothing goes on a drawn street; the promenade's paving (a plaza, tools/plaza_tags.py) is never one, kerb or not)
   const segs: number[][] = [];
   for (const r of d.r) { const f = pts(r[0]), w = r[6] ?? r[1]; for (let i = 1; i < f.length; i++) segs.push([f[i - 1][0] * T, f[i - 1][1] * T, f[i][0] * T, f[i][1] * T, w / 2]); }
-  const onRoad = (x: number, z: number) => segs.some(([x0, z0, x1, z1, h]) => { if (Math.min(x0, x1) - h - 2 > x || Math.max(x0, x1) + h + 2 < x || Math.min(z0, z1) - h - 2 > z || Math.max(z0, z1) + h + 2 < z) return false; const vx = x1 - x0, vz = z1 - z0, L2 = vx * vx + vz * vz || 1, t = Math.max(0, Math.min(1, ((x - x0) * vx + (z - z0) * vz) / L2)); return Math.hypot(x - x0 - vx * t, z - z0 - vz * t) < h + 0.8; });
+  const plazas = (d.plaza ?? []).map(f => pts(f).map(([x, y]) => [x * T, y * T]));
+  const onPlaza = (x: number, z: number) => plazas.some(q => { let c = false; for (let i = 0, j = q.length - 1; i < q.length; j = i++) if ((q[i][1] > z) !== (q[j][1] > z) && x < (q[j][0] - q[i][0]) * (z - q[i][1]) / (q[j][1] - q[i][1]) + q[i][0]) c = !c; return c; });
+  const onRoad = (x: number, z: number) => !onPlaza(x, z) && segs.some(([x0, z0, x1, z1, h]) => { if (Math.min(x0, x1) - h - 2 > x || Math.max(x0, x1) + h + 2 < x || Math.min(z0, z1) - h - 2 > z || Math.max(z0, z1) + h + 2 < z) return false; const vx = x1 - x0, vz = z1 - z0, L2 = vx * vx + vz * vz || 1, t = Math.max(0, Math.min(1, ((x - x0) * vx + (z - z0) * vz) / L2)); return Math.hypot(x - x0 - vx * t, z - z0 - vz * t) < h + 0.8; });
 
   // ---- the Ashoka pillar, squared to the garden's west path ----
   {
