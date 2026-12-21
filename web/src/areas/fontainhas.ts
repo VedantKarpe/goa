@@ -10,7 +10,7 @@ import { T, type Ground } from '../world/data';
 import type { AreaContext, AreaInstance } from './types';
 import type { Cast } from '../entities/cast';
 import { dressSteps, louvreTexture, type KitOut } from './fontainhasKit';
-import { STREET_DETAIL, buildStreetDetail, pilotHouses, PILOT_FRONTS } from './streetDetail';
+import { STREET_DETAIL, buildStreetDetail, detailHouses, DETAIL_FRONTS } from './streetDetail';
 
 const NAMES = ['Casa Rosa', 'Casa Lourdes', 'Vila Fernandes', 'Casa Azul', 'Casa de Sousa', 'Vila Maria', 'Casa Menezes', 'Casa Pinto', 'Vila Gracia', 'Casa Dias'];
 const TARGET = 'Casa Lourdes';
@@ -33,12 +33,13 @@ export class Fontainhas {
   task: 'none' | 'seek' | 'done' = 'none';
   private target: { x: number; z: number; wall: string } | null = null;
 
-  constructor(houses: Building[], segs: Seg[], g: Ground, chapel: { x: number; z: number } | null, pilot?: Set<Building>) {
+  constructor(houses: Building[], segs: Seg[], g: Ground, chapel: { x: number; z: number } | null, pilot?: () => Set<Building>) {
     this.group.name = 'fontainhas';
     this.steps = this.build(houses, segs, g, chapel, pilot);
   }
 
-  private *build(houses: Building[], segs: Seg[], g: Ground, chapel: { x: number; z: number } | null, pilot?: Set<Building>): Generator<void, void> {
+  private *build(houses: Building[], segs: Seg[], g: Ground, chapel: { x: number; z: number } | null, detail?: () => Set<Building>): Generator<void, void> {
+    yield; const pilot = detail?.();   // (the houses by the detailed streets: worked out on a frame of its own)
     const due = slicer(3);
     const quarter: Building[] = [];
     for (let i = 0; i < houses.length; i++) { if ((i & 4095) === 4095 && due()) yield; if (houses[i].quarter) quarter.push(houses[i]); }
@@ -80,7 +81,7 @@ export class Fontainhas {
       const h = quarter[i], ck = Math.floor((h.bb[0] + h.bb[2]) / 2 / CELL) + ',' + Math.floor((h.bb[1] + h.bb[3]) / 2 / CELL);
       let kit = cells.get(ck); if (!kit) cells.set(ck, kit = { solid: [], shutters: [], doors: [] });
       const before = kit.doors.length;
-      yield* dressSteps(h, segs, i + 1, kit, (x, z) => g.heightAt(x, z), open, 9, pilot?.has(h) ? PILOT_FRONTS : 2, due);
+      yield* dressSteps(h, segs, i + 1, kit, (x, z) => g.heightAt(x, z), open, 9, pilot?.has(h) ? DETAIL_FRONTS : 2, due);
       if (kit.doors.length === before) continue;
       const d = kit.doors[before], ux = -d.nz, uz = d.nx;   // along the wall
       if (k % 3 === 0) {
@@ -156,8 +157,8 @@ export class Fontainhas {
 export function build(ctx: AreaContext): AreaInstance {
   const seb = ctx.d.lm.find(l => l.name === 'sebastian');
   const chapel = seb ? { x: seb.at[0][0] * T, z: seb.at[0][1] * T } : null;
-  const f = new Fontainhas(ctx.houses, ctx.segs, ctx.g, chapel, STREET_DETAIL ? pilotHouses(ctx.d, ctx.houses) : undefined);
-  const street = STREET_DETAIL ? buildStreetDetail(ctx.d, ctx.g, ctx.houses, ctx.free) : null;   // the close-up pilot (?detail=street)
+  const f = new Fontainhas(ctx.houses, ctx.segs, ctx.g, chapel, STREET_DETAIL ? () => detailHouses(ctx.d, ctx.houses) : undefined);
+  const street = STREET_DETAIL ? buildStreetDetail(ctx.d, ctx.g, ctx.houses, ctx.free) : null;   // the close-up detail on the quarter's streets (?detail=street)
   if (street) f.group.add(street.group);
   const here = chapel ?? f.uncleAt, at = (dx: number, dz: number) => ({ x: here.x + dx, z: here.z + dz });
   // the people of Fontainhas
@@ -173,7 +174,7 @@ export function build(ctx: AreaContext): AreaInstance {
   ];
   return {
     group: f.group, cast,
-    update: (_dt, _t, px, pz) => { f.near(px, pz); street?.near(px, pz, !f.building); },   // (the pilot waits for the kit to finish building: one at a time)
+    update: (_dt, _t, px, pz) => { f.near(px, pz); street?.near(px, pz, !f.building); },   // (the street detail waits for the kit to finish building: one at a time)
     talk: (px, pz) => (f.nearUncle(px, pz) ? f.talk() : null),
     tick: (px, pz) => { const m = f.update(px, pz); return m ? { msg: m, pts: 40 } : null; },
   };

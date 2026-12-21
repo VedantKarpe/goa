@@ -18,7 +18,6 @@ import { slicer } from '../world/slice';
 
 export { STREET_DETAIL } from '../world/look';   // the pilot is behind a flag until it is approved: ?detail=street
 const PHONE = LIGHT || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
-const PILOT = 'Rua 31 de Janeiro';
 const CELL = 60, SHOW = PHONE ? 90 : 130;
 const ROAD = 0.2, KERB = 0.15, PAVE = 1.5, KTOP = 0.18;   // the road's lift (as roads.ts draws it), kerb height, pavement width, kerbstone width
 type P2 = [number, number];
@@ -71,14 +70,66 @@ function painted(geo: THREE.BufferGeometry, hex: number, m: THREE.Matrix4): THRE
   g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g;
 }
 
-/** The houses within 45 m of the pilot street (their sides are dressed too: the high view sees them). */
-export function pilotHouses(d: PanjimData, houses: Building[]): Set<Building> {
-  const out = new Set<Building>(), nameI = d.names.indexOf(PILOT), lines: P2[][] = [];
-  for (const [f, w, flags, , ni] of d.r) if (ni === nameI && w <= 7 && !(flags & 1)) lines.push(pts(f).map(([x, y]) => [x * T, y * T] as P2));
+/** The streets that get the detail: every lane and side street (5-7 m, not a bridge) of the Fontainhas quarter.
+ *  A way that runs mostly among the quarter's houses (within 20 m of one) is taken whole, named or not. A named
+ *  street with 30 m or more among them is taken as well, out to 80 m past the quarter's houses (the edge streets:
+ *  their far ends run on into the town), unless half of all of it is among them: then it is taken end to end. */
+interface Way { ri: number; line: P2[]; w: number; name: string }
+const waysOf = new WeakMap<PanjimData, Way[]>();
+const NEAR = 4;   // (20 m squares out from a quarter house: how far a named street's detail runs past them)
+export function detailWays(d: PanjimData, houses: Building[]): Way[] {
+  let out = waysOf.get(d); if (out) return out;
+  out = [];
+  const cells = new Set<number>(), near = new Set<number>(), key = (x: number, z: number) => (x + 4096) * 8192 + z + 4096, K = (x: number, z: number) => key(Math.floor(x / 20), Math.floor(z / 20));
+  for (const h of houses) if (h.quarter) for (let x = Math.floor(h.bb[0] / 20) - NEAR; x <= Math.floor(h.bb[2] / 20) + NEAR; x++) for (let z = Math.floor(h.bb[1] / 20) - NEAR; z <= Math.floor(h.bb[3] / 20) + NEAR; z++) {
+    near.add(key(x, z));
+    if (x >= Math.floor(h.bb[0] / 20) - 1 && x <= Math.floor(h.bb[2] / 20) + 1 && z >= Math.floor(h.bb[1] / 20) - 1 && z <= Math.floor(h.bb[3] / 20) + 1) cells.add(key(x, z));
+  }
+  let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9;
+  for (const h of houses) if (h.quarter) { x0 = Math.min(x0, h.bb[0]); z0 = Math.min(z0, h.bb[1]); x1 = Math.max(x1, h.bb[2]); z1 = Math.max(z1, h.bb[3]); }
+  const cand: { ri: number; f: number[]; w: number; name: string; inL: number; all: number }[] = [], byName = new Map<string, number>(), total = new Map<string, number>();
+  if (cells.size) for (let ri = 0; ri < d.r.length; ri++) {
+    const [f, w, flags, , ni] = d.r[ri];
+    if (w < 5 || w > 7 || (flags & 1)) continue;
+    const fx = f[0] * T, fz = f[1] * T; if (fx < x0 - 600 || fx > x1 + 600 || fz < z0 - 600 || fz > z1 + 600) continue;   // (no lane is that long)
+    let inL = 0, all = 0, by = false;
+    for (let i = 2; i < f.length; i += 2) {
+      const ax = f[i - 2] * T, az = f[i - 1] * T, bx = f[i] * T, bz = f[i + 1] * T, L = Math.hypot(bx - ax, bz - az);
+      all += L; if (cells.has(K((ax + bx) / 2, (az + bz) / 2))) inL += L;
+      if (!by) for (let t = 0; t <= 1 && !by; t += 0.25) by = near.has(K(ax + (bx - ax) * t, az + (bz - az) * t));
+    }
+    const name = d.names[ni] ?? '';
+    if (name) total.set(name, (total.get(name) ?? 0) + all);
+    if (by || name) { cand.push({ ri, f: f as unknown as number[], w, name, inL, all }); if (name) byName.set(name, (byName.get(name) ?? 0) + inL); }
+  }
+  for (const c of cand) {
+    const line = pts(c.f).map(([x, y]) => [x * T, y * T] as P2);
+    const inName = c.name ? byName.get(c.name) ?? 0 : 0;
+    // a way mostly among the houses, or any part of a street that is itself mostly among them (Rua 31 de Janeiro, end to end)
+    if ((c.inL > 8 && c.inL >= c.all * 0.5) || (inName >= 30 && inName >= (total.get(c.name) ?? 1e9) * 0.5)) { out.push({ ri: c.ri, line, w: c.w, name: c.name }); continue; }
+    if (!c.name || inName < 30) continue;
+    // an edge street: the runs of it (in pieces of 8 m or less) that lie near the quarter
+    let run: P2[] = [];
+    const flush = () => { let L = 0; for (let i = 1; i < run.length; i++) L += Math.hypot(run[i][0] - run[i - 1][0], run[i][1] - run[i - 1][1]); if (L >= 12) out!.push({ ri: c.ri, line: run, w: c.w, name: c.name }); run = []; };
+    for (let i = 1; i < line.length; i++) {
+      const [ax, az] = line[i - 1], [bx, bz] = line[i], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 8));
+      for (let k = 0; k < n; k++) {
+        const p0: P2 = [ax + (bx - ax) * k / n, az + (bz - az) * k / n], p1: P2 = [ax + (bx - ax) * (k + 1) / n, az + (bz - az) * (k + 1) / n];
+        if (near.has(K((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2))) { if (!run.length) run.push(p0); run.push(p1); } else if (run.length) flush();
+      }
+    }
+    if (run.length) flush();
+  }
+  waysOf.set(d, out); return out;
+}
+
+/** The houses within 45 m of a detailed street (their sides are dressed too: the high view sees them). */
+export function detailHouses(d: PanjimData, houses: Building[]): Set<Building> {
+  const out = new Set<Building>(), lines = detailWays(d, houses).map(w => w.line);
   if (!lines.length) return out;
   let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (const l of lines) for (const [x, z] of l) { x0 = Math.min(x0, x); z0 = Math.min(z0, z); x1 = Math.max(x1, x); z1 = Math.max(z1, z); }
   for (const h of houses) {
-    if (h.bb[2] < x0 - 60 || h.bb[0] > x1 + 60 || h.bb[3] < z0 - 60 || h.bb[1] > z1 + 60) continue;
+    if (!h.quarter || h.bb[2] < x0 - 60 || h.bb[0] > x1 + 60 || h.bb[3] < z0 - 60 || h.bb[1] > z1 + 60) continue;   // (only the quarter's houses wear the kit)
     const mx = (h.bb[0] + h.bb[2]) / 2, mz = (h.bb[1] + h.bb[3]) / 2, r = 45 + Math.hypot(h.bb[2] - h.bb[0], h.bb[3] - h.bb[1]) / 2;
     let hit = false;
     for (const l of lines) { for (let i = 1; i < l.length && !hit; i++) { const [ax, az] = l[i - 1], [bx, bz] = l[i], vx = bx - ax, vz = bz - az, L2 = vx * vx + vz * vz || 1, t = Math.max(0, Math.min(1, ((mx - ax) * vx + (mz - az) * vz) / L2)); hit = Math.hypot(ax + vx * t - mx, az + vz * t - mz) < r; } if (hit) break; }
@@ -86,8 +137,8 @@ export function pilotHouses(d: PanjimData, houses: Building[]): Set<Building> {
   }
   return out;
 }
-/** How many walls of a house the kit dresses: two nearest a street; near the pilot street, its sides as well (phones: one more). */
-export const PILOT_FRONTS = PHONE ? 3 : 4;
+/** How many walls of a house the kit dresses: two nearest a street; near a detailed street, its sides as well (phones: one more). */
+export const DETAIL_FRONTS = PHONE ? 3 : 4;
 
 export interface StreetDetail { group: THREE.Group; near(px: number, pz: number, build?: boolean): void }
 
@@ -114,26 +165,27 @@ function* streetSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: nu
   };
   let seed = 31; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 
-  // the pilot street's ways (its main, narrow parts), and every other road near it (for the gaps at side lanes)
-  const pilot: { ri: number; line: P2[]; w: number }[] = [], others: { ax: number; az: number; bx: number; bz: number; half: number }[] = [];
-  const nameI = d.names.indexOf(PILOT);
-  for (let ri = 0; ri < d.r.length; ri++) { if (due()) yield; const [f, w, flags, , ni] = d.r[ri]; if (ni === nameI && w <= 7 && !(flags & 1)) pilot.push({ ri, line: pts(f).map(([x, y]) => [x * T, y * T] as P2), w }); }
+  // the quarter's streets, and every road near them (for the gaps where another road joins or crosses)
+  const pilot = detailWays(d, houses), others: { ax: number; az: number; bx: number; bz: number; half: number; ri: number }[] = [];
   if (!pilot.length) return;
+  yield;
   const bb = pilot.reduce((m, p) => { for (const [x, z] of p.line) { m[0] = Math.min(m[0], x); m[1] = Math.min(m[1], z); m[2] = Math.max(m[2], x); m[3] = Math.max(m[3], z); } return m; }, [1e9, 1e9, -1e9, -1e9]);
-  const mine = new Set(pilot.map(p => p.ri));
   for (let ri = 0; ri < d.r.length; ri++) {
-    if (due()) yield;
-    if (mine.has(ri)) continue;
+    if ((ri & 255) === 255 && due()) yield;
     const [f, w] = d.r[ri], q = pts(f);
     for (let i = 1; i < q.length; i++) {
       const ax = q[i - 1][0] * T, az = q[i - 1][1] * T, bx = q[i][0] * T, bz = q[i][1] * T;
       if (Math.max(ax, bx) < bb[0] - 30 || Math.min(ax, bx) > bb[2] + 30 || Math.max(az, bz) < bb[1] - 30 || Math.min(az, bz) > bb[3] + 30) continue;
-      others.push({ ax, az, bx, bz, half: w / 2 });
+      others.push({ ax, az, bx, bz, half: w / 2, ri });
     }
   }
-  /** Is this spot on another road that crosses the street (not one running along it)? */
-  const crossing = (x: number, z: number, dx: number, dz: number, pad: number) => {
-    for (const o of others) {
+  // (a 20 m grid of those, for quick look-ups)
+  const oGrid = new Map<number, typeof others>(), gk = (x: number, z: number) => (x + 4096) * 8192 + z + 4096;
+  for (const o of others) for (let x = Math.floor((Math.min(o.ax, o.bx) - 16) / 20); x <= Math.floor((Math.max(o.ax, o.bx) + 16) / 20); x++) for (let z = Math.floor((Math.min(o.az, o.bz) - 16) / 20); z <= Math.floor((Math.max(o.az, o.bz) + 16) / 20); z++) { let a = oGrid.get(gk(x, z)); if (!a) oGrid.set(gk(x, z), a = []); a.push(o); }
+  /** Is this spot on another road (not the street's own way) that crosses it (not one running along it)? */
+  const crossing = (x: number, z: number, dx: number, dz: number, pad: number, self = -1) => {
+    for (const o of oGrid.get(gk(Math.floor(x / 20), Math.floor(z / 20))) ?? []) {
+      if (o.ri === self) continue;
       const r = o.half + pad;
       if ((x < o.ax - r && x < o.bx - r) || (x > o.ax + r && x > o.bx + r) || (z < o.az - r && z < o.bz - r) || (z > o.az + r && z > o.bz + r)) continue;
       const vx = o.bx - o.ax, vz = o.bz - o.az, L2 = vx * vx + vz * vz || 1, t = Math.max(0, Math.min(1, ((x - o.ax) * vx + (z - o.az) * vz) / L2));
@@ -147,23 +199,29 @@ function* streetSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: nu
   // the houses along the street (their real outlines)
   const near0: Building[] = [];
   for (let i = 0; i < houses.length; i++) { if ((i & 1023) === 1023 && due()) yield; const h = houses[i]; if (h.bb[2] > bb[0] - 50 && h.bb[0] < bb[2] + 50 && h.bb[3] > bb[1] - 50 && h.bb[1] < bb[3] + 50) near0.push(h); }
-  const distToStreet = (x: number, z: number) => {
-    let best = 1e9;
-    for (const p of pilot) for (let i = 1; i < p.line.length; i++) {
-      const [ax, az] = p.line[i - 1], [bx, bz] = p.line[i], vx = bx - ax, vz = bz - az, L2 = vx * vx + vz * vz || 1, t = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / L2));
-      best = Math.min(best, Math.hypot(ax + vx * t - x, az + vz * t - z) - p.w / 2);
+  // (the streets' pieces in 20 m squares: how far is a spot from the nearest street, looking no further than `reach`)
+  const sGrid = new Map<number, [number, number, number, number, number][]>();
+  for (const p of pilot) for (let i = 1; i < p.line.length; i++) {
+    const [ax, az] = p.line[i - 1], [bx, bz] = p.line[i], sg: [number, number, number, number, number] = [ax, az, bx, bz, p.w / 2];
+    for (let x = Math.floor(Math.min(ax, bx) / 20); x <= Math.floor(Math.max(ax, bx) / 20); x++) for (let z = Math.floor(Math.min(az, bz) / 20); z <= Math.floor(Math.max(az, bz) / 20); z++) { let a = sGrid.get(gk(x, z)); if (!a) sGrid.set(gk(x, z), a = []); a.push(sg); }
+  }
+  const distToStreet = (x: number, z: number, reach = 14) => {
+    let best = 1e9; const r = Math.ceil(reach / 20), cx = Math.floor(x / 20), cz = Math.floor(z / 20);
+    for (let gx = cx - r; gx <= cx + r; gx++) for (let gz = cz - r; gz <= cz + r; gz++) for (const [ax, az, bx, bz, hw] of sGrid.get(gk(gx, gz)) ?? []) {
+      const vx = bx - ax, vz = bz - az, L2 = vx * vx + vz * vz || 1, t = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / L2));
+      best = Math.min(best, Math.hypot(ax + vx * t - x, az + vz * t - z) - hw);
     }
     return best;
   };
 
   // (only the houses within 20 m of the street: their corners, or their middle)
-  const along = near0.filter(h => distToStreet((h.bb[0] + h.bb[2]) / 2, (h.bb[1] + h.bb[3]) / 2) < 20 + Math.hypot(h.bb[2] - h.bb[0], h.bb[3] - h.bb[1]) / 2);
+  const along = near0.filter(h => { const r = 20 + Math.hypot(h.bb[2] - h.bb[0], h.bb[3] - h.bb[1]) / 2; return distToStreet((h.bb[0] + h.bb[2]) / 2, (h.bb[1] + h.bb[3]) / 2, r + 4) < r; });
   // (and those within 45 m: their roofs and walls are what the high view sees)
-  const wide = near0.filter(h => distToStreet((h.bb[0] + h.bb[2]) / 2, (h.bb[1] + h.bb[3]) / 2) < 45 + Math.hypot(h.bb[2] - h.bb[0], h.bb[3] - h.bb[1]) / 2);
+  const wide = near0.filter(h => { const r = 45 + Math.hypot(h.bb[2] - h.bb[0], h.bb[3] - h.bb[1]) / 2; return distToStreet((h.bb[0] + h.bb[2]) / 2, (h.bb[1] + h.bb[3]) / 2, r + 4) < r; });
   const ups = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
   const place = (x: number, y: number, z: number, yaw: number) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(ups, yaw), one);
   const poles: { x: number; z: number; y: number; nx: number; nz: number; ri: number }[] = [];
-  const ends: { x: number; z: number; dx: number; dz: number; y: number; w: number }[] = [];
+  const ends: { x: number; z: number; dx: number; dz: number; y: number; w: number; ri: number; name: string }[] = [];
   const kerbLines: { x: number; z: number; y: number; nx: number; nz: number; s: number; e: number; dx: number; dz: number; on: boolean }[][] = [];
 
   for (const p of pilot) {
@@ -183,13 +241,13 @@ function* streetSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: nu
       const nx = nrm[i][0] + (nrm[i + 1][0] - nrm[i][0]) * t, nz = nrm[i][1] + (nrm[i + 1][1] - nrm[i][1]) * t;
       fine.push({ x, z, y: ys[i] + (ys[i + 1] - ys[i]) * t, nx, nz, dx: nz, dz: -nx });
     }
-    ends.push({ x: pl[0][0], z: pl[0][1], dx: -fine[0].dx, dz: -fine[0].dz, y: ys[0], w: p.w });
-    const lf = fine[fine.length - 1]; ends.push({ x: lf.x, z: lf.z, dx: lf.dx, dz: lf.dz, y: lf.y, w: p.w });
+    ends.push({ x: pl[0][0], z: pl[0][1], dx: -fine[0].dx, dz: -fine[0].dz, y: ys[0], w: p.w, ri: p.ri, name: p.name });
+    const lf = fine[fine.length - 1]; ends.push({ x: lf.x, z: lf.z, dx: lf.dx, dz: lf.dz, y: lf.y, w: p.w, ri: p.ri, name: p.name });
 
     for (const s of [-1, 1]) {
       if (due()) yield;
       // which steps have pavement: not where a side lane joins
-      const on = fine.map(f => { const m = e + PAVE / 2; return !crossing(f.x + f.nx * m * s, f.z + f.nz * m * s, f.dx, f.dz, 0.6); });
+      const on = fine.map(f => { const m = e + PAVE / 2; return !crossing(f.x + f.nx * m * s, f.z + f.nz * m * s, f.dx, f.dz, 0.6, p.ri); });
       kerbLines.push(fine.map((f, i) => ({ ...f, s, e, on: on[i] })));
       for (let i = 0; i + 1 < fine.length; i++) {
         if (!on[i] || !on[i + 1]) continue;
@@ -229,7 +287,7 @@ function* streetSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: nu
       acc += Math.hypot(fine[i].x - fine[i - 1].x, fine[i].z - fine[i - 1].z);
       if (acc < 30) continue;
       const F = fine[i], s = 1, off = e + PAVE - 0.28, x = F.x + F.nx * off * s, z = F.z + F.nz * off * s;
-      if (crossing(x, z, F.dx, F.dz, 2)) continue;
+      if (crossing(x, z, F.dx, F.dz, 2, p.ri)) continue;
       poles.push({ x, z, y: F.y + KERB, nx: F.nx * s, nz: F.nz * s, ri: p.ri }); acc = 0;
     }
   }
@@ -276,26 +334,35 @@ function* streetSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: nu
     for (const dr of drops.slice(0, PHONE ? 1 : 2)) wire(c, tip(P, 0, 7.3), new THREE.Vector3(dr.x, Math.min(dr.h.top - 0.6, dr.h.base + 5.2), dr.z), 0.3, 6);
   }
 
-  // where the street meets a bigger road: a zebra across the lane, a stop line before it; and the name on a corner wall
+  // where a street meets another: its name on a corner wall; where it meets a bigger road, a zebra across the lane
+  // and a stop line before it (once a street)
   const spots: Record<string, number[][]> = { zebra: [], plate: [], cafe: [], pole: poles.map(p => [Math.round(p.x), Math.round(p.z)]) };   // (where things are: for checking)
-  const plateTex = plateTexture(PILOT), plateMat = new THREE.MeshBasicMaterial({ map: plateTex });
+  const plateMats = new Map<string, THREE.MeshBasicMaterial>(), plated: { name: string; x: number; z: number }[] = [], zebraed = new Set<string>();
+  const plateMat = (name: string) => { let m = plateMats.get(name); if (!m) plateMats.set(name, m = new THREE.MeshBasicMaterial({ map: plateTexture(name) })); return m; };
   for (const E of ends) {
     if (due()) yield;
-    const o = crossing(E.x + E.dx * 2, E.z + E.dz * 2, E.dx, E.dz, 3);
-    if (!o || o.half < 3) continue;
-    // the crossing: 2.5 m deep, starting a metre and a half inside the lane from the bigger road's edge
-    const vx = o.bx - o.ax, vz = o.bz - o.az, L2 = vx * vx + vz * vz || 1, t = Math.max(0, Math.min(1, ((E.x - o.ax) * vx + (E.z - o.az) * vz) / L2));
-    const gap = o.half - Math.hypot(o.ax + vx * t - E.x, o.az + vz * t - E.z);
-    const back = Math.max(0, gap) + 1.5, ux = -E.dx, uz = -E.dz, nx = -uz, nz = ux;   // u: into the lane, away from the junction
-    const cx = E.x + ux * back, cz = E.z + uz * back, y = g.groundAt(cx, cz) + ROAD + 0.014, c = cellAt(cx, cz), G = c.flat;
-    const rect = (a0: number, a1: number, b0: number, b1: number) => {
-      const p = (a: number, b: number) => G.v(cx + ux * a + nx * b, y, cz + uz * a + nz * b, WHITE);
-      G.quad(p(a0, b0), p(a1, b0), p(a1, b1), p(a0, b1));
-    };
-    spots.zebra.push([Math.round(cx), Math.round(cz)]);
-    for (let b = -E.w / 2 + 0.3; b + 0.45 <= E.w / 2 - 0.2; b += 0.9) rect(0, 2.5, b, b + 0.45);
-    rect(3.4, 3.7, -E.w / 2 + 0.3, E.w / 2 - 0.3);   // the stop line
-    // the name plate: on the nearest wall facing the corner
+    const o = crossing(E.x + E.dx * 2, E.z + E.dz * 2, E.dx, E.dz, 3, E.ri);
+    if (!o) continue;
+    const ux = -E.dx, uz = -E.dz, nx = -uz, nz = ux;   // u: into the lane, away from the junction
+    const c = cellAt(E.x, E.z);
+    if (o.half >= 4 && !zebraed.has(E.name || 'way' + E.ri)) {
+      zebraed.add(E.name || 'way' + E.ri);
+      // the crossing: 2.5 m deep, starting a metre and a half inside the lane from the bigger road's edge
+      const vx = o.bx - o.ax, vz = o.bz - o.az, L2 = vx * vx + vz * vz || 1, t = Math.max(0, Math.min(1, ((E.x - o.ax) * vx + (E.z - o.az) * vz) / L2));
+      const gap = o.half - Math.hypot(o.ax + vx * t - E.x, o.az + vz * t - E.z);
+      const back = Math.max(0, gap) + 1.5;
+      const cx = E.x + ux * back, cz = E.z + uz * back, y = g.groundAt(cx, cz) + ROAD + 0.014, G = cellAt(cx, cz).flat;
+      const rect = (a0: number, a1: number, b0: number, b1: number) => {
+        const p = (a: number, b: number) => G.v(cx + ux * a + nx * b, y, cz + uz * a + nz * b, WHITE);
+        G.quad(p(a0, b0), p(a1, b0), p(a1, b1), p(a0, b1));
+      };
+      spots.zebra.push([Math.round(cx), Math.round(cz)]);
+      for (let b = -E.w / 2 + 0.3; b + 0.45 <= E.w / 2 - 0.2; b += 0.9) rect(0, 2.5, b, b + 0.45);
+      rect(3.4, 3.7, -E.w / 2 + 0.3, E.w / 2 - 0.3);   // the stop line
+    }
+    // the name plate: on the nearest wall facing the corner (a named street, not twice within 60 m)
+    if (!E.name || plated.some(q => q.name === E.name && Math.hypot(q.x - E.x, q.z - E.z) < 60)) continue;
+    plated.push({ name: E.name, x: E.x, z: E.z });
     let best: { x: number; z: number; nx: number; nz: number; y: number; d: number } | null = null;
     for (const h of along) {
       let a2 = 0; for (let k = 0; k < h.p.length; k++) { const a = h.p[k], b = h.p[(k + 1) % h.p.length]; a2 += a[0] * b[1] - b[0] * a[1]; }
@@ -308,7 +375,7 @@ function* streetSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: nu
       }
     }
     if (best) {
-      const pm = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.3), plateMat);
+      const pm = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.3), plateMat(E.name));
       pm.position.set(best.x + best.nx * 0.1, best.y, best.z + best.nz * 0.1); pm.rotation.y = Math.atan2(best.nx, best.nz); c.plates.push(pm); spots.plate.push([Math.round(best.x), Math.round(best.z)]);
     }
   }
@@ -406,8 +473,9 @@ function* streetSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: nu
   const SCOOT_COLS = [0xb8282a, 0xf0efea, 0x1f1f22, 0x2a4f8a, 0x8a8f96, 0x7a1f2a, 0x3f6f4a];
   const BIN = new THREE.CylinderGeometry(0.28, 0.25, 0.78, 10).translate(0, 0.39, 0), LID = new THREE.CylinderGeometry(0.3, 0.3, 0.06, 10).translate(0, 0.8, 0);
   const POT = new THREE.CylinderGeometry(0.24, 0.17, 0.4, 8).translate(0, 0.2, 0), LEAVES = new THREE.IcosahedronGeometry(0.42, 0).translate(0, 0.72, 0);
-  let bins = 0, pots = 0, cafe = false;
-  const want = PHONE ? 0.5 : 1;
+  let bins = 0, pots = 0;
+  const want = PHONE ? 0.5 : 1, km = pilot.reduce((s2, p) => { for (let i = 1; i < p.line.length; i++) s2 += Math.hypot(p.line[i][0] - p.line[i - 1][0], p.line[i][1] - p.line[i - 1][1]); return s2; }, 0) / 1000;
+  const BINS = Math.max(3, Math.round(6 * km)), POTS = 16 * km * want, CAFES = Math.max(1, Math.round(1.5 * km));   // (as many as the pilot street had, a kilometre for a kilometre)
   for (const K of kerbLines) {
     let acc = rnd() * 9;
     for (let i = 1; i < K.length; i++) {
@@ -420,18 +488,18 @@ function* streetSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: nu
         const ox = -F.nx * F.s, oz = -F.nz * F.s, yaw = Math.atan2(-oz, ox) + 0.5 + rnd() * 0.25;   // nose out to the road, turned a little along it
         const m = place(x, F.y, z, yaw), body = SCOOT_COLS[Math.floor(rnd() * SCOOT_COLS.length)];
         for (const [geo, hex] of SCOOTER) c.parts.push(painted(geo.clone(), hex === 'body' ? body : hex, m));
-      } else if (r < 0.36 && bins < 3) {   // a municipal bin at the back of the pavement
+      } else if (r < 0.36 && bins < BINS) {   // a municipal bin at the back of the pavement
         const off = F.e + PAVE - 0.4, x = F.x + F.nx * off * F.s, z = F.z + F.nz * off * F.s, c = cellAt(x, z), m = place(x, F.y + KERB, z, 0);
         c.parts.push(painted(BIN.clone(), 0x2f6b3a, m), painted(LID.clone(), 0x24442a, m)); bins++;
-      } else if (r < 0.46 && pots < 8 * want) {   // a pot plant by the wall
+      } else if (r < 0.46 && pots < POTS) {   // a pot plant by the wall
         const off = F.e + PAVE - 0.35, x = F.x + F.nx * off * F.s, z = F.z + F.nz * off * F.s, c = cellAt(x, z), m = place(x, F.y + KERB, z, rnd() * 6);
         c.parts.push(painted(POT.clone(), 0xa4573c, m), painted(LEAVES.clone(), rnd() < 0.5 ? 0x3f7a2e : 0x4f8a34, m)); pots++;
       }
-      // café tables under umbrellas: once, where there is open ground in front of the houses
-      if (!cafe && i > K.length * 0.3) {
+      // café tables under umbrellas: here and there (150 m apart at least), where there is open ground in front of the houses
+      if (spots.cafe.length < CAFES && i > K.length * 0.3 && spots.cafe.every(([qx, qz]) => Math.hypot(qx - F.x, qz - F.z) > 150) && rnd() < 0.5) {
         const off = F.e + PAVE + 2.4, ok = [-3, 0, 3].every(t => { const x = F.x + F.nx * off * F.s + F.dx * t, z = F.z + F.nz * off * F.s + F.dz * t; return free(x, z) && free(x + F.nx * F.s * 1.5, z + F.nz * F.s * 1.5); });
         if (ok) {
-          cafe = true; spots.cafe.push([Math.round(F.x), Math.round(F.z)]);
+          spots.cafe.push([Math.round(F.x), Math.round(F.z)]);
           const UMB = [0xd8402a, 0xf2c230, 0x2f7a4a];
           for (let k = -1; k <= 1; k++) {
             const x = F.x + F.nx * off * F.s + F.dx * k * 2.6, z = F.z + F.nz * off * F.s + F.dz * k * 2.6, y = g.heightAt(x, z) + 0.12, c = cellAt(x, z), m = place(x, y, z, rnd());
