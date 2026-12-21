@@ -6,7 +6,7 @@ import { mergeStepped } from './slice';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Ground, T, pts, inPoly, type PanjimData } from './data';
 import { BAY, facadeTexture, facadeMaterial } from './facade';
-import { NEW_LOOK, REAL, LIGHT } from './look';
+import { NEW_LOOK, REAL, LIGHT, STREET_DETAIL } from './look';
 import { civicLook, civicForm, fortWalls, type CivicRec, type Cls } from './civic';
 const LIME = new THREE.Color(0xf2e8d2);
 
@@ -53,7 +53,10 @@ export function wallUV(geo: THREE.BufferGeometry, base: number, modern = false) 
 // Goan house colours: ochre, indigo blue, pink, sea green, Goan red, lime yellow, sky blue, cream (a touch weathered)
 const PALETTE = [0xd8332b, 0x7cc8ee, 0xf7cc2e, 0xe8483a, 0x52b0e0, 0xf2b42a, 0x48b878, 0xf08aa8, 0xf6edd2, 0xc8302a, 0x88dcc8, 0xf8dc48];
 const STOREY = 3.4;           // metres a storey
-export interface Building { p: [number, number][]; bb: [number, number, number, number]; base: number; top: number; quarter?: boolean; wall?: number }
+export interface Building { p: [number, number][]; bb: [number, number, number, number]; base: number; top: number; quarter?: boolean; wall?: number;
+  /** (the street-detail pilot only) the tiled roof's shape: [cx, cz, ux, uz, a, b, kind] with kind 0 hip, 1 gable over a
+   *  rectangle; or [rise] for a hip roof drawn in from the outline */
+  roof?: number[] }
 // Fontainhas, the Latin quarter: deep, saturated colours, every house two storeys with a red-tiled roof
 const QUARTER_COLS = [0xe8b028, 0x2a5fb0, 0xb8302a, 0x2f9a78, 0xe0789a, 0xf0c838, 0x3a7ac8, 0xc84a2a];
 
@@ -454,10 +457,12 @@ export function* buildingSteps(d: PanjimData, g: Ground, segs: { ax: number; az:
           const along = ((fb[0] - fa[0]) * rc.ux + (fb[1] - fa[1]) * rc.uz) / el;
           const endOn = Math.abs(along) < 0.5 ? Math.sign(((fa[0] + fb[0]) / 2 - rc.cx) * rc.ux + ((fa[1] + fb[1]) / 2 - rc.cz) * rc.uz) : 0;
           geos.push(rectRoof(rc, base + h, gable ? 'gable' : 'hip', roofCol, wall, gable && fd < 30 ? endOn : 0));
+          if (STREET_DETAIL) bld.roof = [rc.cx, rc.cz, rc.ux, rc.uz, rc.a, rc.b, gable ? 1 : 0];
         } else {
         // a hip roof over simple shapes; a band of tiles all round the eaves over L, U and courtyard shapes
         const rise = style === 'church' ? Math.max(4, Math.sqrt(area) * 0.3) : Math.min(style === 'pub' ? 6 : 3.2, Math.sqrt(area) * 0.22);
         const r = convex(p) && p.length <= 8 ? hipRoof(p, base + h, rise, roofTile) : skirtRoof(p, base + h, 7, Math.min(rise, 3.5), roofTile);
+        if (STREET_DETAIL && convex(p) && p.length <= 8) bld.roof = [rise];
         wallUV(r, 0); if (!convex(p) || p.length > 8) { const uv = r.attributes.uv as THREE.BufferAttribute; for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.01, 0.6); }
         geos.push(r);
         }
@@ -533,7 +538,8 @@ export function* buildingSteps(d: PanjimData, g: Ground, segs: { ax: number; az:
     });
     let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9;
     for (const [x, z] of p) { x0 = Math.min(x0, x); z0 = Math.min(z0, z); x1 = Math.max(x1, x); z1 = Math.max(z1, z); }
-    list.push({ p, bb: [x0, z0, x1, z1], base, top: base + h, quarter, wall: wall.getHex() });
+    const bld: Building = { p, bb: [x0, z0, x1, z1], base, top: base + h, quarter, wall: wall.getHex() };
+    list.push(bld);
   };
   for (let idx = 0; idx < allB.length; idx++) { one(allB[idx], idx); if (idx % 40 === 39) yield; }
   yield;

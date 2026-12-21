@@ -78,6 +78,8 @@ if (PAINTED) THREE.ShaderChunk.lights_lambert_pars_fragment = THREE.ShaderChunk.
 /** Phones and weak GPUs: the look without the costly occlusion pass. */
 /** The light look: only when asked for in the link (?lite). The game always draws at full quality, phones too. */
 export const LIGHT = q.includes('lite');
+/** The one-street close-up detail pilot (Fontainhas, areas/streetDetail.ts): behind a flag until it is approved. */
+export const STREET_DETAIL = /[?&]detail=street(&|$)/.test(location.search);
 
 export class Look {
   sky: Sky | null = null;

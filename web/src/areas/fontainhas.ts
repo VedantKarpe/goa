@@ -3,13 +3,14 @@
 // white azulejo name plate. By St. Sebastian Chapel stands a white wayside cross. Uncle Agnelo sits out on his balcão:
 // talk to him and he sends you looking for one particular azulejo.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeStepped, slicer } from '../world/slice';
 import type { Building } from '../world/buildings';
 import type { Seg } from '../world/roads';
 import { T, type Ground } from '../world/data';
 import type { AreaContext, AreaInstance } from './types';
 import type { Cast } from '../entities/cast';
-import { dressHouse, louvreTexture, type KitOut } from './fontainhasKit';
+import { dressSteps, louvreTexture, type KitOut } from './fontainhasKit';
+import { STREET_DETAIL, buildStreetDetail, pilotHouses, PILOT_FRONTS } from './streetDetail';
 
 const NAMES = ['Casa Rosa', 'Casa Lourdes', 'Vila Fernandes', 'Casa Azul', 'Casa de Sousa', 'Vila Maria', 'Casa Menezes', 'Casa Pinto', 'Vila Gracia', 'Casa Dias'];
 const TARGET = 'Casa Lourdes';
@@ -22,15 +23,25 @@ export class Fontainhas {
   /** The house kit, square by square (shown near the child only). */
   readonly kitCells: THREE.Group[] = [];
 
-  /** Each frame: show the kit's squares near the child. */
-  near(px: number, pz: number) { for (const c of this.kitCells) { const [x, z] = c.userData.at as [number, number]; c.visible = Math.hypot(x - px, z - pz) < SHOW; } }
+  /** The kit is built a few milliseconds a frame (in one go it held a frame half a second as you came near the quarter). */
+  private steps: Generator<void, void> | null = null;
+  /** Still building the kit? */
+  get building() { return this.steps !== null; }
+  /** Each frame: build a little more of the kit, and show its squares near the child. */
+  near(px: number, pz: number) { if (this.steps && this.steps.next().done) this.steps = null; for (const c of this.kitCells) { const [x, z] = c.userData.at as [number, number]; c.visible = Math.hypot(x - px, z - pz) < SHOW; } }
   private plates: { name: string; x: number; z: number; wall: string }[] = [];
   task: 'none' | 'seek' | 'done' = 'none';
   private target: { x: number; z: number; wall: string } | null = null;
 
-  constructor(houses: Building[], segs: Seg[], g: Ground, chapel: { x: number; z: number } | null) {
+  constructor(houses: Building[], segs: Seg[], g: Ground, chapel: { x: number; z: number } | null, pilot?: Set<Building>) {
     this.group.name = 'fontainhas';
-    const quarter = houses.filter(h => h.quarter);
+    this.steps = this.build(houses, segs, g, chapel, pilot);
+  }
+
+  private *build(houses: Building[], segs: Seg[], g: Ground, chapel: { x: number; z: number } | null, pilot?: Set<Building>): Generator<void, void> {
+    const due = slicer(3);
+    const quarter: Building[] = [];
+    for (let i = 0; i < houses.length; i++) { if ((i & 4095) === 4095 && due()) yield; if (houses[i].quarter) quarter.push(houses[i]); }
     const tileTex = (name: string) => {
       const cv = document.createElement('canvas'); cv.width = 256; cv.height = 128; const c = cv.getContext('2d')!;
       c.fillStyle = '#f6f4ee'; c.fillRect(0, 0, 256, 128);
@@ -48,7 +59,9 @@ export class Fontainhas {
     // is a spot open ground (no building on it)? the houses near the quarter, by 20 m square
     const near = new Map<string, Building[]>(), key = (x: number, z: number) => Math.floor(x / 20) + ',' + Math.floor(z / 20);
     const q0 = quarter.reduce((m, h) => [Math.min(m[0], h.bb[0]), Math.min(m[1], h.bb[1]), Math.max(m[2], h.bb[2]), Math.max(m[3], h.bb[3])], [1e9, 1e9, -1e9, -1e9]);
-    for (const h of houses) {
+    for (let n = 0; n < houses.length; n++) {
+      if ((n & 4095) === 4095 && due()) yield;
+      const h = houses[n];
       if (h.bb[2] < q0[0] - 20 || h.bb[0] > q0[2] + 20 || h.bb[3] < q0[1] - 20 || h.bb[1] > q0[3] + 20) continue;
       for (let x = Math.floor(h.bb[0] / 20); x <= Math.floor(h.bb[2] / 20); x++) for (let z = Math.floor(h.bb[1] / 20); z <= Math.floor(h.bb[3] / 20); z++) { const k = x + ',' + z; let l = near.get(k); if (!l) near.set(k, l = []); l.push(h); }
     }
@@ -63,10 +76,11 @@ export class Fontainhas {
     };
     let k = 0;
     for (let i = 0; i < quarter.length; i++) {
+      if (due()) yield;
       const h = quarter[i], ck = Math.floor((h.bb[0] + h.bb[2]) / 2 / CELL) + ',' + Math.floor((h.bb[1] + h.bb[3]) / 2 / CELL);
       let kit = cells.get(ck); if (!kit) cells.set(ck, kit = { solid: [], shutters: [], doors: [] });
       const before = kit.doors.length;
-      dressHouse(h, segs, i + 1, kit, (x, z) => g.heightAt(x, z), open);
+      yield* dressSteps(h, segs, i + 1, kit, (x, z) => g.heightAt(x, z), open, 9, pilot?.has(h) ? PILOT_FRONTS : 2, due);
       if (kit.doors.length === before) continue;
       const d = kit.doors[before], ux = -d.nz, uz = d.nx;   // along the wall
       if (k % 3 === 0) {
@@ -81,9 +95,10 @@ export class Fontainhas {
     }
     const kitMat = new THREE.MeshLambertMaterial({ vertexColors: true }), shutMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: louvreTexture(), side: THREE.DoubleSide });
     for (const [ck, kit] of cells) {
+      if (due()) yield;   // (each square's own merge is short: the yield is between squares)
       const [cx, cz] = ck.split(',').map(v => (Number(v) + 0.5) * CELL), cell = new THREE.Group(); cell.name = 'house kit'; cell.userData.at = [cx, cz];
-      if (kit.solid.length) { const m = new THREE.Mesh(mergeGeometries(kit.solid)!, kitMat); m.castShadow = m.receiveShadow = true; cell.add(m); }
-      if (kit.shutters.length) { const m = new THREE.Mesh(mergeGeometries(kit.shutters)!, shutMat); m.receiveShadow = true; cell.add(m); }
+      if (kit.solid.length) { const geo = yield* mergeStepped(kit.solid); if (geo) { const m = new THREE.Mesh(geo, kitMat); m.castShadow = m.receiveShadow = true; cell.add(m); } }
+      if (kit.shutters.length) { const geo = yield* mergeStepped(kit.shutters); if (geo) { const m = new THREE.Mesh(geo, shutMat); m.receiveShadow = true; cell.add(m); } }
       this.kitCells.push(cell); this.group.add(cell);
     }
     const mat = (c: number) => new THREE.MeshLambertMaterial({ color: c });
@@ -141,7 +156,9 @@ export class Fontainhas {
 export function build(ctx: AreaContext): AreaInstance {
   const seb = ctx.d.lm.find(l => l.name === 'sebastian');
   const chapel = seb ? { x: seb.at[0][0] * T, z: seb.at[0][1] * T } : null;
-  const f = new Fontainhas(ctx.houses, ctx.segs, ctx.g, chapel);
+  const f = new Fontainhas(ctx.houses, ctx.segs, ctx.g, chapel, STREET_DETAIL ? pilotHouses(ctx.d, ctx.houses) : undefined);
+  const street = STREET_DETAIL ? buildStreetDetail(ctx.d, ctx.g, ctx.houses, ctx.free) : null;   // the close-up pilot (?detail=street)
+  if (street) f.group.add(street.group);
   const here = chapel ?? f.uncleAt, at = (dx: number, dz: number) => ({ x: here.x + dx, z: here.z + dz });
   // the people of Fontainhas
   const cast: Cast[] = [
@@ -156,7 +173,7 @@ export function build(ctx: AreaContext): AreaInstance {
   ];
   return {
     group: f.group, cast,
-    update: (_dt, _t, px, pz) => f.near(px, pz),
+    update: (_dt, _t, px, pz) => { f.near(px, pz); street?.near(px, pz, !f.building); },   // (the pilot waits for the kit to finish building: one at a time)
     talk: (px, pz) => (f.nearUncle(px, pz) ? f.talk() : null),
     tick: (px, pz) => { const m = f.update(px, pz); return m ? { msg: m, pts: 40 } : null; },
   };

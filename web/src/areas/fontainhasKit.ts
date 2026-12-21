@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import type { Building } from '../world/buildings';
 import type { Seg } from '../world/roads';
+import { STREET_DETAIL } from './streetDetail';
 
 type V3 = [number, number, number];
 const WHITE = 0xf6f2e8, DARK = 0x2a2522, IRON = 0x24221f, TILE = 0xa8432a, RAFTER = 0x5a3a22;
@@ -61,8 +62,9 @@ export function louvreTexture(): THREE.CanvasTexture {
 
 export interface KitOut { solid: THREE.BufferGeometry[]; shutters: THREE.BufferGeometry[]; doors: { x: number; z: number; nx: number; nz: number; y: number }[] }
 
-/** Dress one house: every wall of it that faces a street within `reach` metres. */
-export function dressHouse(h: Building, segs: Seg[], seed: number, out: KitOut, ground: (x: number, z: number) => number, open?: (x: number, z: number) => boolean, reach = 9) {
+/** Dress one house: every wall of it that faces a street within `reach` metres. A few milliseconds at a time: it yields between window bays once `due()` says so (a tall house with
+ *  many bays is a thousand small parts: 10-25 ms in one go). */
+export function* dressSteps(h: Building, segs: Seg[], seed: number, out: KitOut, ground: (x: number, z: number) => number, open?: (x: number, z: number) => boolean, reach = 9, maxFronts = 2, due: () => boolean = () => false): Generator<void, void> {
   const p = h.p;
   if (h.top - h.base < 2.4 || p.length < 3) return;
   let r = seed * 9301 + 49297; const rnd = () => ((r = (r * 16807) % 2147483647) / 2147483647);
@@ -96,7 +98,7 @@ export function dressHouse(h: Building, segs: Seg[], seed: number, out: KitOut, 
   }
   if (!fronts.length) return;
   fronts.sort((a, b) => a.back - b.back || Math.hypot(b.b[0] - b.a[0], b.b[1] - b.a[1]) - Math.hypot(a.b[0] - a.a[0], a.b[1] - a.a[1]));
-  fronts.length = Math.min(fronts.length, 2);   // (the two walls nearest a street)
+  fronts.length = Math.min(fronts.length, maxFronts);   // (the two walls nearest a street; by the close-up pilot's street, the sides seen from above too)
 
   for (const f of fronts) {
     const [ax, az] = f.a, [bx, bz] = f.b, L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L, nx = uz, nz = -ux;
@@ -130,6 +132,7 @@ export function dressHouse(h: Building, segs: Seg[], seed: number, out: KitOut, 
     const nb = Math.max(1, Math.round((L - 0.8) / 3.1)), bw = (L - 0.8) / nb, door = f.street ? Math.floor((nb - 1) / 2) : -99;   // (no front door onto water or open ground: windows only)
     const verandah = f.back > 2.4 && n >= 1;   // set back from the lane: a pillared verandah along the front
     for (let k = 0; k < n; k++) for (let i = 0; i < nb; i++) {
+      if (due()) yield;
       const t = -L / 2 + 0.4 + bw * (i + 0.5), fl = k * sh + (k === 0 ? 0.55 : 0.1), isDoor = k === 0 && i === door;
       const french = k > 0 && (extra === 'balusters' || extra === 'iron') && (i - door) % 2 === 0;   // balconies on the middle bay and every other one
       const w = Math.min(isDoor ? 1.3 : 1.1, bw * 0.55);
@@ -139,7 +142,15 @@ export function dressHouse(h: Building, segs: Seg[], seed: number, out: KitOut, 
       const body = arched && !isDoor ? hh - archR : hh;   // an arched opening: the square part, then the half-round fanlight
       // the opening: dark behind, then the shutters (two leaves), a few left open
       box(w, hh, 0.03, t, 0, sill, DARK);
-      const open = !isDoor && rnd() < 0.22;
+      // (the close-up pilot: some upstairs windows glazed with oyster shell, small pale panes in a wooden lattice, the
+      // shutters folded back from them; picked without the house's own dice so every other part stays the same)
+      const oyster = STREET_DETAIL && !isDoor && !french && k > 0 && (seed * 7 + k * 5 + i * 3) % 5 < 2;
+      const open = !isDoor && rnd() < 0.22 || oyster;
+      if (oyster) {
+        box(w - 0.02, body - 0.02, 0.04, t, 0, sill + 0.01, 0xe8e0c6);
+        for (let x = -w / 2 + 0.27; x < w / 2 - 0.1; x += 0.27) box(0.035, body - 0.02, 0.06, t + x, 0, sill + 0.01, shutter);
+        for (let y = 0.25; y < body - 0.1; y += 0.25) box(w - 0.02, 0.035, 0.06, t, 0, sill + y, shutter);
+      }
       for (const s of [-1, 1]) {
         const lw = w / 2 - 0.02, g = new THREE.PlaneGeometry(lw, body - 0.04);
         // open: folded back flat against the wall beside the surround; shut: across the opening

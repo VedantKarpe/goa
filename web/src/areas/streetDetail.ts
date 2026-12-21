@@ -1,0 +1,472 @@
+// The street-detail pilot (?detail=street): one real street, Rua 31 de Janeiro in Fontainhas, dressed for the close-up
+// camera. On top of the lane the town already draws:
+//  - raised pavements with kerbstones and paving, an open gutter along each kerb, gaps where side lanes join
+//  - concrete electricity poles with a crossarm, a street lamp on a bracket, the sagging wires and cable bundles from
+//    pole to pole, and the service wires to the houses
+//  - a zebra and a stop line where the lane meets a bigger road, and the street's name on a plate at each end
+//  - a few things in the street: scooters parked at an angle to the kerb, municipal bins, pot plants, and at one spot
+//    with room in front of the houses a few café tables under umbrellas
+//  - soft shading where things meet: along the foot of the kerbs and of the house walls, and under the eaves
+// All of it on the street's real line and width from the map, and the houses' real outlines and heights.
+// Built in squares like the house kit, each square drawn only near the child (phones: nearer, and fewer things).
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { T, pts, type PanjimData, type Ground } from '../world/data';
+import type { Building } from '../world/buildings';
+import { LIGHT } from '../world/look';
+import { slicer } from '../world/slice';
+
+export { STREET_DETAIL } from '../world/look';   // the pilot is behind a flag until it is approved: ?detail=street
+const PHONE = LIGHT || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+const PILOT = 'Rua 31 de Janeiro';
+const CELL = 60, SHOW = PHONE ? 90 : 130;
+const ROAD = 0.2, KERB = 0.15, PAVE = 1.5, KTOP = 0.18;   // the road's lift (as roads.ts draws it), kerb height, pavement width, kerbstone width
+type P2 = [number, number];
+
+/** A bag of triangles: positions, colours (with alpha if asked), texture coordinates if asked. */
+class Geo {
+  P: number[] = []; C: number[] = []; U: number[] = []; I: number[] = [];
+  constructor(readonly alpha = false, readonly uv = false) {}
+  v(x: number, y: number, z: number, c: THREE.Color, a = 1, u = 0, w = 0) {
+    this.P.push(x, y, z); this.C.push(c.r, c.g, c.b); if (this.alpha) this.C.push(a); if (this.uv) this.U.push(u, w);
+    return this.P.length / 3 - 1;
+  }
+  quad(a: number, b: number, c: number, d: number) { this.I.push(a, b, c, a, c, d); }
+  get empty() { return this.I.length === 0; }
+  build(): THREE.BufferGeometry {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.P, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(this.C, this.alpha ? 4 : 3));
+    if (this.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(this.U, 2));
+    g.setIndex(this.I); g.computeVertexNormals(); return g;
+  }
+}
+interface Cell { solid: Geo; flat: Geo; pave: Geo; ao: Geo; parts: THREE.BufferGeometry[]; wires: number[]; plates: THREE.Mesh[] }
+
+const col = (hex: number) => new THREE.Color(hex);
+const KERB_FACE = col(0xb9b4aa), KERB_TOP = col(0xd6d1c6), PAVE_SIDE = col(0xaaa395), GUTTER = col(0x4d4f53), WHITE = col(0xf1f0ea), BLACK = col(0x000000), TINT = col(0xffffff);
+
+/** Concrete pavers: square slabs with dark joints, a little uneven in tone. */
+function paverTexture(): THREE.CanvasTexture {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128; const c = cv.getContext('2d')!;
+  let r = 7; const rnd = () => ((r = (r * 16807) % 2147483647) / 2147483647);
+  for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) { const t = 196 + Math.floor(rnd() * 22); c.fillStyle = `rgb(${t},${t - 6},${t - 16})`; c.fillRect(x * 32, y * 32, 32, 32); }
+  c.fillStyle = '#8f887b'; for (let k = 0; k <= 4; k++) { c.fillRect(k * 32 - 1, 0, 2, 128); c.fillRect(0, k * 32 - 1, 128, 2); }
+  const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+}
+
+/** The street's name on a wall plate: dark letters on white, a dark border. */
+function plateTexture(name: string): THREE.CanvasTexture {
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 128; const c = cv.getContext('2d')!;
+  c.fillStyle = '#f4f2ea'; c.fillRect(0, 0, 512, 128); c.strokeStyle = '#1d2a44'; c.lineWidth = 10; c.strokeRect(8, 8, 496, 112);
+  c.fillStyle = '#1d2a44'; c.font = '700 52px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(name.toUpperCase(), 256, 68, 470);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+}
+
+/** Painted copy of a geometry (vertex colour, no texture coordinates), placed by a matrix. */
+function painted(geo: THREE.BufferGeometry, hex: number, m: THREE.Matrix4): THREE.BufferGeometry {
+  const g = geo.index ? geo.toNonIndexed() : geo; g.applyMatrix4(m); g.deleteAttribute('uv');
+  const n = g.attributes.position.count, c = col(hex), a = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; }
+  g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g;
+}
+
+/** The houses within 45 m of the pilot street (their sides are dressed too: the high view sees them). */
+export function pilotHouses(d: PanjimData, houses: Building[]): Set<Building> {
+  const out = new Set<Building>(), nameI = d.names.indexOf(PILOT), lines: P2[][] = [];
+  for (const [f, w, flags, , ni] of d.r) if (ni === nameI && w <= 7 && !(flags & 1)) lines.push(pts(f).map(([x, y]) => [x * T, y * T] as P2));
+  if (!lines.length) return out;
+  let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (const l of lines) for (const [x, z] of l) { x0 = Math.min(x0, x); z0 = Math.min(z0, z); x1 = Math.max(x1, x); z1 = Math.max(z1, z); }
+  for (const h of houses) {
+    if (h.bb[2] < x0 - 60 || h.bb[0] > x1 + 60 || h.bb[3] < z0 - 60 || h.bb[1] > z1 + 60) continue;
+    const mx = (h.bb[0] + h.bb[2]) / 2, mz = (h.bb[1] + h.bb[3]) / 2, r = 45 + Math.hypot(h.bb[2] - h.bb[0], h.bb[3] - h.bb[1]) / 2;
+    let hit = false;
+    for (const l of lines) { for (let i = 1; i < l.length && !hit; i++) { const [ax, az] = l[i - 1], [bx, bz] = l[i], vx = bx - ax, vz = bz - az, L2 = vx * vx + vz * vz || 1, t = Math.max(0, Math.min(1, ((mx - ax) * vx + (mz - az) * vz) / L2)); hit = Math.hypot(ax + vx * t - mx, az + vz * t - mz) < r; } if (hit) break; }
+    if (hit) out.add(h);
+  }
+  return out;
+}
+/** How many walls of a house the kit dresses: two nearest a street; near the pilot street, its sides as well (phones: one more). */
+export const PILOT_FRONTS = PHONE ? 3 : 4;
+
+export interface StreetDetail { group: THREE.Group; near(px: number, pz: number, build?: boolean): void }
+
+export function buildStreetDetail(d: PanjimData, g: Ground, houses: Building[], free: (x: number, z: number) => boolean): StreetDetail {
+  const group = new THREE.Group(); group.name = 'street detail';
+  const groups: THREE.Group[] = [], it = streetSteps(d, g, houses, free, group, groups);
+  let done = false;
+  return {
+    group,
+    near(px, pz, build = true) {
+      if (!done && build) done = !!it.next().done;   // (built a few milliseconds a frame: in one go it held a frame 40 ms)
+      for (const c of groups) { const [x, z] = c.userData.at as [number, number]; c.visible = Math.abs(x - px) < SHOW + CELL / 2 && Math.abs(z - pz) < SHOW + CELL / 2 && Math.hypot(x - px, z - pz) < SHOW + CELL * 0.4; }
+    },
+  };
+}
+
+function* streetSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: number, z: number) => boolean, group: THREE.Group, groups: THREE.Group[]): Generator<void, void> {
+  const due = slicer(3);
+  const cells = new Map<string, Cell>();
+  const cellAt = (x: number, z: number) => {
+    const k = Math.floor(x / CELL) + ',' + Math.floor(z / CELL); let c = cells.get(k);
+    if (!c) cells.set(k, c = { solid: new Geo(), flat: new Geo(), pave: new Geo(false, true), ao: new Geo(true), parts: [], wires: [], plates: [] });
+    return c;
+  };
+  let seed = 31; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+
+  // the pilot street's ways (its main, narrow parts), and every other road near it (for the gaps at side lanes)
+  const pilot: { ri: number; line: P2[]; w: number }[] = [], others: { ax: number; az: number; bx: number; bz: number; half: number }[] = [];
+  const nameI = d.names.indexOf(PILOT);
+  for (let ri = 0; ri < d.r.length; ri++) { if (due()) yield; const [f, w, flags, , ni] = d.r[ri]; if (ni === nameI && w <= 7 && !(flags & 1)) pilot.push({ ri, line: pts(f).map(([x, y]) => [x * T, y * T] as P2), w }); }
+  if (!pilot.length) return;
+  const bb = pilot.reduce((m, p) => { for (const [x, z] of p.line) { m[0] = Math.min(m[0], x); m[1] = Math.min(m[1], z); m[2] = Math.max(m[2], x); m[3] = Math.max(m[3], z); } return m; }, [1e9, 1e9, -1e9, -1e9]);
+  const mine = new Set(pilot.map(p => p.ri));
+  for (let ri = 0; ri < d.r.length; ri++) {
+    if (due()) yield;
+    if (mine.has(ri)) continue;
+    const [f, w] = d.r[ri], q = pts(f);
+    for (let i = 1; i < q.length; i++) {
+      const ax = q[i - 1][0] * T, az = q[i - 1][1] * T, bx = q[i][0] * T, bz = q[i][1] * T;
+      if (Math.max(ax, bx) < bb[0] - 30 || Math.min(ax, bx) > bb[2] + 30 || Math.max(az, bz) < bb[1] - 30 || Math.min(az, bz) > bb[3] + 30) continue;
+      others.push({ ax, az, bx, bz, half: w / 2 });
+    }
+  }
+  /** Is this spot on another road that crosses the street (not one running along it)? */
+  const crossing = (x: number, z: number, dx: number, dz: number, pad: number) => {
+    for (const o of others) {
+      const r = o.half + pad;
+      if ((x < o.ax - r && x < o.bx - r) || (x > o.ax + r && x > o.bx + r) || (z < o.az - r && z < o.bz - r) || (z > o.az + r && z > o.bz + r)) continue;
+      const vx = o.bx - o.ax, vz = o.bz - o.az, L2 = vx * vx + vz * vz || 1, t = Math.max(0, Math.min(1, ((x - o.ax) * vx + (z - o.az) * vz) / L2));
+      const ex = o.ax + vx * t - x, ez = o.az + vz * t - z;
+      if (ex * ex + ez * ez > (o.half + pad) ** 2) continue;
+      if (Math.abs((vx * dx + vz * dz) / Math.sqrt(L2)) < 0.85) return o;
+    }
+    return null;
+  };
+
+  // the houses along the street (their real outlines)
+  const near0: Building[] = [];
+  for (let i = 0; i < houses.length; i++) { if ((i & 1023) === 1023 && due()) yield; const h = houses[i]; if (h.bb[2] > bb[0] - 50 && h.bb[0] < bb[2] + 50 && h.bb[3] > bb[1] - 50 && h.bb[1] < bb[3] + 50) near0.push(h); }
+  const distToStreet = (x: number, z: number) => {
+    let best = 1e9;
+    for (const p of pilot) for (let i = 1; i < p.line.length; i++) {
+      const [ax, az] = p.line[i - 1], [bx, bz] = p.line[i], vx = bx - ax, vz = bz - az, L2 = vx * vx + vz * vz || 1, t = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / L2));
+      best = Math.min(best, Math.hypot(ax + vx * t - x, az + vz * t - z) - p.w / 2);
+    }
+    return best;
+  };
+
+  // (only the houses within 20 m of the street: their corners, or their middle)
+  const along = near0.filter(h => distToStreet((h.bb[0] + h.bb[2]) / 2, (h.bb[1] + h.bb[3]) / 2) < 20 + Math.hypot(h.bb[2] - h.bb[0], h.bb[3] - h.bb[1]) / 2);
+  // (and those within 45 m: their roofs and walls are what the high view sees)
+  const wide = near0.filter(h => distToStreet((h.bb[0] + h.bb[2]) / 2, (h.bb[1] + h.bb[3]) / 2) < 45 + Math.hypot(h.bb[2] - h.bb[0], h.bb[3] - h.bb[1]) / 2);
+  const ups = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
+  const place = (x: number, y: number, z: number, yaw: number) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(ups, yaw), one);
+  const poles: { x: number; z: number; y: number; nx: number; nz: number; ri: number }[] = [];
+  const ends: { x: number; z: number; dx: number; dz: number; y: number; w: number }[] = [];
+  const kerbLines: { x: number; z: number; y: number; nx: number; nz: number; s: number; e: number; dx: number; dz: number; on: boolean }[][] = [];
+
+  for (const p of pilot) {
+    // the same points and heights as the road's own surface (roads.ts: a point every 6 m or less, level side to side)
+    const pl: P2[] = [p.line[0]];
+    for (let i = 1; i < p.line.length; i++) {
+      const [ax, az] = p.line[i - 1], [bx, bz] = p.line[i], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 6));
+      for (let k = 1; k <= n; k++) pl.push([ax + (bx - ax) * k / n, az + (bz - az) * k / n]);
+    }
+    const nrm = pl.map((_, i) => { const a = pl[Math.max(0, i - 1)], b = pl[Math.min(pl.length - 1, i + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [-(b[1] - a[1]) / L, (b[0] - a[0]) / L] as P2; });
+    const ys = pl.map(([x, z]) => g.groundAt(x, z) + ROAD);
+    const e = p.w / 2;
+    // finer steps (a quarter of each piece), each with its edge points interpolated as the road's own edges are
+    const S = 4, fine: { x: number; z: number; y: number; nx: number; nz: number; dx: number; dz: number }[] = [];
+    for (let i = 0; i + 1 < pl.length; i++) for (let k = 0; k < (i + 2 === pl.length ? S + 1 : S); k++) {
+      const t = k / S, x = pl[i][0] + (pl[i + 1][0] - pl[i][0]) * t, z = pl[i][1] + (pl[i + 1][1] - pl[i][1]) * t;
+      const nx = nrm[i][0] + (nrm[i + 1][0] - nrm[i][0]) * t, nz = nrm[i][1] + (nrm[i + 1][1] - nrm[i][1]) * t;
+      fine.push({ x, z, y: ys[i] + (ys[i + 1] - ys[i]) * t, nx, nz, dx: nz, dz: -nx });
+    }
+    ends.push({ x: pl[0][0], z: pl[0][1], dx: -fine[0].dx, dz: -fine[0].dz, y: ys[0], w: p.w });
+    const lf = fine[fine.length - 1]; ends.push({ x: lf.x, z: lf.z, dx: lf.dx, dz: lf.dz, y: lf.y, w: p.w });
+
+    for (const s of [-1, 1]) {
+      if (due()) yield;
+      // which steps have pavement: not where a side lane joins
+      const on = fine.map(f => { const m = e + PAVE / 2; return !crossing(f.x + f.nx * m * s, f.z + f.nz * m * s, f.dx, f.dz, 0.6); });
+      kerbLines.push(fine.map((f, i) => ({ ...f, s, e, on: on[i] })));
+      for (let i = 0; i + 1 < fine.length; i++) {
+        if (!on[i] || !on[i + 1]) continue;
+        const A = fine[i], B = fine[i + 1], c = cellAt((A.x + B.x) / 2, (A.z + B.z) / 2);
+        const at = (F: typeof A, off: number): [number, number] => [F.x + F.nx * off * s, F.z + F.nz * off * s];
+        const yA = A.y, yB = B.y, top = KERB;
+        // the kerb's face, from just under the road to the kerb top
+        { const [ax, az] = at(A, e), [bx, bz] = at(B, e), G = c.solid;
+          G.quad(G.v(ax, yA - 0.03, az, KERB_FACE), G.v(bx, yB - 0.03, bz, KERB_FACE), G.v(bx, yB + top, bz, KERB_FACE), G.v(ax, yA + top, az, KERB_FACE)); }
+        // the kerbstone's top
+        { const [ax, az] = at(A, e), [bx, bz] = at(B, e), [cx, cz] = at(B, e + KTOP), [dx, dz] = at(A, e + KTOP), G = c.solid;
+          G.quad(G.v(ax, yA + top, az, KERB_TOP), G.v(bx, yB + top, bz, KERB_TOP), G.v(cx, yB + top, cz, KERB_TOP), G.v(dx, yA + top, dz, KERB_TOP)); }
+        // the paving (textured: the slabs line up with the street, a metre to a texture repeat... half a metre a slab)
+        { const [ax, az] = at(A, e + KTOP), [bx, bz] = at(B, e + KTOP), [cx, cz] = at(B, e + PAVE), [dx, dz] = at(A, e + PAVE), G = c.pave;
+          const sa = i * 1.5 / 2, sb = (i + 1) * 1.5 / 2;
+          G.quad(G.v(ax, yA + top, az, TINT, 1, sa, 0), G.v(bx, yB + top, bz, TINT, 1, sb, 0), G.v(cx, yB + top, cz, TINT, 1, sb, (PAVE - KTOP) / 2), G.v(dx, yA + top, dz, TINT, 1, sa, (PAVE - KTOP) / 2)); }
+        // the pavement's back edge, down to the ground beside it
+        { const [ax, az] = at(A, e + PAVE), [bx, bz] = at(B, e + PAVE), G = c.solid;
+          G.quad(G.v(ax, yA + top, az, PAVE_SIDE), G.v(bx, yB + top, bz, PAVE_SIDE), G.v(bx, yB - 0.12, bz, PAVE_SIDE), G.v(ax, yA - 0.12, az, PAVE_SIDE)); }
+        // the open gutter on the road along the kerb
+        { const [ax, az] = at(A, e - 0.36), [bx, bz] = at(B, e - 0.36), [cx, cz] = at(B, e), [dx, dz] = at(A, e), G = c.flat;
+          G.quad(G.v(ax, yA + 0.012, az, GUTTER), G.v(bx, yB + 0.012, bz, GUTTER), G.v(cx, yB + 0.012, cz, GUTTER), G.v(dx, yA + 0.012, dz, GUTTER)); }
+        // soft shade at the foot of the kerb
+        { const [ax, az] = at(A, e - 0.65), [bx, bz] = at(B, e - 0.65), [cx, cz] = at(B, e), [dx, dz] = at(A, e), G = c.ao;
+          G.quad(G.v(ax, yA + 0.02, az, BLACK, 0), G.v(bx, yB + 0.02, bz, BLACK, 0), G.v(cx, yB + 0.02, cz, BLACK, 0.32), G.v(dx, yA + 0.02, dz, BLACK, 0.32)); }
+      }
+      // ends of each run of pavement: close the slab
+      for (let i = 0; i < fine.length; i++) {
+        if (!on[i] || (on[i - 1] && on[i + 1])) continue;
+        const F = fine[i], c = cellAt(F.x, F.z), G = c.solid, a = [F.x + F.nx * e * s, F.z + F.nz * e * s], b = [F.x + F.nx * (e + PAVE) * s, F.z + F.nz * (e + PAVE) * s];
+        G.quad(G.v(a[0], F.y - 0.03, a[1], KERB_FACE), G.v(b[0], F.y - 0.12, b[1], KERB_FACE), G.v(b[0], F.y + KERB, b[1], KERB_FACE), G.v(a[0], F.y + KERB, a[1], KERB_FACE));
+      }
+    }
+    // a pole every 30 m or so on one side, at the back of the pavement (not across a side lane's mouth)
+    let acc = 14;
+    for (let i = 1; i < fine.length; i++) {
+      acc += Math.hypot(fine[i].x - fine[i - 1].x, fine[i].z - fine[i - 1].z);
+      if (acc < 30) continue;
+      const F = fine[i], s = 1, off = e + PAVE - 0.28, x = F.x + F.nx * off * s, z = F.z + F.nz * off * s;
+      if (crossing(x, z, F.dx, F.dz, 2)) continue;
+      poles.push({ x, z, y: F.y + KERB, nx: F.nx * s, nz: F.nz * s, ri: p.ri }); acc = 0;
+    }
+  }
+
+  // the poles: tapered concrete, a steel crossarm with three insulators, a lamp on a bracket over the road
+  const POLE = new THREE.CylinderGeometry(0.09, 0.14, 8.6, 6).translate(0, 4.3, 0);
+  const ARM = new THREE.BoxGeometry(0.09, 0.09, 1.7), INS = new THREE.CylinderGeometry(0.05, 0.05, 0.16, 6);
+  const BRACKET = new THREE.BoxGeometry(0.06, 0.06, 1.7), LAMP = new THREE.BoxGeometry(0.28, 0.12, 0.55), GLASS = new THREE.BoxGeometry(0.22, 0.02, 0.45);
+  for (const P of poles) {
+    if (due()) yield;
+    const c = cellAt(P.x, P.z), yaw = Math.atan2(P.nx, P.nz), m = (dy: number, out: number) => place(P.x + P.nx * out, P.y + dy, P.z + P.nz * out, yaw);
+    c.parts.push(painted(POLE.clone(), 0xbab6ad, m(0, 0)), painted(ARM.clone(), 0x3a3a3c, m(8.1, 0)));
+    for (const o of [-0.75, 0, 0.75]) c.parts.push(painted(INS.clone(), 0xeeeeea, m(8.24, o)));
+    c.parts.push(painted(BRACKET.clone(), 0x5a5a5c, m(6.4, -0.85)), painted(LAMP.clone(), 0xd8d8d2, m(6.3, -1.65)), painted(GLASS.clone(), 0xfff6d8, m(6.23, -1.65)));
+  }
+  // the wires: three conductors between poles (a little sag), a heavier bundle of cables lower down that sags more,
+  // and a service wire from a pole to a house or two nearby
+  const wire = (c: Cell, a: THREE.Vector3, b: THREE.Vector3, sag: number, n = 8) => {
+    for (let k = 0; k < n; k++) {
+      const t0 = k / n, t1 = (k + 1) / n, s0 = 4 * sag * t0 * (1 - t0), s1 = 4 * sag * t1 * (1 - t1);
+      c.wires.push(a.x + (b.x - a.x) * t0, a.y + (b.y - a.y) * t0 - s0, a.z + (b.z - a.z) * t0, a.x + (b.x - a.x) * t1, a.y + (b.y - a.y) * t1 - s1, a.z + (b.z - a.z) * t1);
+    }
+  };
+  for (let i = 0; i < poles.length; i++) {
+    if (due()) yield;
+    const P = poles[i], c = cellAt(P.x, P.z), Q = poles[i + 1];
+    const tip = (q: typeof P, o: number, h: number) => new THREE.Vector3(q.x + q.nx * o, q.y + h, q.z + q.nz * o);
+    if (Q && Q.ri === P.ri && Math.hypot(Q.x - P.x, Q.z - P.z) < 45) {
+      for (const o of [-0.75, 0, 0.75]) wire(c, tip(P, o, 8.3), tip(Q, o, 8.3), 0.35);
+      wire(c, tip(P, 0.12, 6.9), tip(Q, 0.12, 6.9), 0.75); wire(c, tip(P, 0.16, 6.75), tip(Q, 0.16, 6.75), 0.8);
+    }
+    // service wires: to the nearest wall points of the nearest houses
+    const drops: { x: number; z: number; d: number; h: Building }[] = [];
+    for (const h of along) {
+      if (h.top - h.base < 2.4 || h.bb[0] > P.x + 16 || h.bb[2] < P.x - 16 || h.bb[1] > P.z + 16 || h.bb[3] < P.z - 16) continue;
+      let best = { x: 0, z: 0, d: 1e9 };
+      for (let k = 0; k < h.p.length; k++) {
+        const [ax, az] = h.p[k], [bx, bz] = h.p[(k + 1) % h.p.length], vx = bx - ax, vz = bz - az, L2 = vx * vx + vz * vz || 1, t = Math.max(0.2, Math.min(0.8, ((P.x - ax) * vx + (P.z - az) * vz) / L2));
+        const x = ax + vx * t, z = az + vz * t, dd = Math.hypot(x - P.x, z - P.z); if (dd < best.d) best = { x, z, d: dd };
+      }
+      if (best.d > 3 && best.d < 16) drops.push({ ...best, h });
+    }
+    drops.sort((a, b) => a.d - b.d);
+    for (const dr of drops.slice(0, PHONE ? 1 : 2)) wire(c, tip(P, 0, 7.3), new THREE.Vector3(dr.x, Math.min(dr.h.top - 0.6, dr.h.base + 5.2), dr.z), 0.3, 6);
+  }
+
+  // where the street meets a bigger road: a zebra across the lane, a stop line before it; and the name on a corner wall
+  const spots: Record<string, number[][]> = { zebra: [], plate: [], cafe: [], pole: poles.map(p => [Math.round(p.x), Math.round(p.z)]) };   // (where things are: for checking)
+  const plateTex = plateTexture(PILOT), plateMat = new THREE.MeshBasicMaterial({ map: plateTex });
+  for (const E of ends) {
+    if (due()) yield;
+    const o = crossing(E.x + E.dx * 2, E.z + E.dz * 2, E.dx, E.dz, 3);
+    if (!o || o.half < 3) continue;
+    // the crossing: 2.5 m deep, starting a metre and a half inside the lane from the bigger road's edge
+    const vx = o.bx - o.ax, vz = o.bz - o.az, L2 = vx * vx + vz * vz || 1, t = Math.max(0, Math.min(1, ((E.x - o.ax) * vx + (E.z - o.az) * vz) / L2));
+    const gap = o.half - Math.hypot(o.ax + vx * t - E.x, o.az + vz * t - E.z);
+    const back = Math.max(0, gap) + 1.5, ux = -E.dx, uz = -E.dz, nx = -uz, nz = ux;   // u: into the lane, away from the junction
+    const cx = E.x + ux * back, cz = E.z + uz * back, y = g.groundAt(cx, cz) + ROAD + 0.014, c = cellAt(cx, cz), G = c.flat;
+    const rect = (a0: number, a1: number, b0: number, b1: number) => {
+      const p = (a: number, b: number) => G.v(cx + ux * a + nx * b, y, cz + uz * a + nz * b, WHITE);
+      G.quad(p(a0, b0), p(a1, b0), p(a1, b1), p(a0, b1));
+    };
+    spots.zebra.push([Math.round(cx), Math.round(cz)]);
+    for (let b = -E.w / 2 + 0.3; b + 0.45 <= E.w / 2 - 0.2; b += 0.9) rect(0, 2.5, b, b + 0.45);
+    rect(3.4, 3.7, -E.w / 2 + 0.3, E.w / 2 - 0.3);   // the stop line
+    // the name plate: on the nearest wall facing the corner
+    let best: { x: number; z: number; nx: number; nz: number; y: number; d: number } | null = null;
+    for (const h of along) {
+      let a2 = 0; for (let k = 0; k < h.p.length; k++) { const a = h.p[k], b = h.p[(k + 1) % h.p.length]; a2 += a[0] * b[1] - b[0] * a[1]; }
+      for (let k = 0; k < h.p.length; k++) {
+        let a = h.p[k], b = h.p[(k + 1) % h.p.length]; if (a2 < 0) [a, b] = [b, a];
+        const L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 3) continue;
+        const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2, wnx = (b[1] - a[1]) / L, wnz = -(b[0] - a[0]) / L, dd = Math.hypot(mx - (E.x + ux * 6), mz - (E.z + uz * 6));
+        if ((wnx * nx + wnz * nz) ** 2 < 0.5 || dd > 14) continue;   // a wall facing across the lane
+        if (!best || dd < best.d) best = { x: mx, z: mz, nx: wnx, nz: wnz, y: h.base + 2.9, d: dd };
+      }
+    }
+    if (best) {
+      const pm = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.3), plateMat);
+      pm.position.set(best.x + best.nx * 0.1, best.y, best.z + best.nz * 0.1); pm.rotation.y = Math.atan2(best.nx, best.nz); c.plates.push(pm); spots.plate.push([Math.round(best.x), Math.round(best.z)]);
+    }
+  }
+
+  // soft shade where the houses meet the ground, and under their eaves on the walls that face the street
+  for (const h of along) {
+    if (due()) yield;
+    if (h.top - h.base < 2.4) continue;
+    let a2 = 0; for (let k = 0; k < h.p.length; k++) { const a = h.p[k], b = h.p[(k + 1) % h.p.length]; a2 += a[0] * b[1] - b[0] * a[1]; }
+    for (let k = 0; k < h.p.length; k++) {
+      let a = h.p[k], b = h.p[(k + 1) % h.p.length]; if (a2 < 0) [a, b] = [b, a];
+      const L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 1.2) continue;
+      const nx = (b[1] - a[1]) / L, nz = -(b[0] - a[0]) / L, mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
+      const dS = distToStreet(mx + nx, mz + nz); if (dS > 12) continue;
+      if (!free(mx + nx * 0.8, mz + nz * 0.8)) continue;   // against a neighbour's wall: nothing to shade
+      const c = cellAt(mx, mz), G = c.ao;
+      const surf = (x: number, z: number) => { const ds = distToStreet(x, z); return (ds > -0.2 && ds < PAVE + 0.1 ? g.groundAt(x, z) + ROAD + KERB : g.heightAt(x, z) + 0.12) + 0.03; };
+      const W = 1.1, ya = surf(a[0] + nx * 0.3, a[1] + nz * 0.3), yb = surf(b[0] + nx * 0.3, b[1] + nz * 0.3);
+      G.quad(G.v(a[0] + nx * 0.02, ya, a[1] + nz * 0.02, BLACK, 0.42), G.v(b[0] + nx * 0.02, yb, b[1] + nz * 0.02, BLACK, 0.42), G.v(b[0] + nx * W, yb, b[1] + nz * W, BLACK, 0), G.v(a[0] + nx * W, ya, a[1] + nz * W, BLACK, 0));
+      if (dS < 6) {   // under the eaves (the street side only)
+        const o = 0.11, y1 = h.top - 0.44, y0 = h.top - 1.7;
+        G.quad(G.v(a[0] + nx * o, y1, a[1] + nz * o, BLACK, 0.34), G.v(a[0] + nx * o, y0, a[1] + nz * o, BLACK, 0), G.v(b[0] + nx * o, y0, b[1] + nz * o, BLACK, 0), G.v(b[0] + nx * o, y1, b[1] + nz * o, BLACK, 0.34));
+      }
+    }
+  }
+
+  // seen from above: the roofs' ridge and hip tiles, each run edged with the white lime that beds them, and the walls
+  // weathered by the monsoon (a darker damp band at the foot, streaks run down from the eaves)
+  const CAP = new THREE.BoxGeometry(1, 0.17, 0.34), LIME = new THREE.BoxGeometry(1, 0.06, 0.5), X = new THREE.Vector3(1, 0, 0);
+  const capRun = (c: Cell, a: THREE.Vector3, b: THREE.Vector3, tile: number) => {
+    const dir = b.clone().sub(a), L = dir.length(); if (L < 0.3) return;
+    const q = new THREE.Quaternion().setFromUnitVectors(X, dir.divideScalar(L)), mid = a.clone().add(b).multiplyScalar(0.5);
+    c.parts.push(painted(CAP.clone().translate(0, 0.1, 0), tile, new THREE.Matrix4().compose(mid, q, new THREE.Vector3(L + 0.2, 1, 1))));
+    c.parts.push(painted(LIME.clone().translate(0, 0.03, 0), 0xe4dccb, new THREE.Matrix4().compose(mid, q, new THREE.Vector3(L + 0.1, 1, 1))));
+  };
+  for (const h of wide) {
+    if (due()) yield;
+    const R = h.roof; if (!R) continue;
+    const c = cellAt((h.bb[0] + h.bb[2]) / 2, (h.bb[1] + h.bb[3]) / 2), y = h.top, tile = new THREE.Color(0x8e3b22).offsetHSL(0, 0, (rnd() - 0.5) * 0.06).getHex();
+    const V = (x: number, yy: number, z: number) => new THREE.Vector3(x, yy, z);
+    if (R.length >= 7) {   // over a rectangle: the same numbers roofs.ts (rectRoof) builds it from
+      const [cx, cz, ux, uz, a, b, gable] = R, vx = -uz, vz = ux, A = a + 0.65, B = b + 0.65, rise = Math.min(4.2, B * 0.55);
+      const P = (s2: number, t: number, hh: number) => V(cx + ux * s2 + vx * t, y + hh, cz + uz * s2 + vz * t);
+      if (gable) {
+        capRun(c, P(-A, 0, rise), P(A, 0, rise), tile);
+        for (const sd of [-1, 1]) for (const td of [-1, 1]) capRun(c, P(sd * A, td * B, 0), P(sd * A, 0, rise), tile);   // the verges up each gable end
+      } else {
+        const rl = Math.max(0.01, A - B);
+        capRun(c, P(-rl, 0, rise), P(rl, 0, rise), tile);
+        for (const sd of [-1, 1]) for (const td of [-1, 1]) capRun(c, P(sd * A, td * B, 0), P(sd * rl, 0, rise), tile);
+      }
+    } else {   // drawn in from the outline (hipRoof): hips from each corner, and the ring at the top
+      const rise = R[0], n = h.p.length, cx = h.p.reduce((s2, q) => s2 + q[0], 0) / n, cz = h.p.reduce((s2, q) => s2 + q[1], 0) / n;
+      const at = (i: number, k: number, hh: number) => V(cx + (h.p[i][0] - cx) * k, y + hh, cz + (h.p[i][1] - cz) * k);
+      for (let i = 0; i < n; i++) { capRun(c, at(i, 1.12, 0), at(i, 0.35, rise), tile); capRun(c, at(i, 0.35, rise), at((i + 1) % n, 0.35, rise), tile); }
+    }
+  }
+  for (const h of wide) {
+    if (due()) yield;
+    if (h.top - h.base < 2.4) continue;
+    let a2 = 0; for (let k = 0; k < h.p.length; k++) { const a = h.p[k], b = h.p[(k + 1) % h.p.length]; a2 += a[0] * b[1] - b[0] * a[1]; }
+    for (let k = 0; k < h.p.length; k++) {
+      let a = h.p[k], b = h.p[(k + 1) % h.p.length]; if (a2 < 0) [a, b] = [b, a];
+      const L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 1.5) continue;
+      const nx = (b[1] - a[1]) / L, nz = -(b[0] - a[0]) / L, mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
+      if (!free(mx + nx * 0.8, mz + nz * 0.8)) continue;
+      const c = cellAt(mx, mz), G = c.ao, o = 0.1, ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L;
+      const y0 = Math.min(g.heightAt(a[0], a[1]), g.heightAt(b[0], b[1]), h.base) - 0.2;
+      // the damp band along the foot of the wall
+      G.quad(G.v(a[0] + nx * o, y0, a[1] + nz * o, BLACK, 0.2), G.v(b[0] + nx * o, y0, b[1] + nz * o, BLACK, 0.2), G.v(b[0] + nx * o, h.base + 0.9, b[1] + nz * o, BLACK, 0), G.v(a[0] + nx * o, h.base + 0.9, a[1] + nz * o, BLACK, 0));
+      // streaks down from the eaves
+      for (let t = 0.6; t < L - 0.6; t += 1.1 + rnd() * 1.6) {
+        if (rnd() < 0.4) continue;
+        const w = 0.3 + rnd() * 0.4, len = 1.2 + rnd() * 2.6, top = h.top - 0.5, al = 0.1 + rnd() * 0.08;
+        const x0 = a[0] + ux * t + nx * o, z0 = a[1] + uz * t + nz * o, x1 = x0 + ux * w, z1 = z0 + uz * w;
+        G.quad(G.v(x0, top, z0, BLACK, al), G.v(x0, top - len, z0, BLACK, 0), G.v(x1, top - len, z1, BLACK, 0), G.v(x1, top, z1, BLACK, al));
+      }
+    }
+  }
+
+  // things in the street, sparingly
+  const SCOOTER = (() => {   // a scooter, facing +x: wheels, floorboard, body, leg shield, seat, handlebar, headlamp
+    const parts: [THREE.BufferGeometry, number | 'body'][] = [
+      [new THREE.CylinderGeometry(0.21, 0.21, 0.1, 10).rotateX(Math.PI / 2).translate(0.52, 0.21, 0), 0x1c1c1e],
+      [new THREE.CylinderGeometry(0.21, 0.21, 0.1, 10).rotateX(Math.PI / 2).translate(-0.5, 0.21, 0), 0x1c1c1e],
+      [new THREE.BoxGeometry(0.6, 0.08, 0.34).translate(0.05, 0.3, 0), 0x2a2a2c],
+      [new THREE.BoxGeometry(0.62, 0.36, 0.36).translate(-0.42, 0.52, 0), 'body'],
+      [new THREE.BoxGeometry(0.12, 0.62, 0.4).translate(0.4, 0.62, 0).rotateZ(-0.12), 'body'],
+      [new THREE.BoxGeometry(0.62, 0.1, 0.3).translate(-0.38, 0.76, 0), 0x241e1a],
+      [new THREE.BoxGeometry(0.08, 0.06, 0.62).translate(0.5, 1.02, 0), 0x2a2a2c],
+      [new THREE.BoxGeometry(0.08, 0.1, 0.14).translate(0.56, 0.92, 0), 0xf4f0dc],
+    ];
+    return parts;
+  })();
+  const SCOOT_COLS = [0xb8282a, 0xf0efea, 0x1f1f22, 0x2a4f8a, 0x8a8f96, 0x7a1f2a, 0x3f6f4a];
+  const BIN = new THREE.CylinderGeometry(0.28, 0.25, 0.78, 10).translate(0, 0.39, 0), LID = new THREE.CylinderGeometry(0.3, 0.3, 0.06, 10).translate(0, 0.8, 0);
+  const POT = new THREE.CylinderGeometry(0.24, 0.17, 0.4, 8).translate(0, 0.2, 0), LEAVES = new THREE.IcosahedronGeometry(0.42, 0).translate(0, 0.72, 0);
+  let bins = 0, pots = 0, cafe = false;
+  const want = PHONE ? 0.5 : 1;
+  for (const K of kerbLines) {
+    let acc = rnd() * 9;
+    for (let i = 1; i < K.length; i++) {
+      if (due()) yield;
+      acc += Math.hypot(K[i].x - K[i - 1].x, K[i].z - K[i - 1].z); if (acc < 8.5) continue; acc = 0;
+      const F = K[i]; if (!F.on || !K[i - 1].on || !K[Math.min(K.length - 1, i + 1)].on) continue;
+      const r = rnd();
+      if (r < 0.3 * want) {   // a scooter parked on the road at an angle to the kerb, its back wheel to the gutter
+        const off = F.e - 0.75, x = F.x + F.nx * off * F.s, z = F.z + F.nz * off * F.s, c = cellAt(x, z);
+        const ox = -F.nx * F.s, oz = -F.nz * F.s, yaw = Math.atan2(-oz, ox) + 0.5 + rnd() * 0.25;   // nose out to the road, turned a little along it
+        const m = place(x, F.y, z, yaw), body = SCOOT_COLS[Math.floor(rnd() * SCOOT_COLS.length)];
+        for (const [geo, hex] of SCOOTER) c.parts.push(painted(geo.clone(), hex === 'body' ? body : hex, m));
+      } else if (r < 0.36 && bins < 3) {   // a municipal bin at the back of the pavement
+        const off = F.e + PAVE - 0.4, x = F.x + F.nx * off * F.s, z = F.z + F.nz * off * F.s, c = cellAt(x, z), m = place(x, F.y + KERB, z, 0);
+        c.parts.push(painted(BIN.clone(), 0x2f6b3a, m), painted(LID.clone(), 0x24442a, m)); bins++;
+      } else if (r < 0.46 && pots < 8 * want) {   // a pot plant by the wall
+        const off = F.e + PAVE - 0.35, x = F.x + F.nx * off * F.s, z = F.z + F.nz * off * F.s, c = cellAt(x, z), m = place(x, F.y + KERB, z, rnd() * 6);
+        c.parts.push(painted(POT.clone(), 0xa4573c, m), painted(LEAVES.clone(), rnd() < 0.5 ? 0x3f7a2e : 0x4f8a34, m)); pots++;
+      }
+      // café tables under umbrellas: once, where there is open ground in front of the houses
+      if (!cafe && i > K.length * 0.3) {
+        const off = F.e + PAVE + 2.4, ok = [-3, 0, 3].every(t => { const x = F.x + F.nx * off * F.s + F.dx * t, z = F.z + F.nz * off * F.s + F.dz * t; return free(x, z) && free(x + F.nx * F.s * 1.5, z + F.nz * F.s * 1.5); });
+        if (ok) {
+          cafe = true; spots.cafe.push([Math.round(F.x), Math.round(F.z)]);
+          const UMB = [0xd8402a, 0xf2c230, 0x2f7a4a];
+          for (let k = -1; k <= 1; k++) {
+            const x = F.x + F.nx * off * F.s + F.dx * k * 2.6, z = F.z + F.nz * off * F.s + F.dz * k * 2.6, y = g.heightAt(x, z) + 0.12, c = cellAt(x, z), m = place(x, y, z, rnd());
+            c.parts.push(painted(new THREE.CylinderGeometry(0.42, 0.42, 0.04, 12).translate(0, 0.74, 0), 0xf2efe6, m),
+              painted(new THREE.CylinderGeometry(0.04, 0.04, 2.3, 6).translate(0, 1.15, 0), 0x6a6a6a, m),
+              painted(new THREE.ConeGeometry(1.15, 0.42, 8, 1, true).translate(0, 2.3, 0), UMB[(k + 1) % 3], m));
+            for (const s2 of [-1, 1]) {
+              const cm = place(x + Math.cos(s2) * 0.7 * s2, y, z + Math.sin(s2) * 0.7 * s2, rnd() * 6);
+              c.parts.push(painted(new THREE.BoxGeometry(0.4, 0.04, 0.4).translate(0, 0.45, 0), 0x2a2a2c, cm), painted(new THREE.BoxGeometry(0.4, 0.42, 0.04).translate(0, 0.66, -0.18), 0x2a2a2c, cm),
+                painted(new THREE.BoxGeometry(0.04, 0.45, 0.04).translate(0, 0.22, 0), 0x2a2a2c, cm));
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // the squares: each its own meshes, shown near the child only
+  const paveMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: paverTexture() });
+  const solidMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  const flatMat = new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const aoMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, side: THREE.DoubleSide });
+  const wireMat = new THREE.LineBasicMaterial({ color: 0x1d1c1b });
+  for (const [k, c] of cells) {
+    if (due()) yield;
+    const [cx, cz] = k.split(',').map(v => (Number(v) + 0.5) * CELL), cg = new THREE.Group(); cg.name = 'street detail square'; cg.userData.at = [cx, cz];
+    const solid = [c.solid.empty ? null : c.solid.build(), ...c.parts].filter(Boolean) as THREE.BufferGeometry[];
+    for (const s of solid) if (!s.attributes.normal) s.computeVertexNormals();
+    if (solid.length) { const m = new THREE.Mesh(mergeGeometries(solid.map(s => s.index ? s.toNonIndexed() : s))!, solidMat); m.castShadow = m.receiveShadow = true; cg.add(m); }
+    if (!c.pave.empty) { const m = new THREE.Mesh(c.pave.build(), paveMat); m.receiveShadow = true; cg.add(m); }
+    if (!c.flat.empty) { const m = new THREE.Mesh(c.flat.build(), flatMat); m.receiveShadow = true; cg.add(m); }
+    if (!c.ao.empty) { const m = new THREE.Mesh(c.ao.build(), aoMat); m.renderOrder = 6; cg.add(m); }
+    if (c.wires.length) { const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(c.wires, 3)); cg.add(new THREE.LineSegments(lg, wireMat)); }
+    for (const p of c.plates) cg.add(p);
+    groups.push(cg); group.add(cg);
+  }
+  group.userData.spots = spots;
+}
