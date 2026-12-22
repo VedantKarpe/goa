@@ -61,6 +61,8 @@
     #stick i { position: absolute; left: 33px; top: 33px; width: 44px; height: 44px; border-radius: 50%; background: rgba(236,228,207,.55); }
     .btns button { touch-action: none; }
     #loading { position: fixed; inset: 0; display: grid; place-items: center; font-size: 18px; background: #24305e; z-index: 50; }
+    /* before the map home is drawn (src/home/ui.ts takes it away) */
+    #loading.map { align-content: center; gap: 6px; background: #1e2b38; color: #fff4d8; font: 600 16px system-ui, sans-serif; transition: opacity .35s; } #loading.map b { font: 700 34px Georgia, serif; color: #ffd27a; } #loading.map.gone { opacity: 0; pointer-events: none; }
       /* messages you can read: solid card, bigger text; on phones at the top, clear of the thumbs and the buttons */
     #say { background: rgba(12,10,22,.95); border: 1px solid rgba(242,194,48,.55); box-shadow: 0 4px 18px rgba(0,0,0,.45); font-size: 16.5px; line-height: 1.45; padding: 10px 16px; z-index: 5; }
     #objective { background: rgba(12,10,22,.7); padding: 3px 10px; border-radius: 6px; }
@@ -291,7 +293,7 @@
     // the map home, unless the link heads for a spot in Goa: ?at= (a place picked on the home, the next piece), ?piece=,
     // a day trip (?map=, ?trip=), ?audit=, or ?play (the game in Panjim). src/entry.ts loads the code for whichever.
     window.VG_HOME = (function (q) { return !['at', 'piece', 'map', 'trip', 'audit', 'play'].some(function (k) { return q.has(k); }); })(new URLSearchParams(location.search));
-    if (window.VG_HOME) { var l = document.getElementById('loading'); if (l) l.style.display = 'none'; }
+    if (window.VG_HOME) { var l = document.getElementById('loading'); if (l) { l.className = 'map'; l.innerHTML = '<b>Virtual Goa</b>Loading the map…'; } }
   </script>
   <script type="module" src="/src/entry.ts"></script>
 </body>

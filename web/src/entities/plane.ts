@@ -88,13 +88,14 @@ export class Plane {
     freeNear: (x: number, z: number) => [number, number] | null): string | null {
     if (!this.flying) return null;
     let msg: string | null = null;
-    const cruise = fast ? 130 : 65;
+    // faster the higher it is, so the land goes by at a good pace from any height: some 130 m a second over the roofs, 260 from 700 m up, 600 at the top; twice that with Shift
+    const cruise = Math.min(600, 105 + this.above * 0.22) * (fast ? 2 : 1), reach = Math.max(1, this.speed / 90);   // (reach: it looks further ahead the faster it goes)
     // the ground under and ahead (the plane climbs before a hill, not into it)
     let ahead = groundAt(this.x, this.z);
-    for (const k of [120, 260, 420]) ahead = Math.max(ahead, groundAt(this.x + Math.cos(this.h) * k, this.z + Math.sin(this.h) * k));
+    for (const k of [120, 260, 420]) ahead = Math.max(ahead, groundAt(this.x + Math.cos(this.h) * k * reach, this.z + Math.sin(this.h) * k * reach));
     this.ground += (ahead - this.ground) * Math.min(1, dt * 1.5);
     if (this.phase === 'up') {
-      this.speed = Math.min(cruise, this.speed + 30 * dt);
+      this.speed = Math.min(cruise, this.speed + 45 * dt);
       this.y += Math.min(24, 6 + this.speed * 0.3) * dt;
       if (this.y > this.ground + Math.min(110, this.above - 10)) this.phase = 'cruise';
     } else if (this.phase === 'cruise') {
@@ -103,7 +104,7 @@ export class Plane {
       const alt = this.ground + this.above; this.y += (alt - this.y) * Math.min(1, dt * 2.5);
     } else {
       // landing: slow down and come straight down onto open ground under the plane
-      this.speed = Math.max(0, this.speed - 16 * dt);
+      this.speed = Math.max(0, this.speed - Math.max(16, this.speed * 0.5) * dt);
       const g0 = groundAt(this.x, this.z); this.y = Math.max(g0, this.y - Math.max(5, (this.y - g0) * 0.45) * dt);
       if (this.y - g0 < 0.5 && this.speed < 8) {
         const spot = freeNear(this.x, this.z);
@@ -115,7 +116,7 @@ export class Plane {
     let turn = 0;
     if (want !== null && this.phase !== 'down') { const diff = Math.atan2(Math.sin(want - this.h), Math.cos(want - this.h)); turn = Math.max(-0.9, Math.min(0.9, diff * 1.6)); }
     // the edge of the map: swing round back over Goa
-    const nx = this.x + Math.cos(this.h) * 400, nz = this.z + Math.sin(this.h) * 400;
+    const nx = this.x + Math.cos(this.h) * 400 * reach, nz = this.z + Math.sin(this.h) * 400 * reach;
     if (!inside(nx, nz) && this.phase !== 'down') { turn = 0.9; msg = msg ?? 'That much only we have built, patrao. Turning back over Goa!'; }
     this.h += turn * dt;
     this.bank += (turn * 0.95 - this.bank) * Math.min(1, dt * 3);   // lean into the turn (right turn: right wing down)
@@ -124,7 +125,7 @@ export class Plane {
     const pitch = this.phase === 'up' ? 0.18 : this.phase === 'down' ? -0.08 : this.climb * 0.2;
     this.obj.position.set(this.x, this.y + 1.8, this.z);
     this.obj.rotation.set(0, 0, 0); this.obj.rotateY(-this.h); this.obj.rotateX(this.bank); this.obj.rotateZ(pitch);
-    const prop = this.obj.getObjectByName('prop')!; prop.rotation.x += dt * (20 + this.speed);
+    const prop = this.obj.getObjectByName('prop')!; prop.rotation.x += dt * (20 + Math.min(130, this.speed));
     return msg;
   }
 }

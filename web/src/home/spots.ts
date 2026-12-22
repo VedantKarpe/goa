@@ -2,6 +2,7 @@
 // shared stories, as one list with lat/lon. The same public data the game reads (systems/publicData.ts: the static files,
 // with the admin's edits laid over them when the API answers). Nothing here loads the game.
 import { publicData } from '../systems/publicData';
+import { PARTNERS, PARTNER_COL } from './partners';
 
 export interface Spot {
   id: string; layer: string; name: string; icon: string; colour: string;
@@ -10,11 +11,16 @@ export interface Spot {
   from?: string; to?: string; on?: boolean; url?: string;
   /** How much it stands out when the map is crowded (bigger first). */
   rank: number;
+  /** An example of a partner's pin (partners.ts): its own picture, and what a real one would do. */
+  pin?: string; gives?: string[];
+  /** The dev view: how far it is built (dev.ts). */
+  status?: string[];
 }
 
 /** The filter chips, in order: id, label, icon, colour. */
 export const LAYERS: [string, string, string, string][] = [
   ['now', "What's on", '🎉', '#ff5d8f'],
+  ['partners', 'Your place here', '📌', PARTNER_COL],
   ['all', 'Everything', '🗺️', '#ece4cf'],
   ['beaches', 'Beaches', '🏖️', '#f2c230'],
   ['water', 'Waterfalls & lakes', '💧', '#4fc3f7'],
@@ -58,7 +64,7 @@ export async function loadSpots(now = new Date()): Promise<Spot[]> {
     const at = e.lat !== undefined && e.lon !== undefined ? [e.lat, e.lon] : await byName(e.place); if (!at) continue;
     out.push({ id: e.id, layer: 'stories', name: e.title, icon: '📖', colour: COL.stories, kind: 'Story', where: e.where, line: e.blurb, facts: [], lat: at[0], lon: at[1], rank: 4 });
   }
-  return out;
+  return [...out, ...PARTNERS];
 }
 
 /** The towns and villages of Goa (OpenStreetMap place points): [name, rank 0 city .. 4 hamlet, lat, lon]. */

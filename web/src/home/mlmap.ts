@@ -7,6 +7,7 @@
 //   (tools/build_street_tiles.mjs, Protomaps' free build) served with the game
 // The terrain is our own: Copernicus 30 m heights cut into web-map tiles (tools/build_home_dem.py), served with the game.
 // On top, our own WebGL: a beam of light over each of today's events, standing on the terrain (beams()).
+import { BEYOND } from './relief';
 import * as maplibregl from 'maplibre-gl';
 import type { StyleSpecification, LayerSpecification, ExpressionSpecification, GeoJSONSource, MapGeoJSONFeature, MapLayerMouseEvent, MapMouseEvent, CustomLayerInterface, JumpToOptions } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -15,6 +16,7 @@ import type { Spot } from './spots';
 import { LAYERS } from './spots';
 import type { Grid } from './geo';
 import { SKIES } from './skies';
+import { seaLayer } from './sea';
 import { type HomeUI, type MapSide, REAL, PHONE, base } from './ui';
 
 maplibregl.setWorkerUrl(workerUrl);
@@ -82,10 +84,7 @@ export async function createMlMap(o: { container: HTMLElement; root: HTMLElement
     const e = Math.round(c.width * 0.07), edge = (x0: number, y0: number, x1: number, y1: number, rx: number, ry: number, rw: number, rh: number) => {
       const g = x.createLinearGradient(x0, y0, x1, y1); g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(rx, ry, rw, rh);
     };
-    if (SKIES && !REAL) {   // the cut edges of the land, and the two empty corners, go into the white under the cloud border (relief.ts draws the same); the sea's into the sea
-      const u = c.width / 94.8, soft = (x0: number, y0: number, x1: number, y1: number) => { for (let k = 0; k < 14; k++) { const g = (6 - k * 0.5) * u; x.globalAlpha = 0.22; x.fillRect(x0 * u - g, y0 * u - g, (x1 - x0) * u + g * 2, (y1 - y0) * u + g * 2); } x.globalAlpha = 1; };
-      x.fillStyle = '#000'; soft(4, -20, 120, 0); soft(94.8, -20, 120, 130); soft(52, 102.4, 120, 130); soft(58.5, -20, 120, 11); soft(77.5, -20, 120, 24); soft(77.5, 91, 120, 130); edge(0, 0, e, 0, 0, 0, e, c.height); return c;
-    }
+    if (SKIES && !REAL) { edge(0, 0, e, 0, 0, 0, e, c.height); return c; }   // (the land past the border lies over the cut edges; the sea's edge goes into the sea)
     edge(0, 0, 0, e, 0, 0, c.width, e); edge(0, c.height, 0, c.height - e, 0, c.height - e, c.width, e);
     edge(0, 0, e, 0, 0, 0, e, c.height); edge(c.width, 0, c.width - e, 0, c.width - e, 0, e, c.height);
     return c;
@@ -94,10 +93,6 @@ export async function createMlMap(o: { container: HTMLElement; root: HTMLElement
   const loadImg = (src: string) => new Promise<HTMLImageElement>((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
   const showPicture = (c: HTMLCanvasElement) => {
     if (!map.getLayer('bg')) return;
-    if (SKIES && !REAL && !map.getSource('beyond')) {   // inland of the picture: white, under the clouds
-      map.addSource('beyond', { type: 'geojson', data: { type: 'FeatureCollection', features: Array.from({ length: 30 }, (_, k) => ({ type: 'Feature' as const, properties: {}, geometry: { type: 'Polygon' as const, coordinates: [([[-23, -100], [9, 0], [30, 50], [57, 102.4], [99, 202], [300, 202], [300, -100], [-23, -100]] as [number, number][]).map(([a, b]) => { const [la, lo] = grid.fromKm(a + (k - 20) * (0.5 + 0.03 * Math.max(0, -b, b - 102.4)), b); return [lo, la]; })] } })) } });   // (thirty thin sheets, fanned out away from the picture: no line to see out at sea)
-      map.addLayer({ id: 'beyond', type: 'fill', source: 'beyond', paint: { 'fill-color': '#ecf2f7', 'fill-opacity': 0.14, 'fill-antialias': false } }, ['near-earth', 'shade'].find(l => map.getLayer(l)));
-    }
     if (map.getLayer('goa')) map.removeLayer('goa'); if (map.getSource('goa')) map.removeSource('goa');
     map.addSource('goa', { type: 'canvas', canvas: c, coordinates: corners, animate: false });
     map.addLayer({ id: 'goa', type: 'raster', source: 'goa', paint: { 'raster-fade-duration': 0 } }, ['near-earth', 'shade'].find(l => map.getLayer(l)));
@@ -105,19 +100,19 @@ export async function createMlMap(o: { container: HTMLElement; root: HTMLElement
   void loadImg(picUrl(true)).then(i => { pictures[0] = feather(i, 2048); if (!pictures[1] && !street && map.getLayer('bg')) showPicture(pictures[0]); timing.pictureLo ??= Math.round(performance.now()); }).catch(() => {});
 
   const chipColour = () => LAYERS.find(l => l[0] === ui.layer)?.[3] ?? '#ece4cf';
-  const feature = (s: Spot) => ({ type: 'Feature' as const, geometry: { type: 'Point' as const, coordinates: [s.lon, s.lat] }, properties: { id: s.id, layer: s.layer, name: s.name, rank: s.rank, on: s.on !== false, c: s.colour } });
+  const feature = (s: Spot) => ({ type: 'Feature' as const, geometry: { type: 'Point' as const, coordinates: [s.lon, s.lat] }, properties: { id: s.id, layer: s.layer, pin: s.pin ?? s.layer, name: s.name, rank: s.rank, on: s.on !== false, c: s.colour } });
   const spotsData = () => ({ type: 'FeatureCollection' as const, features: ui.shown().filter(s => s !== ui.picked).map(feature) });
   const selData = () => ({ type: 'FeatureCollection' as const, features: ui.picked ? [feature(ui.picked)] : [] });   // (the picked place on its own: never lost in a cluster)
-  const restData = () => ({ type: 'FeatureCollection' as const, features: ui.layer === 'all' ? [] : ui.spots.filter(s => s.layer !== ui.layer).map(feature) });
+  const restData = () => ({ type: 'FeatureCollection' as const, features: ui.layer === 'all' ? [] : ui.spots.filter(s => !ui.shows(s)).map(feature) });
   const townsData = () => ({ type: 'FeatureCollection' as const, features: ui.towns.filter(t => t[1] <= 2).map(([n, r, la, lo]) => ({ type: 'Feature' as const, geometry: { type: 'Point' as const, coordinates: [lo, la] }, properties: { n, r } })) });
-  const pinIcon = (): maplibregl.ExpressionSpecification => ['concat', ['case', ['==', ['get', 'id'], ui.picked?.id ?? ''], 'pinsel-', 'pin-'], ['get', 'layer']];
-  const pinText = (): maplibregl.ExpressionSpecification => ['step', ['zoom'], ['case', ['any', ['==', ['get', 'layer'], 'now'], ['==', ['get', 'id'], ui.picked?.id ?? '']], ['get', 'name'], ''], 11, ['get', 'name']];
+  const pinIcon = (): maplibregl.ExpressionSpecification => ['concat', ['case', ['==', ['get', 'id'], ui.picked?.id ?? ''], 'pinsel-', 'pin-'], ['get', 'pin']];
+  const pinText = (): maplibregl.ExpressionSpecification => ['step', ['zoom'], ['case', ['any', ['in', ['get', 'layer'], ['literal', ['now', 'partners']]], ['==', ['get', 'id'], ui.picked?.id ?? '']], ['get', 'name'], ''], 11, ['get', 'name']];
 
   /** Everything of ours on the map: terrain, sky, the places, the towns, the beams (again after a style switch). */
   const addOurs = () => {
     // (a phone that drops the graphics context gets its old style back with ours already in it, all but the beams: clear those first)
     const near = closeUp();
-    for (const l of ['sel', 'pins', 'cluster-n', 'clusters', 'rest', 'towns', 'beams', 'cover', 'shade', ...near.ground.map(l => l.id), ...near.built.map(l => l.id)]) if (map.getLayer(l)) map.removeLayer(l);
+    for (const l of ['sel', 'pins', 'cluster-n', 'clusters', 'rest', 'towns', 'beams', 'beyond', 'beyond-far', 'shade', ...near.ground.map(l => l.id), ...near.built.map(l => l.id)]) if (map.getLayer(l)) map.removeLayer(l);
     for (const s of ['sel', 'spots', 'rest', 'towns', 'near']) if (map.getSource(s)) map.removeSource(s);
     if (!map.getSource('dem')) map.addSource('dem', TERRAIN);
     if (!map.getSource('dem-shade')) map.addSource('dem-shade', TERRAIN);
@@ -126,16 +121,20 @@ export async function createMlMap(o: { container: HTMLElement; root: HTMLElement
     const close = !street && !REAL;
     if (close) { map.addSource('near', CLOSE_TILES); for (const l of near.ground) map.addLayer(l); }
     if (!street) map.addLayer({ id: 'shade', type: 'hillshade', source: 'dem-shade', paint: { 'hillshade-exaggeration': 0.55, 'hillshade-shadow-color': '#1d3324', 'hillshade-highlight-color': '#ffffff', 'hillshade-accent-color': '#2a4a30' } });
-    if (!street && SKIES && !REAL) {   // the hills' shading stops with the land: white over it at the border, gone by the time the streets are in
-      if (!map.getSource('cover')) map.addSource('cover', { type: 'geojson', data: { type: 'FeatureCollection', features: Array.from({ length: 12 }, (_, k) => k * 0.6).flatMap(g => ([[88 + g, -20, 130, 125], [77 + g, 90 + g, 130, 125], [77 + g, -20, 130, 25 - g], [58 + g, -20, 130, 12 - g], [10 + g, -20, 130, 5 - g], [54 + g, 97 + g, 130, 125]]).map(([a, b, c, d]) => ({ type: 'Feature' as const, properties: {}, geometry: { type: 'Polygon' as const, coordinates: [[[a, b], [c, b], [c, d], [a, d], [a, b]].map(([x, z]) => { const [la, lo] = grid.fromKm(x, z); return [lo, la]; })] } }))) } });
-      map.addLayer({ id: 'cover', type: 'fill', source: 'cover', paint: { 'fill-color': '#ecf2f7', 'fill-antialias': false, 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 11.2, 0.3, 12.2, 0] } });
-    }
     if (close) for (const l of near.built) map.addLayer(l);
-    for (const [id, , icon, col] of LAYERS) { if (!map.hasImage(`pin-${id}`)) map.addImage(`pin-${id}`, pinImage(icon, col), { pixelRatio: 2 }); if (!map.hasImage(`pinsel-${id}`)) map.addImage(`pinsel-${id}`, pinImage(icon, col, true), { pixelRatio: 2 }); }
+    if (!street && SKIES && !REAL) {   // the land past Goa's border, Maharashtra and Karnataka, dark (relief.ts draws the same), over everything on the ground; its plain colour goes on past the picture
+      const [w, e, n, b] = BEYOND.box, at = (x: number, z: number) => { const [la, lo] = grid.fromKm(x, z); return [lo, la] as [number, number]; };
+      if (!map.getSource('beyond-far')) map.addSource('beyond-far', { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[[e - 1, n + 1], [-22, n + 1], [-90, -220], [700, -220], [700, 420], [220, 420], [92, b - 1], [e - 1, b - 1], [e - 1, n + 1]].map(([x, z]) => at(x, z))] } } });
+      if (!map.getSource('beyond')) map.addSource('beyond', { type: 'image', url: `${base}data/goa/beyond${PHONE ? '-lo' : ''}.webp`, coordinates: [at(w, n), at(e, n), at(e, b), at(w, b)] });
+      map.addLayer({ id: 'beyond-far', type: 'fill', source: 'beyond-far', paint: { 'fill-color': BEYOND.plain, 'fill-antialias': false } });
+      map.addLayer({ id: 'beyond', type: 'raster', source: 'beyond', paint: { 'raster-fade-duration': 0 } });
+    }
+    for (const [id, , icon, col] of [...LAYERS, ...ui.spots.filter(s => s.pin).map(s => [s.pin!, '', s.icon, s.colour])]) { if (!map.hasImage(`pin-${id}`)) map.addImage(`pin-${id}`, pinImage(icon, col), { pixelRatio: 2 }); if (!map.hasImage(`pinsel-${id}`)) map.addImage(`pinsel-${id}`, pinImage(icon, col, true), { pixelRatio: 2 }); }
     map.addSource('towns', { type: 'geojson', data: townsData() });
     map.addSource('rest', { type: 'geojson', data: restData() });
     map.addSource('spots', { type: 'geojson', data: spotsData(), cluster: true, clusterRadius: PHONE ? 46 : 40, clusterMaxZoom: 13 });
     map.addSource('sel', { type: 'geojson', data: selData() });
+    if (SKIES && !street) map.addLayer(seaLayer(map, (x, z) => grid.fromKm(x, z), (la, lo) => grid.km(la, lo)));   // the moving sea, under the names
     map.addLayer(beams(map, ui, o.root));
     if (!street) map.addLayer({ id: 'towns', type: 'symbol', source: 'towns', filter: ['<=', ['get', 'r'], ['step', ['zoom'], 0, 9, 1, 11, 2]],
       layout: { 'text-field': ['get', 'n'], 'text-font': ['Noto Sans Bold'], 'text-size': ['case', ['==', ['get', 'r'], 0], 15, 12.5], 'text-padding': 4 },
@@ -150,7 +149,7 @@ export async function createMlMap(o: { container: HTMLElement; root: HTMLElement
         'text-field': pinText(), 'text-font': ['Noto Sans Bold'], 'text-size': 12.5, 'text-anchor': 'top', 'text-offset': [0, 0.3], 'text-optional': true, 'text-max-width': 12 },
       paint: { 'text-color': '#fff', 'text-halo-color': 'rgba(14,20,36,.95)', 'text-halo-width': 2, 'icon-opacity': ['case', ['all', ['==', ['get', 'layer'], 'now'], ['!', ['get', 'on']]], 0.75, 1] } });
     map.addLayer({ id: 'sel', type: 'symbol', source: 'sel',
-      layout: { 'icon-image': ['concat', 'pinsel-', ['get', 'layer']], 'icon-anchor': 'bottom', 'icon-allow-overlap': true, 'text-allow-overlap': true,
+      layout: { 'icon-image': ['concat', 'pinsel-', ['get', 'pin']], 'icon-anchor': 'bottom', 'icon-allow-overlap': true, 'text-allow-overlap': true,
         'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 13.5, 'text-anchor': 'top', 'text-offset': [0, 0.3], 'text-max-width': 12 },
       paint: { 'text-color': '#fff', 'text-halo-color': 'rgba(14,20,36,.95)', 'text-halo-width': 2 } });
   };
@@ -271,7 +270,8 @@ function beams(map: maplibregl.Map, ui: HomeUI, o: HTMLElement): CustomLayerInte
     render(gl, args) {
       // the beams where they stand now (the terrain's height comes in as its tiles do)
       const on = ui.spots.filter(s => s.layer === 'now' && s.on && (ui.layer === 'now' || ui.layer === 'all'));
-      if (!on.length) return;
+      const near = Math.max(0, Math.min(1, (map.getZoom() - 9.6) / 1.4));   // (from far out they would stand across the whole sky: they come up on the way down)
+      if (!on.length || near <= 0) return;
       const v: number[] = [], mpp = 40075016.686 * Math.cos(map.getCenter().lat * Math.PI / 180) / (512 * 2 ** map.getZoom());   // metres a screen pixel
       for (const s of on) {
         const el = map.queryTerrainElevation([s.lon, s.lat]) ?? 0, mc = maplibregl.MercatorCoordinate.fromLngLat([s.lon, s.lat], el), u = mc.meterInMercatorCoordinateUnits();
@@ -286,7 +286,7 @@ function beams(map: maplibregl.Map, ui: HomeUI, o: HTMLElement): CustomLayerInte
       gl.enableVertexAttribArray(aPos); gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 16, 0);
       gl.enableVertexAttribArray(aT); gl.vertexAttribPointer(aT, 1, gl.FLOAT, false, 16, 12);
       gl.uniformMatrix4fv(uM, false, args.defaultProjectionData.mainMatrix as unknown as Float32Array);   // (the matrix for 0-1 web-mercator positions)
-      gl.uniform3f(uC, 1.0, 0.42, 0.62); gl.uniform1f(uTime, (performance.now() - t0) / 1000);
+      gl.uniform3f(uC, near, 0.42 * near, 0.62 * near); gl.uniform1f(uTime, (performance.now() - t0) / 1000);
       gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false); gl.disable(gl.CULL_FACE);
       gl.drawArrays(gl.TRIANGLES, 0, n);
       gl.depthMask(true);

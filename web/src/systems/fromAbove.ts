@@ -26,12 +26,14 @@ export class FromAbove {
   rising: () => void = () => {};
   /** The middle of the view. */
   x = 0; z = 0; private snap = false; private settling = 0; private asked = 0; private left = false;
-  private fingers = new Map<number, [number, number]>(); private spread = 0;
+  private fingers = new Map<number, [number, number]>(); private spread = 0; private pressed = false; private hintT = 0;
 
   constructor(private rig: CameraRig, private el: HTMLElement, private land: (x: number, z: number) => void) {
     if (!FromAbove.asked) return;
     document.body.classList.add('over'); rig.aim(680, 0.7, Math.PI / 2, true); this.snap = true;   // (built looking down from the start)
-    const css = document.createElement('style'); css.textContent = 'body.over > *:not(#app) { visibility: hidden !important; } body.over #app > *:not(canvas) { visibility: hidden !important; }'; document.head.appendChild(css);
+    const css = document.createElement('style'); css.textContent = 'body.over > *:not(#app) { visibility: hidden !important; } body.over #app > *:not(canvas) { visibility: hidden !important; } body.over #bIn, body.over #bOut { visibility: visible !important; } '
+      + '@media (max-width: 700px) { #bIn { order: 1; } #bOut { order: 2; } } #bIn, #bOut { position: relative; } #bIn::before, #bOut::before { content: attr(data-hint); position: absolute; right: calc(100% + 8px); top: 50%; transform: translateY(-50%); white-space: nowrap; pointer-events: none; padding: 7px 12px; border-radius: 999px; background: rgba(12,16,30,.88); color: #fff4d8; font: 600 14px/1.2 Mukta, sans-serif; opacity: 0; transition: opacity .5s; } '
+      + 'body.zhint #bIn[data-hint]::before, body.zhint #bOut[data-hint]::before { opacity: 1; } @media (min-width: 701px) { #bIn::before, #bOut::before { right: 0; top: auto; bottom: calc(100% + 8px); transform: none; } #bOut::before { bottom: calc(100% + 46px); right: -52px; content: "\u2212  " attr(data-hint); } #bIn::before { content: "+  " attr(data-hint); } }'; document.head.appendChild(css);
     (window as unknown as { vgTown: FromAbove }).vgTown = this;   // (for tests)
     addEventListener('message', e => {
       if (e.source !== parent) return; const m = e.data as ToTown;
@@ -39,7 +41,10 @@ export class FromAbove {
     });
     const o = { capture: true, passive: false };
     addEventListener('wheel', e => { if (!this.on) return; e.preventDefault(); e.stopPropagation(); this.zoom(Math.exp(clamp(e.deltaY, -240, 240) * 0.0018)); }, o);
-    addEventListener('pointerdown', e => { if (!this.on) return; e.stopPropagation(); this.fingers.set(e.pointerId, [e.clientX, e.clientY]); this.spread = 0; }, o);
+    addEventListener('pointerdown', e => {
+      this.pressed = false; if (!this.on) return; e.stopPropagation(); const b = (e.target as Element | null)?.closest?.('#bIn, #bOut');
+      if (b) { this.pressed = true; this.zoom(b.id === 'bIn' ? 0.62 : 1.6); return; }   // (+ and − work from above as well)
+      this.fingers.set(e.pointerId, [e.clientX, e.clientY]); this.spread = 0; }, o);
     addEventListener('pointermove', e => {
       if (!this.on) return; e.stopPropagation(); const f = this.fingers.get(e.pointerId); if (!f) return;
       const dx = e.clientX - f[0], dy = e.clientY - f[1]; f[0] = e.clientX; f[1] = e.clientY;
@@ -48,10 +53,17 @@ export class FromAbove {
       if (this.spread) this.zoom(this.spread / Math.max(20, s)); this.spread = s; this.slide(dx / 2, dy / 2);
     }, o);
     for (const ev of ['pointerup', 'pointercancel'] as const) addEventListener(ev, e => { this.fingers.delete(e.pointerId); this.spread = 0; if (this.on) e.stopPropagation(); }, o);
+    addEventListener('click', e => { if (this.pressed) { this.pressed = false; e.stopPropagation(); e.preventDefault(); } }, o);
     addEventListener('contextmenu', e => { if (this.on) e.preventDefault(); }, o);
     addEventListener('keydown', e => { if (!this.on) return; const k = e.key; if (k === '+' || k === '=') this.zoom(0.8); else if (k === '-') this.zoom(1.25); e.stopPropagation(); }, o);
   }
 
+  /** A word beside + and − for a while: where each one takes you from here. */
+  private hint() {
+    const set = (id: string, t: string) => document.getElementById(id)?.setAttribute('data-hint', t);
+    set('bIn', this.on ? 'Down to the street' : 'Closer'); set('bOut', this.on ? 'Back to the map' : 'See it from above');
+    document.body.classList.add('zhint'); clearTimeout(this.hintT); this.hintT = window.setTimeout(() => document.body.classList.remove('zhint'), 9000);
+  }
   /** High enough that kerbs, wires and name plates are only specks. */
   get high() { return this.on && this.rig.span / this.W > 0.2; }
   private get W() { return Math.max(1, this.el.clientWidth); }
@@ -71,12 +83,12 @@ export class FromAbove {
   open() { this.tell({ vg: 'ready' }); }
   private walk() {
     this.on = false; document.body.classList.remove('over'); this.fingers.clear();
-    this.rig.maxSpan = 600; this.rig.reset(); this.land(this.x, this.z); this.tell({ vg: 'walk', on: true });
+    this.rig.maxSpan = 600; this.rig.reset(); this.land(this.x, this.z); this.tell({ vg: 'walk', on: true }); this.hint();
   }
 
   private show(v: TownView, frames: number) { this.on = true; this.left = false; this.asleep = false; document.body.classList.add('over'); this.x = v.x; this.z = v.z; this.rig.aim(v.mpp * this.W, v.tilt, v.bearing + Math.PI / 2, true); this.snap = true; this.settling = frames; }
   /** Ease up to look down on the town (once the map has faded away). */
-  private settle() { this.rig.aim(this.rig.wanted, TILT, null); }
+  private settle() { this.rig.aim(this.rig.wanted, TILT, null); this.hint(); }
   view(): TownView { return { x: this.x, z: this.z, mpp: this.rig.span / this.W, tilt: this.rig.tilt, bearing: this.rig.yaw - Math.PI / 2 }; }
 
   /** Each frame, before the view moves: the middle of the view while looking down; on the street, zoomed far out, back up. */
@@ -85,6 +97,7 @@ export class FromAbove {
     if (this.on) return [this.x, this.z];
     if (FromAbove.asked && !busy && this.rig.wanted > Math.min(260, 0.36 * this.W)) {
       this.rising(); this.on = true; this.left = false; document.body.classList.add('over'); this.x = px; this.z = pz; this.settle(); this.tell({ vg: 'walk', on: false });
+      this.rig.aim(this.rig.wanted, null, Math.PI / 2 + 2 * Math.PI * Math.round((this.rig.yaw - Math.PI / 2) / (2 * Math.PI)));   // north up again, as on the map
     }
     return [px, pz];
   }

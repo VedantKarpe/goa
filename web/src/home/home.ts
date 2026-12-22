@@ -11,8 +11,9 @@ import type { Spot } from './spots';
 import type { MapInfo, Grid } from './geo';
 import type { MlMap } from './mlmap';
 import { TOWN, townUnder } from './town';
-import { SKIES, skies } from './skies';
-import { HomeUI, page, loadGrid, img, esc, REAL, PHONE, base } from './ui';
+import { SKIES, skies, type Eye } from './skies';
+import { seaOver } from './sea';
+import { HomeUI, page, uncover, loadGrid, img, esc, REAL, PHONE, base } from './ui';
 
 const HANDOFF = 30;   // km from the ground: closer than this, the hybrid hands over to MapLibre (a picked place is 26)
 
@@ -27,7 +28,7 @@ const { root, chips: chipsEl, sheet } = page('<canvas id="hmap"></canvas><div id
 const cv = root.querySelector<HTMLCanvasElement>('#hmap')!, pinsEl = root.querySelector<HTMLDivElement>('#hpins')!, labelsEl = root.querySelector<HTMLDivElement>('#hlabels')!;
 
 let relief: Relief;
-try { relief = new Relief(cv); } catch { sheet.innerHTML = `<p>This browser can't draw the map. <a href="${base}">Start the game</a></p>`; throw new Error('no WebGL'); }
+try { relief = new Relief(cv); } catch { uncover(); sheet.innerHTML = `<p>This browser can't draw the map. <a href="${base}">Start the game</a></p>`; throw new Error('no WebGL'); }
 
 // ── state ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 let ui: HomeUI | null = null, dirty = true;
@@ -37,7 +38,7 @@ let towns: { n: string; r: number; x: number; z: number; y: number }[] = [], tow
 const cam: Cam = { x: 50, z: 50, d: 260, tilt: 58, head: 24 }, goal: Cam = { ...cam };
 let ease = 1.3;   // how quickly the view catches up (a second): the opening flight settles slowly, later moves quicker
 let ml: MlMap | null = null, mlReady = false, handed = false, wantStreet = false, gridRef: Grid | null = null;
-let town: { begin(): void } | null = null, sky: (() => void) | null = null, down: (() => void) | null = null;   // the clouds and the sign over Panjim (skies.ts)
+let town: { begin(): void } | null = null, sky: (() => void) | null = null, down: (() => void) | null = null, sea: ((on: boolean) => void) | null = null;   // the clouds and the sign over Panjim (skies.ts)
 
 // ── data ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 const timing: Record<string, number> = { start: Math.round(t0) };   // ms from the page being asked for
@@ -55,6 +56,7 @@ const timing: Record<string, number> = { start: Math.round(t0) };   // ms from t
   img(`data/goa/${pic}-lo.jpg`).then(p => { if (full) return; relief.setPicture(p); timing.pictureLo = Math.round(performance.now()); dirty = true; }).catch(() => {});
   const fullPic = img(`data/goa/${pic}.jpg`).then(p => { full = true; relief.setPicture(p); timing.picture = Math.round(performance.now()); dirty = true; }).catch(() => {});
   gridRef = grid;
+  if (relief.open) img(`data/goa/beyond${PHONE ? '-lo' : ''}.webp`).then(p => { relief.setBeyond(p); timing.beyond = Math.round(performance.now()); dirty = true; }).catch(() => {});   // the land past the border
   // the light on the hills (80 m), after the picture on a phone (on a slow line the two would only slow each other down)
   void (PHONE ? fullPic : Promise.resolve()).then(() => img('data/goa/shade.jpg')).then(sh => { relief.setShade(sh); dirty = true; timing.shade = Math.round(performance.now()); }).catch(() => {});
   const u = ui = new HomeUI(chipsEl, sheet, grid);
@@ -75,19 +77,21 @@ const timing: Record<string, number> = { start: Math.round(t0) };   // ms from t
   await u.load();
   timing.spots = Math.round(performance.now());
   u.begin(); dirty = true;
+  const ours = (): Eye => { const v = toMl(cam); return { z: v.zoom, lat: v.center[1], lon: v.center[0], bearing: v.bearing, pitch: v.pitch, at: (la, lo, off) => { const [x, z] = grid.km(la, lo); return project(x, off ? 0 : relief.heightAt(x, z), z, off); } }; };
+  if (SKIES && !REAL) { const wet = seaOver(cv, (x, z) => grid.fromKm(x, z), (la, lo) => grid.km(la, lo)); sea = on => wet(on ? ours() : null); }
   if (SKIES && !REAL) sky = skies({ under: root.querySelector<HTMLElement>('#hml')!,
     eye: () => {
-      if (!handed) { const v = toMl(cam); return { z: v.zoom, lat: v.center[1], lon: v.center[0], bearing: v.bearing, pitch: v.pitch, at: (la, lo) => { const [x, z] = grid.km(la, lo); return project(x, relief.heightAt(x, z), z); } }; }
+      if (!handed) return ours();
       const g = ml!.map; if (ml!.street) return null; const el = g.getContainer(), c = g.unproject([el.clientWidth / 2, el.clientHeight / 2]);
       return { z: g.getZoom(), lat: c.lat, lon: c.lng, bearing: g.getBearing(), pitch: g.getPitch(), at: (la, lo) => { const q = g.project([lo, la]); return [q.x, q.y]; } };
     },
-    km: (x, z) => grid.fromKm(x, z),
+    km: (x, z) => grid.fromKm(x, z), toKm: (la, lo) => grid.km(la, lo),
     fly: (la, lo) => {
       town?.begin();
       down = () => ml!.map.flyTo({ center: [lo, la], zoom: 17.15, pitch: 50, bearing: 0, padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 4200, essential: true });
       if (handed) down(); else { const [x, z] = grid.km(la, lo); goal.x = x; goal.z = z; goal.d = HANDOFF - 1; goal.tilt = tiltFor(goal.d); }   // (the close-up map takes over on the way down)
     },
-    alive: TOWN ? [{ lat: 15.4989, lon: 73.8278, text: 'Panjim is awake. Come closer, patrao!', near: 'Ek minute, patrao, everyone is coming out…' }] : [] });
+    alive: TOWN ? [{ lat: 15.4989, lon: 73.8278, text: 'Visit Panjim' }] : [] });
   {   // MapLibre, behind
     // MapLibre behind this map, once this one is all in (on a slow phone the two would only slow each other down)
     await Promise.race([fullPic, new Promise(r => setTimeout(r, 4000))]);
@@ -120,7 +124,7 @@ function handOver(street = false) {
   if (street) void m.setStreet(true).then(label);
   if (sky) { for (const ev of ['move', 'moveend', 'resize'] as const) m.map.on(ev, sky); m.map.on('style.load', () => setTimeout(sky!, 0)); sky(); }
   if (ui.picked) m.side.focus(ui.picked, false); else m.map.easeTo({ ...toMl(goal), duration: 700 });
-  setTimeout(() => { cv.style.display = pinsEl.style.display = labelsEl.style.display = 'none'; }, 600);
+  setTimeout(() => { cv.style.display = pinsEl.style.display = labelsEl.style.display = 'none'; sea?.(false); }, 600);
   down?.();   // (on the way to a town already)
   timing.handOver = Math.round(performance.now());
 }
@@ -148,10 +152,10 @@ function view() {
   eye = [cam.x + cam.d * Math.sin(t) * Math.sin(h), ty + cam.d * Math.cos(t), cam.z + cam.d * Math.sin(t) * Math.cos(h)];
   vp = mul(perspective(FOV, W / H, cam.d * 0.05, cam.d * 4), lookAt(eye, [cam.x, ty, cam.z], [0, 1, 0]));
 }
-function project(x: number, y: number, z: number): [number, number] | null {
+function project(x: number, y: number, z: number, off = false): [number, number] | null {
   const w = vp[3] * x + vp[7] * y + vp[11] * z + vp[15]; if (w <= 0) return null;
   const X = (vp[0] * x + vp[4] * y + vp[8] * z + vp[12]) / w, Y = (vp[1] * x + vp[5] * y + vp[9] * z + vp[13]) / w;
-  if (X < -1.15 || X > 1.15 || Y < -1.15 || Y > 1.15) return null;
+  if (!off && (X < -1.15 || X > 1.15 || Y < -1.15 || Y > 1.15)) return null;
   return [(X + 1) / 2 * cv.clientWidth, (1 - Y) / 2 * cv.clientHeight];
 }
 const all: Cam = { x: 0, z: 0, d: 0, tilt: 0, head: 0 };
@@ -188,7 +192,8 @@ function frame(now: number, again = true) {
   dirty = false; view();
   relief.draw(vp, eye, haze, [cam.d * 1.7, cam.d * 3.6]);
   if (relief.ready && !firstFrame) { firstFrame = Math.round(performance.now()); timing.firstFrame = firstFrame; }
-  drawPins(); drawTowns(); sky?.();
+  if (!timing.shown && (timing.pictureLo || timing.picture) && timing.spots && (timing.beyond || !relief.open)) { timing.shown = Math.round(performance.now()); requestAnimationFrame(uncover); }   // Goa, its edge and its pins are drawn: the cover goes
+  drawPins(); drawTowns(); sky?.(); if (!handed) sea?.(true);
 }
 requestAnimationFrame(t => frame(t));
 /** For tests and screenshots (a hidden tab barely animates): the view where it is heading, drawn now. */
@@ -213,7 +218,7 @@ function drawPins() {
   // a name under a pin only where it has room (the picked one, then What's on, first)
   const named = new Set<Cluster>();
   for (const c of [...clusters].sort((a, b) => Number(b.list[0] === picked) - Number(a.list[0] === picked))) {
-    const s = c.list[0]; if (c.list.length > 1 || !(close || s === picked || s.layer === 'now')) continue;
+    const s = c.list[0]; if (c.list.length > 1 || !(close || s === picked || s.layer === 'now' || s.gives)) continue;
     const w = Math.min(200, s.name.length * 7 + 16);
     if (s !== picked && boxes.some(b => Math.abs(b[0] - c.x) < (b[2] + w) / 2 + 4 && Math.abs(b[1] - c.y) < 22)) continue;
     boxes.push([c.x, c.y + 12, w]); named.add(c);
@@ -232,7 +237,7 @@ function drawPins() {
   });
   for (let i = clusters.length; i < pool.length; i++) pool[i].style.display = 'none';
   // the rest of Goa's places as small dots under What's on (so you see how much there is)
-  const rest = layer === 'all' ? [] : ui.spots.filter(s => s.layer !== layer);
+  const rest = layer === 'all' ? [] : ui.spots.filter(s => !ui!.shows(s));
   let k = 0;
   for (const s of rest) {
     const q = pos(s), p = project(q.x, q.y, q.z); if (!p) continue;
@@ -281,4 +286,16 @@ cv.addEventListener('pointermove', e => {
 const lift = (e: PointerEvent) => { ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch = 0; };
 cv.addEventListener('pointerup', e => { lift(e); if (moved < 6 && ui?.picked) ui.home(); });
 cv.addEventListener('pointercancel', lift);
+/** + and − on the map, with a word beside them until they (or a pinch, or the wheel) have been used. */
+if (SKIES) {
+  const z = document.createElement('div'); z.id = 'hzoom'; z.innerHTML = `<button type="button" aria-label="Zoom in"><span>${PHONE ? 'Pinch or tap + to come closer' : 'Scroll or press + to come closer'}</span>+</button><button type="button" aria-label="Zoom out"><span>Out to all of Goa</span>−</button>`;
+  root.append(z); const [zin, zout] = [...z.children] as HTMLElement[], zoomNow = () => handed ? ml!.map.getZoom() : toMl(cam).zoom;
+  const step = (k: number) => { if (handed) { ml!.map.easeTo({ zoom: ml!.map.getZoom() + k, duration: 380 }); return; } ease = 14; goal.d *= 2 ** -k; goal.tilt = tiltFor(goal.d); clampCam(goal); };
+  zin.addEventListener('click', () => step(1.2)); zout.addEventListener('click', () => step(-1.2));
+  let z0 = NaN, inT = 0, outT = 0; const tick = window.setInterval(() => {   // (the first word goes once you are closer, the second comes then, for a while)
+    if (!timing.idle && !handed) return; const n = zoomNow(); if (Number.isNaN(z0)) { z0 = n; zin.classList.add('say'); return; }
+    if (n > z0 + 1 || ++inT > 40) zin.classList.remove('say');
+    if (n > z0 + 2 && !root.classList.contains('intown')) { zout.classList.add('say'); if (++outT > 16) { zout.classList.remove('say'); clearInterval(tick); } }
+  }, 500);
+}
 cv.addEventListener('wheel', e => { e.preventDefault(); ease = 14; goal.d *= e.deltaY > 0 ? 1.18 : 1 / 1.18; goal.tilt = tiltFor(goal.d); clampCam(goal); }, { passive: false });

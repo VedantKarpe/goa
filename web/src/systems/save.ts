@@ -21,13 +21,15 @@ const KEY = 'vg_save_v1';
  *  This is the map's address, or null when the game is not in that frame (or is in anybody else's page). */
 const HOME = (() => {
   if (typeof parent === 'undefined' || parent === window || !/[?&]over=1(&|$)/.test(location.search)) return null;
-  try { const u = new URL(document.referrer || 'about:blank'); return location.hostname === 'town.' + u.hostname ? u.origin : null; } catch { return null; }
+  try { const u = new URL(document.referrer || 'about:blank'); return location.hostname === 'town.' + u.hostname || location.hostname === 'town-' + u.hostname ? u.origin : null; } catch { return null; }
 })();
 export const inFrame = HOME !== null;
-export type SaveMessage = { vg: 'save'; d: SaveData } | { vg: 'fresh' };
+export type SaveMessage = { vg: 'save'; d: SaveData } | { vg: 'fresh' } | { vg: 'load'; n: number };
 const toHome = (m: SaveMessage) => parent.postMessage(m, HOME!);
 /** "Start fresh" from the frame: the map asks, wipes the save and starts over. */
 export const askFresh = () => toHome({ vg: 'fresh' });
+/** How far the game has loaded, 0 to 100, for the map's loading screen. */
+export const tellLoad = (n: number) => { if (inFrame) toHome({ vg: 'load', n }); };
 
 /** Is this a save (it may have come by message)? */
 export const isSave = (d: unknown): d is SaveData => {

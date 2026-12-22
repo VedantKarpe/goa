@@ -4,6 +4,9 @@
 import './home.css';
 import { Grid, type MapInfo, type PieceInfo } from './geo';
 import { loadSpots, loadTowns, LAYERS, type Spot } from './spots';
+import { CONTACT } from './partners';
+import { DEV_VIEW, devSum, devView } from './dev';
+import { PIECE, TOWN } from './town';
 import { loadSave } from '../systems/save';
 
 export const base = import.meta.env.BASE_URL, q = new URLSearchParams(location.search);
@@ -23,6 +26,9 @@ export interface MapSide {
   redraw(): void;
 }
 
+/** The map is on the screen: the cover (index.html) goes. */
+export function uncover() { const l = document.getElementById('loading'); if (!l || l.classList.contains('gone')) return; l.classList.add('gone'); setTimeout(() => l.remove(), 400); }
+
 /** The page: the map's own part, the title and chips on top, the sheet at the bottom. */
 export function page(mapHtml: string) {
   document.body.classList.add('maphome');
@@ -32,7 +38,7 @@ export function page(mapHtml: string) {
       <nav class="hchips" aria-label="Show on the map"></nav></header>
     <section id="hsheet" aria-live="polite"></section>`;
   document.body.appendChild(root); root.classList.toggle('real', REAL);
-  document.getElementById('loading')?.remove();
+  window.setTimeout(uncover, 8000);   // (whatever happens, never left waiting behind it)
   return { root, chips: root.querySelector<HTMLElement>('.hchips')!, sheet: root.querySelector<HTMLElement>('#hsheet')! };
 }
 
@@ -59,6 +65,7 @@ export class HomeUI {
   async load() {
     void loadTowns().then(t => { this.towns = t; this.map?.redraw(); });
     this.spots = await loadSpots();
+    if (DEV_VIEW) this.spots = await devView(this.spots, s => TOWN && this.grid.piece(s.lat, s.lon)?.p.key === PIECE);
     if (!this.spots.some(s => s.layer === 'now')) this.layer = 'all';
   }
 
@@ -70,17 +77,19 @@ export class HomeUI {
   }
 
   /** The places shown for the chip that is on. */
-  shown() { return this.spots.filter(s => this.layer === 'all' || s.layer === this.layer); }
+  shown() { return this.spots.filter(s => this.shows(s)); }
+  /** (the partners' examples stand beside What's on, on the first screen) */
+  shows(s: Spot) { return this.layer === 'all' || s.layer === this.layer || (this.layer === 'now' && s.layer === 'partners'); }
 
   chips() {
-    const count = (id: string) => id === 'all' ? this.spots.length : this.spots.filter(s => s.layer === id).length;
+    const count = (id: string) => id === 'all' ? this.spots.filter(s => s.layer !== 'partners').length : this.spots.filter(s => s.layer === id).length;
     this.chipsEl.innerHTML = LAYERS.filter(([id]) => count(id) > 0).map(([id, label, icon, col]) => {
       const n = id === 'now' ? this.spots.filter(s => s.layer === 'now' && s.on).length : count(id);
-      return `<button data-l="${id}" style="--c:${col}" class="${id === this.layer ? 'on' : ''}" aria-pressed="${id === this.layer}">${icon} ${label}${id === 'now' ? ` <small>${n} today</small>` : ` <small>${n}</small>`}</button>`;
+      return `<button data-l="${id}" style="--c:${col}" class="${id === this.layer ? 'on' : ''}" aria-pressed="${id === this.layer}">${icon} ${label}${id === 'now' ? ` <small>${n} today</small>` : id === 'partners' ? '' : ` <small>${n}</small>`}</button>`;
     }).join('');
     this.chipsEl.querySelectorAll<HTMLButtonElement>('button').forEach(b => b.addEventListener('click', () => {
       this.layer = b.dataset.l!; this.chips(); this.map?.redraw();
-      if (this.picked && this.layer !== 'all' && this.picked.layer !== this.layer) this.home();
+      if (this.picked && !this.shows(this.picked)) this.home();
     }));
   }
 
@@ -116,7 +125,7 @@ export class HomeUI {
     this.picked = null; this.map?.redraw(); history.replaceState(null, '', this.withPlace(null));
     if (move) this.map?.overview();
     const { saved, grid, sheet } = this;
-    const on = this.spots.filter(s => s.layer === 'now' && s.on).length, n = this.spots.filter(s => s.layer !== 'now').length;
+    const on = this.spots.filter(s => s.layer === 'now' && s.on).length, n = this.spots.filter(s => s.layer !== 'now' && s.layer !== 'partners').length;
     let carry = '';
     if (saved?.at) {
       const key = saved.at.piece || 'r0c0', p = grid.idx.find(i => i.key === key);
@@ -126,7 +135,7 @@ export class HomeUI {
       }
     }
     sheet.className = 'home';
-    sheet.innerHTML = `<p class="hsum">${on ? `<b>${on}</b> on today · ` : ''}<b>${n}</b> places to find across Goa. Tap one, then walk in or fly there.</p>
+    sheet.innerHTML = `<p class="hsum">${DEV_VIEW ? devSum(this.spots) : on ? `<b>${on}</b> on today · ` : ''}${DEV_VIEW ? '' : `<b>${n}</b> places to find across Goa. Tap one, then walk in or fly there.`}</p>
       <div class="hbtns">${carry}<button class="hgo ${carry ? 'alt' : ''}" data-a="panjim">${carry ? 'Start in Panjim' : '▶ Start in Panjim'}</button></div>
       <p class="going-note" hidden>Off you go, patrao…</p>`;
     sheet.querySelector('[data-a="carry"]')?.addEventListener('click', () => { const a = saved!.at!; this.go(this.gameUrl(a.piece || 'r0c0', a.x, a.z, { h: a.h, t: saved!.min })); });
@@ -139,18 +148,20 @@ export class HomeUI {
   /** A place's card. */
   pick(s: Spot, deep = false) {
     this.picked = s; history.replaceState(null, '', this.withPlace(s.id));
-    if (this.layer !== 'all' && s.layer !== this.layer) { this.layer = s.layer; this.chips(); }
+    if (!this.shows(s)) { this.layer = s.layer; this.chips(); }
     this.map?.redraw(); this.map?.focus(s, deep);
     const at = this.grid.nearestPiece(s.lat, s.lon), sheet = this.sheet;
     const fmt = (d: string) => new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
     const dates = s.from ? (s.from === s.to ? fmt(s.from) : `${fmt(s.from)} – ${fmt(s.to!)}`) : '';
     sheet.className = 'card';
     sheet.innerHTML = `<button class="hx" aria-label="Back to the map">✕</button>
-      <div class="hk" style="--c:${s.colour}"><i>${s.icon}</i> ${esc(s.kind)}${s.where ? ` · ${esc(s.where)}` : ''}${this.found.has(s.id) ? ' · <b class="hf">✓ Found</b>' : ''}</div>
+      <div class="hk" style="--c:${s.colour}">${s.gives ? '<b class="hex">Example</b> ' : ''}<i>${s.icon}</i> ${esc(s.kind)}${s.where ? ` · ${esc(s.where)}` : ''}${this.found.has(s.id) ? ' · <b class="hf">✓ Found</b>' : ''}</div>
       <h2>${esc(s.name)}</h2>${dates ? `<p class="hd">${dates}</p>` : ''}
       <p class="hl">${esc(s.line)}</p>${s.facts[0] ? `<p class="hfact">${esc(s.facts[0])}</p>` : ''}
+      ${s.status ? `<ul class="hgives hstat">${s.status.map(g => `<li>${esc(g)}</li>`).join('')}</ul>` : ''}
+      ${s.gives ? `<ul class="hgives">${s.gives.map(g => `<li>${esc(g)}</li>`).join('')}</ul>${CONTACT ? `<p class="hwant"><a class="hgo" href="${esc(CONTACT)}" target="_blank" rel="noopener"><span>I want this pin<small>Message us on Instagram</small></span></a></p>` : ''}` : ''}
       ${s.url ? `<p class="hurl"><a href="${esc(s.url)}" target="_blank" rel="noopener">More about it ↗</a></p>` : ''}
-      <div class="hbtns">${at ? `<button class="hgo" data-a="walk">🚶 Walk in</button><button class="hgo alt" data-a="fly">✈ Fly there</button>` : '<p class="hl">Out past the built map, patrao. Nothing to walk to here yet.</p>'}
+      <div class="hbtns">${at ? `<button class="hgo${s.gives && CONTACT ? ' alt' : ''}" data-a="walk">🚶 Walk in</button><button class="hgo alt" data-a="fly">✈ Fly there</button>` : '<p class="hl">Out past the built map, patrao. Nothing to walk to here yet.</p>'}
         <button class="hshare" data-a="share" aria-label="Copy a link to this place">🔗</button></div>
       <p class="going-note" hidden>${at ? `Off to ${esc(at.p.name)}, patrao…` : ''}</p>`;
     sheet.querySelector('.hx')!.addEventListener('click', () => this.home());

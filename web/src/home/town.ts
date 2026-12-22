@@ -3,7 +3,8 @@
 // the street; zoom out and the map is back (systems/fromAbove.ts is the game's side of the door).
 // The frame is at an address of its own (town.localhost), so the browser gives it its own process: building the town would
 // otherwise freeze the map for seconds.
-// A trial, Panjim only: on in development only.
+// A trial, Panjim only: on in development, and in the test version (vite build --mode trial), which is put at two addresses,
+// test.virtual-goa.pages.dev and town-test.virtual-goa.pages.dev: the same files, the second for the frame.
 import type { Map as MlMapGl } from 'maplibre-gl';
 import type { Grid } from './geo';
 import { T } from './geo';
@@ -11,10 +12,11 @@ import type { FromTown, ToTown, TownView } from '../systems/fromAbove';
 import { base, q } from './ui';
 import { clearSave, isSave, writeSave, type SaveData, type SaveMessage } from '../systems/save';
 
-export const TOWN = import.meta.env.DEV && location.hostname === 'localhost';
+const HOST = import.meta.env.DEV && location.hostname === 'localhost' ? 'town.localhost' : import.meta.env.MODE === 'trial' && location.hostname.startsWith('test.') ? 'town-' + location.hostname : '';   // (systems/save.ts knows both forms)
+export const TOWN = !!HOST;
 const LOAD = 12.8;         // zoom: the town starts loading (well before it is wanted: it takes a while to build)
 const IN = 0.6;            // metres a screen pixel: closer than this, the map fades into the town
-const PIECE = 'r0c0';
+export const PIECE = 'r0c0';   // the one part of Goa that opens so far (dev.ts shows it)
 
 export function townUnder(o: { map: MlMapGl; grid: Grid; root: HTMLElement; street: () => boolean; saved: () => SaveData | null; keep: (d: SaveData) => void; timing: Record<string, number> }) {
   const { map, grid, root, timing } = o, D = Math.PI / 180;
@@ -28,7 +30,8 @@ export function townUnder(o: { map: MlMapGl; grid: Grid; root: HTMLElement; stre
     return { key: p.p.key, x: p.x, z: p.z, mpp: a.distanceTo(b) / 40, tilt: (90 - map.getPitch()) * D, bearing: map.getBearing() * D };
   };
   const load = (v: TownView) => {
-    const u = new URL(base, location.href.replace('//localhost', '//town.localhost')), goa = new Date(Date.now() + 330 * 60000);
+    const u = new URL(base, location.href), goa = new Date(Date.now() + 330 * 60000);
+    u.hostname = HOST; u.search = ''; u.hash = '';
     for (const k of ['look', 'detail', 'lite', 'api']) { const w = q.get(k); if (w !== null) u.searchParams.set(k, w); }
     u.searchParams.set('at', `${Math.round(v.x)},${Math.round(v.z)}`); u.searchParams.set('h', '0');
     u.searchParams.set('t', String(goa.getUTCHours() * 60 + goa.getUTCMinutes())); u.searchParams.set('pts', String(o.saved()?.points ?? 0)); u.searchParams.set('over', '1');
@@ -39,6 +42,7 @@ export function townUnder(o: { map: MlMapGl; grid: Grid; root: HTMLElement; stre
     addEventListener('message', e => {
       if (e.source !== frame!.contentWindow || e.origin !== u.origin) return; const m = e.data as FromTown | SaveMessage;
       if (m?.vg === 'ready') { ready = true; timing.townReady = Math.round(performance.now()); void warm(); }
+      else if (m?.vg === 'load') far = Math.max(far, m.n * 0.8);
       else if (m?.vg === 'shown') shown?.(m.n);
       else if (m?.vg === 'leave') void leave(m.v);
       else if (m?.vg === 'save') { if (isSave(m.d)) { writeSave(m.d); o.keep(m.d); } }
@@ -47,9 +51,20 @@ export function townUnder(o: { map: MlMapGl; grid: Grid; root: HTMLElement; stre
     });
   };
   const HOME: TownView = { x: 8881, z: 7097, mpp: IN, tilt: 0.7, bearing: 0 };   // the middle of Panjim
-  /** The clouds close in while the town is not there yet (skies.ts draws them), and open onto it. */
+  // the loading screen, while the town is not there yet: Panjim in pictures (taken in the game), and how far along it is.
+  // The game says how far it has loaded (systems/save.ts); getting it on the screen after that is the last fifth. Between
+  // two reports the bar creeps on a little, never past the next one.
+  const wall = document.createElement('div'); wall.id = 'hload'; wall.setAttribute('role', 'status');
+  wall.innerHTML = '<i></i><i></i><i></i><div><b>Loading Panjim</b><p><u></u></p><span>0%</span><button type="button">Back to the map</button></div>'; root.append(wall);
+  const pics = [...wall.querySelectorAll('i')], fill = wall.querySelector('u')!, num = wall.querySelector('span')!; let far = 0, drawn = 0, wallT = 0, since = 0, away = false;
+  const paint = () => {
+    const roof = warmed ? 100 : ready ? 99 : Math.min(80, far + 9), to = warmed ? 100 : Math.max(far, drawn + (roof - drawn) * 0.012); drawn += (to - drawn) * (to - drawn > 1 ? 0.18 : 1);
+    fill.style.transform = `scaleX(${(drawn / 100).toFixed(4)})`; num.textContent = `${Math.floor(drawn)}%`; const k = Math.floor((performance.now() - since) / 6000) % pics.length; pics.forEach((p, n) => p.classList.toggle('on', n === k));
+  };
+  wall.querySelector('button')!.addEventListener('click', () => { away = true; bank(false); map.once('moveend', () => { away = false; }); map.easeTo({ zoom: 11.6, pitch: 45, duration: 900 }); });
+  /** The loading screen comes up while the town is not there yet, and opens onto it. */
   let bankT = 0;
-  const bank = (on: boolean) => { if (on === root.classList.contains('inbank')) return; root.classList.toggle('inbank', on); clearTimeout(bankT); if (on) bankT = window.setTimeout(() => bank(false), 60000); };
+  const bank = (on: boolean) => { if (on === root.classList.contains('inbank')) return; root.classList.toggle('inbank', on); clearTimeout(bankT); clearInterval(wallT); if (on) { bankT = window.setTimeout(() => bank(false), 120000); since = performance.now(); pics.forEach((p, n) => { p.style.backgroundImage = `url(${base}data/goa/load/${n + 1}.webp)`; }); paint(); wallT = window.setInterval(paint, 100); } };
   const tell = (m: ToTown) => frame?.contentWindow?.postMessage(m, '*');
   const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
   /** The town at this view, drawn for a few frames (or `most` ms on, whatever happened). */
@@ -74,13 +89,14 @@ export function townUnder(o: { map: MlMapGl; grid: Grid; root: HTMLElement; stre
     map.jumpTo({ center: [lng, lat], zoom: Math.log2(40075016.686 * Math.cos(lat * D) / (512 * Math.max(IN * 1.18, v.mpp))), pitch: Math.min(75, 90 - v.tilt / D), bearing: v.bearing / D, padding: { top: 0, bottom: 0, left: 0, right: 0 } });
     c.focus(); map.getContainer().classList.remove('later'); await Promise.race([new Promise(r => map.once('idle', r)), wait(700)]);
     root.classList.remove('intown', 'walking'); back.hidden = true; inside = false;
+    if (Math.abs(map.getBearing()) > 1) map.easeTo({ bearing: 0, duration: 700 });   // north up again, whichever way you were looking down there
     await wait(550); tell({ vg: 'sleep' }); moving = false;
   };
   back.addEventListener('click', () => { tell({ vg: 'back' }); });
   const look = () => {
     const z = map.getZoom(), v = z < LOAD || o.street() ? null : mapView(), here = !!v && v.key === PIECE;
-    if (!here || inside || v!.mpp > (warmed ? IN : IN * 1.15)) bank(false); else if (!warmed && v!.mpp < IN * 1.06) bank(true);
-    if (!here || inside || moving) return;
+    if (!here || inside || v!.mpp > (warmed ? IN : IN * 1.15)) bank(false); else if (!warmed && !away && v!.mpp < IN * 1.06) bank(true);
+    if (!here || inside || moving || away) return;
     if (!frame) { if (!map.isMoving()) load(v!); return; }
     if (ready && v!.mpp < IN) void enter();
   };

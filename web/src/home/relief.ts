@@ -22,12 +22,14 @@ export function mul(a: Mat, b: Mat): Mat {
   return o;
 }
 
-/** Where the picture of Goa stops (km on it): cut straight across the land in the north, east and south, with two empty
- *  corners. How much a spot is under the cloud border (1: all of it), and which side of the coast it is on past the picture. */
-const BORDER = `float block(vec2 p, vec2 a, vec2 b) { vec2 d = max(a - p, p - b); return 1.0 - smoothstep(-1.0, 7.0, max(d.x, d.y)); }
-float ashore(vec2 k) { float coast = k.y < 0.0 ? 9.0 + 0.32 * k.y : k.y > 102.0 ? 57.0 + 0.42 * (k.y - 102.0) : k.y * 0.47 + 9.0; return smoothstep(-5.0, 5.0, k.x - coast); }
-float under(vec2 k) { float e = max(1.0 - smoothstep(0.0, 6.0, k.x < 94.8 ? 94.8 - k.x : 0.0), max(1.0 - smoothstep(0.0, 5.0, k.y), 1.0 - smoothstep(0.0, 5.0, 102.4 - k.y)) * ashore(k));
-  return max(e, max(block(k, vec2(58.5, -9.0), vec2(110.0, 11.0)), max(block(k, vec2(77.5, -9.0), vec2(110.0, 24.0)), block(k, vec2(77.5, 91.0), vec2(110.0, 120.0))))); }`;
+/** The land past Goa's border, Maharashtra and Karnataka, dark (tools/build_beyond.py; mlmap.ts lays the same picture): where it lies (km on
+ *  the picture of Goa: west, east, north, south), and its plain colour, which goes on past it. */
+export const BEYOND = { box: [-40, 150, -70, 170], plain: '#1e2b38' };
+const fx = (n: number) => n.toFixed(4), [BW, BE, BN, BS] = BEYOND.box;
+const PAST = `uniform sampler2D beyond; uniform float useBeyond;
+vec4 unseen(vec2 k) {
+  if (useBeyond < 0.5) { float coast = k.y < 0.0 ? 9.0 + 0.44 * k.y : k.y > 102.0 ? 57.0 + 0.51 * (k.y - 102.0) : 94.0; return vec4(0.118, 0.169, 0.22, 1.0) * smoothstep(-1.0, 1.0, k.x - coast); }   // (until it is in)
+  vec2 q = clamp((k - vec2(${fx(BW)}, ${fx(BN)})) / vec2(${fx(BE - BW)}, ${fx(BS - BN)}), 0.001, 0.999); q.y += 0.00520 * q.y * (1.0 - q.y); return texture2D(beyond, q); }`;   // (its rows are spaced as a web map's)
 
 const VS = `attribute vec3 p; attribute vec3 n; attribute vec2 uv; uniform mat4 vp; uniform vec3 eye;
 varying vec2 vUv; varying float vLit; varying float vFar; varying vec2 vKm;
@@ -35,14 +37,14 @@ void main() { vUv = uv; vKm = p.xz; vLit = 0.62 + 0.55 * max(dot(n, normalize(ve
 const FS = `precision highp float; uniform sampler2D tex; uniform vec3 haze; uniform float fogFrom; uniform float fogTo;
 uniform sampler2D shade; uniform float useShade;
 uniform float past; uniform float open; varying vec2 vUv; varying float vLit; varying float vFar; varying vec2 vKm;
-${BORDER}
+${PAST}
 void main() {
-  vec3 white = vec3(0.925, 0.95, 0.97), sea = vec3(0.169, 0.416, 0.545); float far = smoothstep(fogFrom, fogTo, vFar) * 0.85;
-  if (past > 0.5) { gl_FragColor = vec4(mix(mix(sea, white, ashore(vKm)), haze, far), 1.0); return; }   // (the ground past the picture: sea to the west, cloud inland)
+  vec4 b = open > 0.5 ? unseen(vKm) : vec4(0.0); vec3 sea = vec3(0.169, 0.416, 0.545); float far = smoothstep(fogFrom, fogTo, vFar) * 0.85;
+  if (past > 0.5) { gl_FragColor = vec4(mix(sea * (1.0 - b.a) + b.rgb, haze, far), 1.0); return; }   // (the ground past the picture)
   float lit = mix(vLit, 0.3 + 1.4 * texture2D(shade, vUv).r, useShade);   // the 80 m hillshade once it is in, else the mesh's own light
   vec3 c = texture2D(tex, vUv).rgb * lit;
   float edge = smoothstep(0.0, 0.07, min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y)));   // the sheet's edges fade into the haze
-  if (open > 0.5) c = mix(c, white, under(vKm)); else c = mix(c, haze, 1.0 - edge);
+  if (open > 0.5) c = c * (1.0 - b.a) + b.rgb; else c = mix(c, haze, 1.0 - edge);
   gl_FragColor = vec4(mix(c, haze, far), 1.0); }`;
 
 export class Relief {
@@ -55,10 +57,10 @@ export class Relief {
   private prog: WebGLProgram; private count = 0; private idx32 = false;
   private loc: { vp: WebGLUniformLocation; eye: WebGLUniformLocation; haze: WebGLUniformLocation; fogFrom: WebGLUniformLocation; fogTo: WebGLUniformLocation; tex: WebGLUniformLocation; shade: WebGLUniformLocation; useShade: WebGLUniformLocation };
   ready = false;
-  /** The sea runs on past the picture and the cloud border stands round the land (else its edges fade into the haze). */
+  /** The sea and the land past the border run on past the picture (else its edges fade into the haze). */
   open = false; private quad: WebGLBuffer | null = null; private pos: WebGLBuffer | null = null; private ib: WebGLBuffer | null = null;
   private tex: WebGLTexture | null = null;
-  private shadeTex: WebGLTexture | null = null;
+  private shadeTex: WebGLTexture | null = null; private beyondTex: WebGLTexture | null = null;
 
   constructor(readonly cv: HTMLCanvasElement) {
     const gl = (cv.getContext('webgl', { antialias: true, alpha: true, powerPreference: 'low-power' }) ?? cv.getContext('experimental-webgl')) as WebGLRenderingContext | null;
@@ -121,6 +123,14 @@ export class Relief {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, gl.LUMINANCE, gl.UNSIGNED_BYTE, img);
   }
 
+  /** The land past the border (beyond.webp), laid on as it arrives. */
+  setBeyond(img: HTMLImageElement) {
+    const gl = this.gl, t = this.beyondTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  }
+
   /** Drawn height (km) at a spot on the sheet. */
   heightAt(x: number, z: number): number {
     if (!this.rw) return 0;
@@ -138,6 +148,7 @@ export class Relief {
     gl.uniformMatrix4fv(this.loc.vp, false, vp); gl.uniform3fv(this.loc.eye, eye); gl.uniform3fv(this.loc.haze, haze);
     gl.uniform1f(this.loc.fogFrom, fog[0]); gl.uniform1f(this.loc.fogTo, fog[1]);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tex); gl.uniform1i(this.loc.tex, 0);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, this.beyondTex); gl.uniform1i(gl.getUniformLocation(this.prog, 'beyond'), 2); gl.uniform1f(gl.getUniformLocation(this.prog, 'useBeyond'), this.beyondTex ? 1 : 0); gl.activeTexture(gl.TEXTURE0);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.shadeTex ?? this.tex); gl.uniform1i(this.loc.shade, 1); gl.uniform1f(this.loc.useShade, this.shadeTex ? 1 : 0);
     gl.activeTexture(gl.TEXTURE0);
     const lp = gl.getAttribLocation(this.prog, 'p'), past = gl.getUniformLocation(this.prog, 'past'); gl.uniform1f(gl.getUniformLocation(this.prog, 'open'), this.open ? 1 : 0);

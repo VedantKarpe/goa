@@ -2,6 +2,7 @@
 // houses) with the gang standing on the sand. One of them reads out a Goan tip while the progress bar fills as the
 // map downloads and the town is built. Everything is CSS and small inline SVG: no images to wait for.
 import './loader.css';
+import { tellLoad } from '../systems/save';
 
 // Each line is said by the one it suits: 0 the poder (bread man), 1 the nustekann (fish seller), 2 the uncle.
 // Plain and true to the game: no brands, no handles, nothing a visitor could take the wrong way.
@@ -169,14 +170,14 @@ export const loadTimes: [string, number][] = [];
 /** Move the bar (0 to 100) and say what is happening; gives the page a moment to draw it before the next heavy step. */
 export async function loaderStep(pct: number, text?: string) {
   loadTimes.push([text ?? String(pct), Math.round(performance.now())]); (window as unknown as { loadTimes: unknown }).loadTimes = loadTimes;
-  if (bar) bar.style.width = `${Math.max(2, Math.min(100, pct))}%`;
+  tellLoad(pct); if (bar) bar.style.width = `${Math.max(2, Math.min(100, pct))}%`;
   if (text && label) label.textContent = text;
   // a frame to draw the bar; but never wait on it (a tab in the background draws no frames, and would never load)
   await new Promise<void>(r => { let done = false; const go = () => { if (!done) { done = true; r(); } }; requestAnimationFrame(() => setTimeout(go, 0)); setTimeout(go, 50); });
 }
 
 /** Just the bar (while downloading: no pause). */
-export function loaderBar(pct: number) { if (bar) bar.style.width = `${Math.max(2, Math.min(100, pct))}%`; }
+export function loaderBar(pct: number) { tellLoad(pct); if (bar) bar.style.width = `${Math.max(2, Math.min(100, pct))}%`; }
 
 export function hideLoader() {
   clearInterval(tipT);

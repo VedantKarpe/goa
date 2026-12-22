@@ -5,6 +5,7 @@ export class Input {
   // fingers on the screen, each doing one thing at once: the first on the left part walks (a joystick where it
   // landed), any other finger turns and tilts the view, so you can walk and look round together
   private fingers = new Map<number, { kind: 'move' | 'look'; x0: number; y0: number; x: number; y: number }>();
+  private pinch: { a: number; b: number; d: number } | null = null; private downAt = 0;   // two fingers put down together: zoom
   private stick = document.getElementById('stick');
   btnTurn = 0;            // -1 / +1 while a turn button is held
   turnDelta = 0;          // radians of turn from dragging since last read
@@ -28,7 +29,12 @@ export class Input {
       // a mouse drag with any button turns (left-right) and tilts (up-down) the view; a finger walks the child
       if (e.pointerType === 'mouse') { this.drag = { x: e.clientX, y: e.clientY }; el.setPointerCapture(e.pointerId); }
       else {
-        const moving = [...this.fingers.values()].some(f => f.kind === 'move');
+        const [first] = this.fingers.entries();
+        if (this.fingers.size === 1 && e.timeStamp - this.downAt < 250 && Math.hypot(first[1].x - first[1].x0, first[1].y - first[1].y0) < 14) {
+          this.pinch = { a: first[0], b: e.pointerId, d: Math.hypot(e.clientX - first[1].x, e.clientY - first[1].y) }; first[1].kind = 'look'; if (this.stick) this.stick.style.display = 'none';
+        }
+        if (!this.fingers.size) this.downAt = e.timeStamp;
+        const moving = !!this.pinch || [...this.fingers.values()].some(f => f.kind === 'move');
         const kind = !moving && e.clientX < innerWidth * 0.5 ? 'move' : 'look';
         this.fingers.set(e.pointerId, { kind, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY });
         el.setPointerCapture(e.pointerId);
@@ -39,6 +45,11 @@ export class Input {
       if (this.drag) { this.turnDelta += (e.clientX - this.drag.x) * 0.007; this.tiltDelta += (e.clientY - this.drag.y) * 0.004; this.drag.x = e.clientX; this.drag.y = e.clientY; }
       const f = this.fingers.get(e.pointerId);
       if (f) {
+        if (this.pinch) {
+          f.x = e.clientX; f.y = e.clientY; const a = this.fingers.get(this.pinch.a), b = this.fingers.get(this.pinch.b);
+          if (a && b) { const d = Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)); this.zoomDelta += Math.log(d / Math.max(20, this.pinch.d)) / 0.139; this.pinch.d = d; }
+          return;
+        }
         if (f.kind === 'look') { this.turnDelta += (e.clientX - f.x) * 0.008; this.tiltDelta += (e.clientY - f.y) * 0.005; }
         f.x = e.clientX; f.y = e.clientY;
         if (f.kind === 'move' && this.stick) {
@@ -50,7 +61,7 @@ export class Input {
     const up = (e: PointerEvent) => {
       if (this.drag && e.pointerType === 'mouse') this.drag = null;
       const f = this.fingers.get(e.pointerId);
-      if (f) { this.fingers.delete(e.pointerId); if (f.kind === 'move' && this.stick) { this.stick.style.display = 'none'; (this.stick.firstElementChild as HTMLElement).style.transform = ''; } }
+      if (f) { this.fingers.delete(e.pointerId); if (this.pinch) { this.pinch = null; this.fingers.clear(); } if (f.kind === 'move' && this.stick) { this.stick.style.display = 'none'; (this.stick.firstElementChild as HTMLElement).style.transform = ''; } }
     };
     // (a click no longer hands the mouse to the camera: it vanished until Esc, and the buttons and map could not be
     // used; dragging turns and tilts the view instead)
