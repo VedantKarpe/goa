@@ -72,14 +72,20 @@ export const REAL = NEW_LOOK && (!q.includes('look=paint') || q.includes('look=p
  *  coloured (blue-violet) shade in place of grey, saturated turquoise water with painted white foam along the shore, and
  *  a brighter, more colourful grade. ?look=real shows the realistic look it grew from. */
 export const PAINTED = REAL && !q.includes('look=real');
-if (PAINTED) THREE.ShaderChunk.lights_lambert_pars_fragment = THREE.ShaderChunk.lights_lambert_pars_fragment.replace(
+/** The clear look (22 December 2026, after the user's city-builder picture): the same town in crisp, natural light. Real
+ *  December sun and sharp shadows, true tile and plaster colours, a compound round every house. In development and the
+ *  test version until it is approved; ?look=painted shows the painted look, ?look=clear this one anywhere. */
+export const CLEAR = PAINTED && !q.includes('look=painted') && (import.meta.env.DEV || import.meta.env.MODE === 'trial' || q.includes('look=clear'));
+if (PAINTED && !CLEAR) THREE.ShaderChunk.lights_lambert_pars_fragment = THREE.ShaderChunk.lights_lambert_pars_fragment.replace(
   'float dotNL = saturate( dot( geometryNormal, directLight.direction ) );',
   'float dotNL = saturate( dot( geometryNormal, directLight.direction ) ); dotNL = mix( dotNL, smoothstep( 0.02, 0.32, dotNL ), 0.75 );');   // soft toon bands: lit or in shade, with a gentle gradient between
 /** Phones and weak GPUs: the look without the costly occlusion pass. */
 /** The light look: only when asked for in the link (?lite). The game always draws at full quality, phones too. */
 export const LIGHT = q.includes('lite');
 /** The one-street close-up detail pilot (Fontainhas, areas/streetDetail.ts): behind a flag until it is approved. */
-export const STREET_DETAIL = /[?&]detail=street(&|$)/.test(location.search);
+// (the test version: on for computers, and for phones that say they have 6 GB or more; ?detail=street or ?detail=light choose)
+const PHONE = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent)), MEM = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+export const STREET_DETAIL = /[?&]detail=street(&|$)/.test(q) || (import.meta.env.MODE === 'trial' && !/[?&]detail=(light|off|plain)(&|$)/.test(q) && (PHONE ? (MEM ?? 0) >= 6 : (MEM ?? 8) >= 4));
 /** (the pilot) Is the camera up high (the reel's view, 45 m or more over the child)? main.ts sets it every frame; the
  *  detail is then drawn out to the edge of that view instead of only near the child. */
 export const detailView = { high: false };
@@ -131,7 +137,7 @@ export class Look {
     if (!LIGHT && (REAL ? !q.includes('ao=off') : q.includes('ao'))) {   // the soft corner shadows: desktops (the first thing dropped when frames run slow)
       this.ao = new GTAOPass(scene, camera, 1, 1);
       this.ao.updateGtaoMaterial({ radius: 2.2, distanceExponent: 1.4, thickness: 1.5, scale: 1.0, samples: 8 });
-      this.ao.blendIntensity = PAINTED ? 0.45 : REAL ? 0.75 : 0.85;
+      this.ao.blendIntensity = CLEAR ? 0.8 : PAINTED ? 0.45 : REAL ? 0.75 : 0.85;
       if (REAL) {
         this.aoFromDepth = true;   // the corner shadows from the game's own depth (normals rebuilt from it), not a second drawing of the whole town
         // and worked out at half the pixels with fewer samples: soft shadows need no more, and the full pass cost two thirds of a frame
@@ -157,6 +163,7 @@ export class Look {
       const u = this.paint.uniforms; u.ink.value = 0; u.sat.value = 0.9; u.con.value = 0.35; u.vig.value = 0.35;
       u.tint.value.set(1.0, 0.98, 0.93); u.lift.value.set(0.012, 0.012, 0.016);
       if (PAINTED) { u.sat.value = 1.12; u.con.value = 0.1; u.vig.value = 0.12; u.tint.value.set(1.04, 1.01, 0.95); u.lift.value.set(0.035, 0.03, 0.045); }   // bright and cheerful but soft (1.25 / 0.2 burnt the roofs on phones), the shade lifted and a little violet
+      if (CLEAR) { u.sat.value = 0.98; u.con.value = 0.32; u.vig.value = 0.1; u.tint.value.set(1.16, 1.12, 1.06); u.lift.value.set(0.004, 0.006, 0.014); }   // natural colour, solid darks: the light does the work
     }
   }
 
@@ -196,7 +203,8 @@ export class Look {
       fc.setRGB(0.22 - dark * 0.12, 0.42 - dark * 0.28, 0.9 - dark * 0.62);
       if (this.dome) fc.lerp(new THREE.Color(0.6 - dark * 0.5, 0.74 - dark * 0.6, 0.94 - dark * 0.66), Math.min(1, dusk * 1.6)).lerp(new THREE.Color(0.95, 0.6, 0.48), dusk * 0.75);
     }
-    this.renderer.toneMappingExposure = 1.0 - dark * 0.4 - this.wet * 0.12;
+    this.renderer.toneMappingExposure = 1.0 - dark * (CLEAR ? 0.12 : 0.4) - this.wet * 0.12;
+    if (CLEAR && this.paint) { const u = this.paint.uniforms; u.con.value = 0.32 - 0.16 * dark; u.lift.value.set(0.004 + 0.006 * dark, 0.006 + 0.010 * dark, 0.014 + 0.026 * dark); }   // the night's darks stay open and blue
     if (this.wet > 0) {   // the monsoon: a low grey sky, the haze closing in grey
       const grey = new THREE.Color(0.42 - dark * 0.35, 0.46 - dark * 0.38, 0.5 - dark * 0.4);
       if (this.scene.fog) (this.scene.fog as THREE.Fog).color.lerp(grey, 0.7 * this.wet);

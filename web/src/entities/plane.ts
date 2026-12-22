@@ -2,33 +2,17 @@
 // like. It steers like the car (push the way you want to go), climbs over the hills on its own, and goes twice as fast
 // with Shift. Landing finds the nearest open ground under it.
 import * as THREE from 'three';
+import { planeBody } from './planeBody';
 
 type Phase = 'up' | 'cruise' | 'down';
 
 function plane(): THREE.Group {
-  const g = new THREE.Group();
-  const white = new THREE.MeshLambertMaterial({ color: 0xf6f3ec }), teal = new THREE.MeshLambertMaterial({ color: 0x1f9e95 });
-  const yellow = new THREE.MeshLambertMaterial({ color: 0xf2c230 }), glass = new THREE.MeshLambertMaterial({ color: 0x29445a }), dark = new THREE.MeshLambertMaterial({ color: 0x2b2b2b });
-  const add = (geo: THREE.BufferGeometry, m: THREE.Material) => { const o = new THREE.Mesh(geo, m); o.castShadow = true; g.add(o); return o; };
-  // along +x (nose forward), wings across z, the high wing of a little Cessna-like plane, a teal and yellow stripe
-  add(new THREE.CylinderGeometry(0.75, 0.35, 8.5, 10).rotateZ(Math.PI / 2).translate(-0.6, 0, 0), white);   // fuselage, tapering to the tail
-  add(new THREE.CylinderGeometry(0.78, 0.78, 1.6, 10).rotateZ(Math.PI / 2).translate(2.4, 0, 0), teal);
-  add(new THREE.CylinderGeometry(0.8, 0.8, 0.35, 10).rotateZ(Math.PI / 2).translate(1.4, 0, 0), yellow);
-  add(new THREE.SphereGeometry(0.78, 10, 8).scale(0.8, 1, 1).translate(3.3, 0, 0), white);                  // the nose
-  add(new THREE.BoxGeometry(1.5, 0.6, 1.3).translate(1.8, 0.65, 0), glass);                                   // the cabin windows
-  add(new THREE.BoxGeometry(1.6, 0.12, 11).translate(1.4, 1.0, 0), white);                                    // the wing
-  for (const s of [-1, 1]) add(new THREE.BoxGeometry(1.62, 0.13, 1.2).translate(1.4, 1.0, s * 4.9), teal);    // wing tips
-  for (const s of [-1, 1]) add(new THREE.CylinderGeometry(0.05, 0.05, 2.2, 5).rotateX(s * 0.75).translate(1.4, 0.2, s * 0.8), dark);   // struts
-  add(new THREE.BoxGeometry(1.1, 0.08, 3.6).translate(-4.4, 0.2, 0), white);                                  // tailplane
-  add(new THREE.BoxGeometry(1.2, 1.6, 0.1).translate(-4.5, 0.9, 0), teal);                                    // fin
-  for (const s of [-1, 1]) add(new THREE.CylinderGeometry(0.28, 0.28, 0.18, 10).rotateX(Math.PI / 2).translate(1.6, -1.05, s * 1.1), dark);   // wheels
-  add(new THREE.CylinderGeometry(0.22, 0.22, 0.15, 10).rotateX(Math.PI / 2).translate(3.0, -1.05, 0), dark);
-  const prop = add(new THREE.BoxGeometry(0.08, 2.4, 0.22).translate(0, 0, 0), dark); prop.position.set(3.95, 0, 0); prop.name = 'prop';
+  const g = planeBody();
   // its lights, lit at dusk and at night: red on the left wing tip, green on the right, a white strobe on the tail and a
   // landing light in the nose with its beam (glows, not lamps: nothing else in the scene has to be redrawn for them)
   const lights = new THREE.Group(); lights.name = 'lights'; lights.visible = false; g.add(lights);
   const glow = (hex: number, x: number, y: number, z: number, size: number, name = '') => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW, color: hex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true })); sp.position.set(x, y, z); sp.scale.setScalar(size); sp.name = name; lights.add(sp); return sp; };
-  glow(0xff2a2a, 1.4, 1.0, -5.6, 2.4); glow(0x2aff5a, 1.4, 1.0, 5.6, 2.4); glow(0xffffff, -5.0, 1.8, 0, 3, 'strobe'); glow(0xfff4d8, 3.9, -0.2, 0, 2.2);
+  glow(0xff2a2a, 1.0, 1.18, -5.6, 2); glow(0x2aff5a, 1.0, 1.18, 5.6, 2); glow(0xffffff, -4.7, 1.9, 0, 3, 'strobe'); glow(0xfff4d8, 3.9, -0.2, 0, 2.2);
   const beam = new THREE.Mesh(new THREE.ConeGeometry(7, 40, 20, 1, true).translate(0, -20, 0).rotateZ(Math.PI / 2 - 0.32).translate(4, -0.4, 0),
     new THREE.MeshBasicMaterial({ color: 0xfff1c8, transparent: true, opacity: 0.08, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
   beam.name = 'beam'; lights.add(beam);
@@ -125,7 +109,7 @@ export class Plane {
     const pitch = this.phase === 'up' ? 0.18 : this.phase === 'down' ? -0.08 : this.climb * 0.2;
     this.obj.position.set(this.x, this.y + 1.8, this.z);
     this.obj.rotation.set(0, 0, 0); this.obj.rotateY(-this.h); this.obj.rotateX(this.bank); this.obj.rotateZ(pitch);
-    const prop = this.obj.getObjectByName('prop')!; prop.rotation.x += dt * (20 + Math.min(130, this.speed));
+    const prop = this.obj.getObjectByName('prop')!; prop.rotation.x += dt * (20 + Math.min(130, this.speed)); const spin = Math.min(1, this.speed / 45); for (const c of prop.children) c.name === 'blur' ? ((c as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = spin : c.visible = spin < 0.98 || c === prop.children[0];   // (turning fast the blades are only a blur)
     return msg;
   }
 }

@@ -5,7 +5,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { Ground, T, type PanjimData } from './data';
 import type { BuildingIndex, Building } from './buildings';
 import type { StreetIndex } from './roads';
-import { NEW_LOOK, REAL } from './look';
+import { NEW_LOOK, REAL, CLEAR } from './look';
+import { leaves } from './leaves';
 import { modelGeo, modelCards } from './models';
 import { seaDistance, BEACH_WIDTH } from './beachSand';
 import { hasCountry, saltAt, farmAt, saltScenery, saltHeapGeo, saltBunds } from './country';
@@ -67,9 +68,16 @@ function emptyLike(g: THREE.BufferGeometry): THREE.BufferGeometry {
   return e;
 }
 
+/** (the clear look) A leaf's real green: deeper and greyer than the painted one. And how much of a crown is in flower. */
+const muted = (hex: number) => new THREE.Color(hex).offsetHSL(-0.012, -0.1, -0.045).getHex();
+let bloomShare = 0;
+
 function clump(r: number, x: number, y: number, z: number, hex: number, sy = 0.94): THREE.BufferGeometry {
   if (FAR && ++farN > 2) return emptyLike(clump0());
   if (FAR) r *= 1.3;
+  if (CLEAR && DET && !FAR) return leaves(r, x, y, z, muted(hex), Math.round(26 * r * r * (sy < 0.8 ? 0.8 : 1)), 0.44, x * 3.1 + y * 7.7 + z * 5.3 + 1, sy, bloomShare, 0xd2472a);   // real leaf sprays close by
+  if (CLEAR && !FAR) return leaves(r, x, y, z, muted(hex), Math.round(7 * r * r), 0.85, x * 3.1 + y * 7.7 + z * 5.3 + 1, sy, bloomShare, 0xd2472a);   // fewer, bigger sprays further off
+  if (CLEAR) hex = muted(hex);
   const g = new THREE.IcosahedronGeometry(r, DET).scale(1.08, sy, 1.08).toNonIndexed(), p = g.attributes.position, c = new THREE.Color(hex), a = new Float32Array(p.count * 3);   // (phones: twenty faces a clump, not eighty: a whole wood in view from the plane)
   if (REAL) for (let i = 0; i < p.count; i++) {   // a rough, leafy outline: each point pushed in or out (the same amount wherever faces share it)
     const h = Math.abs(Math.sin(Math.round(p.getX(i) * 7 + x * 3) * 12.9898 + Math.round(p.getY(i) * 7 + y * 3) * 78.233 + Math.round(p.getZ(i) * 7 + z * 3) * 37.719) * 43758.5453) % 1;
@@ -219,6 +227,10 @@ function coconutModel(): { wood: THREE.BufferGeometry; cards: THREE.BufferGeomet
   const [hi, lo, far] = [2, 1, 0].map(l => modelGeo(`coconut_v0_l${l}`));
   const [chi, clo, cfar] = [2, 1, 0].map(l => modelCards(`coconut_v0_l${l}`));
   if (!hi || !lo || !far || !chi || !clo || !cfar) return null;
+  if (CLEAR) for (const c of [chi, clo, cfar]) {   // the crown lit as one soft round shape, not each card by its own tilt (half of them came out black)
+    const p = c.geo.attributes.position, n = c.geo.attributes.normal; c.geo.computeBoundingBox(); const b = c.geo.boundingBox!, mx = (b.min.x + b.max.x) / 2, my = b.min.y + (b.max.y - b.min.y) * 0.25, mz = (b.min.z + b.max.z) / 2;
+    for (let i = 0; i < p.count; i++) { const x = p.getX(i) - mx, y = p.getY(i) - my + 1.2, z = p.getZ(i) - mz, L = Math.hypot(x, y * 1.6, z) || 1; n.setXYZ(i, x / L, y * 1.6 / L, z / L); } n.needsUpdate = true;
+  }
   lo.userData.hi = hi; lo.userData.far = far; clo.geo.userData.hi = chi.geo; clo.geo.userData.far = cfar.geo;
   return { wood: lo, cards: clo.geo, map: clo.map };
 }
@@ -242,6 +254,7 @@ function duneGeo(): THREE.BufferGeometry {
 
 /** A flowering bush: bougainvillea pink or hibiscus red over green. */
 function bushGeo(): THREE.BufferGeometry {
+  if (CLEAR) return mergeGeometries([leaves(1.0, 0, 0.75, 0, 0x4a7032, 70, 0.3, 3, 0.8, 0.2, 0xc83a78), leaves(0.7, 0.8, 0.55, 0.3, 0x5a7a36, 40, 0.28, 9, 0.8, 0.15, 0xc83a78)])!;
   const g1 = tinted(new THREE.IcosahedronGeometry(1.3, 0).scale(1.2, 0.8, 1.2).translate(0, 0.9, 0), 0x3f7030).toNonIndexed();
   const g2 = tinted(new THREE.IcosahedronGeometry(0.8, 0).translate(0.5, 1.4, 0.3), 0xd8407a).toNonIndexed();
   return mergeGeometries([g1, g2])!;
@@ -251,6 +264,10 @@ function bushGeo(): THREE.BufferGeometry {
 function rainTreeGeo(crown: number, bloom: number): THREE.BufferGeometry {
   const parts = [tinted(new THREE.CylinderGeometry(0.7, 1.1, 7, 7).translate(0, 3.5, 0), 0x4a3a2c).toNonIndexed()];
   for (const a of [0.6, 2.7, 4.6]) parts.push(tinted(new THREE.CylinderGeometry(0.35, 0.55, 5, 6).rotateZ(0.7).rotateY(a).translate(Math.cos(a) * 1.4, 8, -Math.sin(a) * 1.4), 0x4a3a2c).toNonIndexed());
+  if (CLEAR) {   // the same umbrella; a gulmohar's flowers scattered over all of it
+    bloomShare = bloom === 0xe0482a ? 0.42 : 0; for (let k = 0; k < 14; k++) { const a = k * 2.399, d = k === 0 ? 0 : 2.4 + (k % 4) * 1.7; parts.push(clump(2.5 + (k % 2) * 0.6, Math.cos(a) * d, 10.8 + (k % 3) * 0.5 - d * 0.12, Math.sin(a) * d, new THREE.Color(crown).multiplyScalar(k % 2 ? 1 : 0.85).getHex(), 0.72)); }
+    bloomShare = 0; return mergeGeometries(parts)!;
+  }
   if (REAL) {   // the rain tree's wide umbrella, as many leafy clumps (flowering ones mixed in on a gulmohar)
     for (let k = 0; k < 12; k++) { const a = k * 2.399, d = k === 0 ? 0 : 2.6 + (k % 3) * 2.0, col = bloom !== crown && k % 3 === 0 ? bloom : k % 2 ? crown : new THREE.Color(crown).multiplyScalar(0.82).getHex();
       parts.push(clump(3.0 + (k % 2) * 0.7, Math.cos(a) * d, 10.8 + (k % 3) * 0.5 - d * 0.12, Math.sin(a) * d, col, 0.7)); }
@@ -444,7 +461,7 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
   };
   // coconut palms: the Blender one where it loaded (its trunk, then its fronds), else the drawn one
   const coco = NEW_LOOK ? coconutModel() : null;
-  const frondMat = coco ? nearTreeMaterial(new THREE.MeshLambertMaterial({ vertexColors: true, map: coco.map, alphaTest: 0.35 })) : null;
+  const frondMat = coco ? nearTreeMaterial(new THREE.MeshLambertMaterial({ vertexColors: true, map: coco.map, alphaTest: 0.35, ...(CLEAR ? { color: new THREE.Color(1.75, 1.7, 1.35) } : {}) })) : null;
   const palms = function* (list: ([number, number] | [number, number, number])[], scale: [number, number]) {
     if (coco && frondMat) { yield* place(coco.wood, list, scale, false); yield* place(coco.cards, list, scale, true, frondMat); }
     else yield* place(NEW_LOOK ? palmLevels() : palmGeo(), list, scale);
@@ -579,4 +596,9 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
       farG.add(mesh); yield;
     } }
   return group;
+}
+
+/** The broadleaf trees of a yard, for the compounds (plots.ts): two mangoes' and jackfruits' greens and a yellowing one. */
+export function yardTrees(coarse: boolean): THREE.BufferGeometry[] {
+  DET = coarse ? 0 : 1; const k = [leafyGeo(0x55803a), mangoGeo(), leafyGeo(0x83903a)]; DET = 1; return k;
 }

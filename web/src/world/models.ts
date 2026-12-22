@@ -1,6 +1,7 @@
 // The Blender models (exported by tools/blender_export_glb.py): loaded once, their many parts merged into one mesh
 // per material so each copy in the world costs only a few draw calls.
 import * as THREE from 'three';
+import { clearModel } from './facade';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
@@ -36,9 +37,10 @@ async function loadOne(name: ModelName): Promise<THREE.Group> {
   gltf.scene.traverse(o => {
     const m = o as THREE.Mesh; if (!m.isMesh) return;
     const mats = Array.isArray(m.material) ? m.material : [m.material];
-    const geo = m.geometry.clone().applyMatrix4(m.matrixWorld);
+    let geo: THREE.BufferGeometry = m.geometry.clone().applyMatrix4(m.matrixWorld);
     const textured = mats.length === 1 && !!cutoutMap(mats[0]);   // (a textured part, as the casuarina's needle cards: its uv kept)
     for (const k of [textured ? '' : 'uv', 'uv1', 'tangent']) if (k && geo.attributes[k]) geo.deleteAttribute(k);
+    if (!geo.attributes.normal) { const flat = geo.index ? geo.toNonIndexed() : geo; flat.computeVertexNormals(); const N = flat.attributes.normal; for (let i = 0; i < N.count; i++) if (!(N.getX(i) ** 2 + N.getY(i) ** 2 + N.getZ(i) ** 2 > 0.5)) N.setXYZ(i, 0, 1, 0); geo = flat; }   // (sent without normals, a third of the size: every face is flat)
     if (geo.attributes.color) toRGB(geo);   // a model painted in Blender (weathered stone): its own colours are kept
     if (mats.length === 1) { const a = byMat.get(mats[0]) ?? []; a.push(geo.index ? geo.toNonIndexed() : geo); byMat.set(mats[0], a); }
     else for (const gr of geo.groups) {
@@ -64,7 +66,7 @@ async function loadOne(name: ModelName): Promise<THREE.Group> {
     for (const k of Object.keys(merged.attributes)) if (!['position', 'normal', 'color'].includes(k)) merged.deleteAttribute(k);
     (glow ? glowing : painted).push(merged);
   }
-  if (painted.length) { const m = new THREE.Mesh(mergeGeometries(painted)!, new THREE.MeshLambertMaterial({ vertexColors: true })); m.castShadow = true; out.add(m); }
+  if (painted.length) { const m = new THREE.Mesh(mergeGeometries(painted)!, clearModel(new THREE.MeshLambertMaterial({ vertexColors: true }), name === 'church' ? 0.5 : 0)); m.castShadow = true; out.add(m); }
   if (glowing.length) out.add(new THREE.Mesh(mergeGeometries(glowing)!, new THREE.MeshBasicMaterial({ vertexColors: true })));
   for (const c of cards) { c.castShadow = true; c.userData.cards = true; out.add(c); }
   return out;

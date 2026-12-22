@@ -1,6 +1,6 @@
 // Streets and footpaths: ribbons laid on the ground (bridges held level above the water), each kind merged into one
 // mesh. Also the lookup used to keep the streets walkable and to stand people and vehicles on bridges.
-import { NEW_LOOK } from './look';
+import { NEW_LOOK, CLEAR } from './look';
 import * as THREE from 'three';
 import { Ground, T, pts, bridgeProfiles, type PanjimData, RAW_GROUND } from './data';
 
@@ -9,9 +9,10 @@ const ATAL_LANE = 8.5;
 import { wear } from './wear';
 import { LazyChunks } from './lazy';
 import { slicer } from './slice';
+import { Corners } from './roadCorners';
 
 const ROAD_K = 1.0;                 // streets are drawn at their mapped width (the houses are cut back to it)
-export interface Seg { ax: number; az: number; bx: number; bz: number; half: number; deck: number | null; deckAt?: (X: number, Z: number) => number }
+export interface Seg { ax: number; az: number; bx: number; bz: number; half: number; deck: number | null; deckAt?: (X: number, Z: number) => number; wallAt?: (X: number, Z: number) => boolean }   // (wallAt: walls on it you can't walk through)
 type Deck = number | null | ((s: number) => number);
 
 /** Points every `step` metres along a line of world points. */
@@ -50,7 +51,7 @@ function kerbMesh(P: number[], I: number[], U: number[], Tn: number[]): THREE.Me
   const mat = kerbMat = new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 });
   mat.onBeforeCompile = sh => {
     sh.vertexShader = 'attribute float along; attribute float tone; varying float vAlong; varying float vTone;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvAlong = along; vTone = tone;');
-    sh.fragmentShader = 'varying float vAlong; varying float vTone;\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= mod(vAlong, 2.0) < 1.0 ? mix(vec3(0.09, 0.09, 0.1), vec3(0.78, 0.16, 0.12), vTone) : vec3(0.96, 0.95, 0.92);');
+    sh.fragmentShader = 'varying float vAlong; varying float vTone;\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= mod(vAlong, 2.0) < 1.0 ? mix(vec3(0.09, 0.09, 0.1), vec3(0.78, 0.16, 0.12), min(vTone, 1.0)) : vec3(0.96, 0.95, 0.92);\nif (vTone > 1.5) diffuseColor.rgb = vec3(0.56, 0.55, 0.52);');
   };
   mat.customProgramCacheKey = () => 'kerb';
   const m = new THREE.Mesh(geo, mat); m.receiveShadow = true; m.renderOrder = 4; return m;
@@ -121,7 +122,15 @@ export function buildRoads(d: PanjimData, g: Ground): { group: THREE.Group; segs
 /** The same, in small steps (it pauses at each `yield`): a neighbouring piece is built a few milliseconds a frame. */
 /** What every part of one map's roads needs, worked out once a map: the grid of road lines, the paired halves of the
  *  divided roads, the bridges' profiles. */
-interface Prep { grid: Map<number, [number, number, number, number, number, number][]>; pair: Map<number, { D: number; side: number }>; profiles: ReturnType<typeof bridgeProfiles>; plazas: Plaza[]; cap: Map<number, number> }
+interface Prep { grid: Map<number, [number, number, number, number, number, number][]>; pair: Map<number, { D: number; side: number }>; profiles: ReturnType<typeof bridgeProfiles>; plazas: Plaza[]; cap: Map<number, number>; corners: Corners | null }
+/** A street's drawn width, and what stands beside it: `pr` a real dual carriageway's other half, `one` the other half of one ordinary road. */
+function drawnWidth(d: PanjimData, ri: number, pair: Prep['pair'], cap: Prep['cap']) {
+  const [, w, flags] = d.r[ri], pq = pair.get(ri), bridge = (flags & 1) !== 0, one = !!pq && pq.D < 13, pr = one ? undefined : pq;
+  return Math.min(cap.get(ri) ?? Infinity, (flags & 8) ? ATAL_LANE : bridge ? w * 1.15 : one ? Math.max(5, pq!.D * 1.02) : pr ? Math.max(6.5, Math.min(w * ROAD_K, pr.D - MEDIAN)) : w * ROAD_K);
+}
+const MEDIAN = 1.8;
+/** Is this spot on a rounded corner's ground? (the clear look; false before the map's roads are laid) */
+export const onCorner = (d: PanjimData, x: number, z: number, pad?: number) => preps.get(d)?.corners?.at(x, z, pad) ?? false;
 
 /** A square or promenade (tools/plaza_tags.py: a closed highway=pedestrian area in OpenStreetMap), in metres. */
 interface Plaza { q: [number, number][]; x0: number; z0: number; x1: number; z1: number }
@@ -204,7 +213,12 @@ function* prepSteps(d: PanjimData, g: Ground): Generator<void, Prep> {
   const MED = 1.8;   // the median: a raised kerb with a planted strip down the middle
   // the halves are narrower now: the check for 'is this spot on another road' uses their new widths
   for (const cell of grid.values()) for (const sg of cell) { const pr = pair.get(sg[5]); if (pr) sg[4] = Math.min(sg[4], Math.max(6.5, pr.D - MED) / 2); }
-  const pp: Prep = { grid, pair, profiles, plazas, cap }; preps.set(d, pp); return pp;
+  let corners: Corners | null = null;
+  if (CLEAR) {
+    for (const cell of grid.values()) for (const sg of cell) sg[4] = drawnWidth(d, sg[5], pair, cap) / 2; yield;   // (every width as it is drawn)
+    corners = yield* new Corners().fill(d, ri => [drawnWidth(d, ri, pair, cap), pair.get(ri)?.side ?? 0]);
+  }
+  const pp: Prep = { grid, pair, profiles, plazas, cap, corners }; preps.set(d, pp); return pp;
 }
 
 /** Which part of the roads to build: some roads and footpaths only (the rest left out), and whether to give the street
@@ -227,12 +241,12 @@ export function* roadSteps(d: PanjimData, g: Ground, part: RoadPart = {}): Gener
       for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) n += houses.get((cx + a) * 65536 + cz + b) ?? 0; }
     return m > 0 && n / m < 45;   // a village or open country: under ~45 houses in the 300 m square round each point (a town centre has 100+)
   };
-  const { grid, pair, profiles, plazas, cap } = preps.get(d) ?? (yield* prepSteps(d, g)), C = 25;
-  const onOther = (x: number, z: number, self: number) => {
+  const { grid, pair, profiles, plazas, cap, corners } = preps.get(d) ?? (yield* prepSteps(d, g)), C = 25;
+  const onOther = (x: number, z: number, self: number, pad = -0.3) => {
     for (const [ax, az, bx, bz, h, ri] of grid.get(Math.floor(x / C) * 65536 + Math.floor(z / C)) ?? []) {
       if (ri === self) continue;
       const vx = bx - ax, vz = bz - az, L2 = vx * vx + vz * vz || 1, t = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / L2));
-      if (Math.hypot(ax + vx * t - x, az + vz * t - z) < h - 0.3) return true;
+      if (Math.hypot(ax + vx * t - x, az + vz * t - z) < h + pad) return true;
     }
     return false;
   };
@@ -248,7 +262,7 @@ export function* roadSteps(d: PanjimData, g: Ground, part: RoadPart = {}): Gener
   const MED = 1.8;   // the median: a raised kerb with a planted strip down the middle
   const redKerb = (ni: number) => ni >= 0 && /Jack de Sequeira|Bandodkar/i.test(d.names[ni] ?? '');   // Miramar's red-and-white kerbs
   let ri = -1;
-  for (const [f, w, flags, cls, nameI, lanes = 0] of d.r) {
+  for (const [f, , flags, cls, nameI, lanes = 0] of d.r) {
     ri++; if (ri % 8 === 7) yield;
     const line = pts(f).map(([x, y]) => [x * T, y * T] as [number, number]);
     if (line.length < 2) continue;
@@ -257,7 +271,7 @@ export function* roadSteps(d: PanjimData, g: Ground, part: RoadPart = {}): Gener
     const pq = pair.get(ri), bridge = (flags & 1) !== 0;
     const one = !!pq && pq.D < 13;            // the two halves of one ordinary road (OSM splits some): meet in the middle, a broken centre line
     const pr = one ? undefined : pq;          // a real dual carriageway: a median between the halves
-    const width = (d.r[ri][6] = Math.min(cap.get(ri) ?? Infinity, (flags & 8) ? ATAL_LANE : bridge ? w * 1.15 : one ? Math.max(5, pq!.D * 1.02) : pr ? Math.max(6.5, Math.min(w * ROAD_K, pr.D - MED)) : w * ROAD_K));   // (cap: no wider than the ground beside a square)   // the drawn width, kept for the traffic lanes and parked cars   // a half of a divided road fits beside its other half
+    const width = d.r[ri][6] = drawnWidth(d, ri, pair, cap);   // (cap: no wider than the ground beside a square)   // the drawn width, kept for the traffic lanes and parked cars   // a half of a divided road fits beside its other half
     // a bridge is held level: at the height of the higher of its two ends, and never lower than 5 m over the water
     const prof = bridge ? profiles.get(f) ?? null : null;
     const deck: Deck = prof, shift = (k: number): Deck => (prof ? (s: number) => prof(s) + k : null);
@@ -293,14 +307,15 @@ export function* roadSteps(d: PanjimData, g: Ground, part: RoadPart = {}): Gener
     const main = cls <= 7, oneway = (flags & 4) !== 0, round = (flags & 2) !== 0;
     if (draw && main && !round && width >= 6) {
       const L = lanes > 0 ? lanes : oneway ? (cls <= 3 ? 2 : 1) : cls <= 1 ? 4 : 2, lw = width / L;
+      const byCorner = (a: [number, number], b: [number, number], off: number) => { if (!corners || Math.abs(off) < 1) return false; const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, k = Math.sign(off) * 0.75 / L, nx = -(b[1] - a[1]) * k, nz = (b[0] - a[0]) * k; return corners.at(a[0] + nx, a[1] + nz) || corners.at(b[0] + nx, b[1] + nz); };   // (an edge line stops where the kerb turns away)
       const broken = (off: number) => { const pl = resample(offsetLine(line, off), 1.5); for (let i = 0; i + 2 < pl.length; i += 5) if (!onOther((pl[i][0] + pl[i + 2][0]) / 2, (pl[i][1] + pl[i + 2][1]) / 2, ri)) ribbon([pl[i], pl[i + 1], pl[i + 2]], 0.2, g, 0.28, shift(0.05), dash, dashI, i * 1.5); };   // 3 m of line, 4.5 m gap
-      const solid = (off: number, P: number[], I: number[], w2 = 0.2) => { const el = resample(offsetLine(line, off), 3); for (let i = 0; i + 1 < el.length; i++) if (!onOther((el[i][0] + el[i + 1][0]) / 2, (el[i][1] + el[i + 1][1]) / 2, ri)) ribbon([el[i], el[i + 1]], w2, g, 0.28, shift(0.05), P, I, i * 3); };
+      const solid = (off: number, P: number[], I: number[], w2 = 0.2) => { const el = resample(offsetLine(line, off), 3); for (let i = 0; i + 1 < el.length; i++) if (!onOther((el[i][0] + el[i + 1][0]) / 2, (el[i][1] + el[i + 1][1]) / 2, ri, corners ? 0.4 : -0.3) && !byCorner(el[i], el[i + 1], off)) ribbon([el[i], el[i + 1]], w2, g, 0.28, shift(0.05), P, I, i * 3); };
       if (one) { for (let k = 1; k < L; k++) { broken(-width / 2 + k * lw); if (long) yield; } broken(pq!.side * width / 2); }   // its lane lines, and its half of the centre line
       else if (oneway) for (let k = 1; k < L; k++) { broken(-width / 2 + k * lw); if (long) yield; }                          // between the lanes of one direction
       else if (L <= 2) broken(0);                                                                   // the centre line
       else { solid(-0.22, yel, yelI, 0.16); solid(0.22, yel, yelI, 0.16); if (long) yield; for (let k = 1; k < L / 2; k++) { broken(k * lw); broken(-k * lw); if (long) yield; } }
       // the painted kerb (black and white) along the outer edges, left out across side-street mouths
-      if (!bridge) for (const sd of [-1, 1]) {
+      if (!bridge && !corners) for (const sd of [-1, 1]) {
         if ((pr || one) && sd === (pr ?? pq)!.side) continue;
         if (long) yield;
         const kl = resample(offsetLine(line, sd * (width / 2 + 0.2)), 6);
@@ -314,6 +329,27 @@ export function* roadSteps(d: PanjimData, g: Ground, part: RoadPart = {}): Gener
       if (long) yield;
       if (cls <= 5 && width >= 9) for (const sd of [-1, 1]) solid(sd * (width / 2 - 0.55), pr && sd === pr.side ? yel : dash, pr && sd === pr.side ? yelI : dashI);   // edge lines on the main roads (yellow by the median)
       else if (pr) solid(pr.side * (width / 2 - 0.45), yel, yelI, 0.16);
+    }
+    // the clear look's kerbs: along every town street (black and white on the main ones, plain concrete on the rest), broken
+    // exactly where another street or a rounded corner begins
+    if (corners && draw && !bridge && !round && width >= 3.4 && !(cls > 7 && country(line))) {
+      const mainK = main && width >= 6, kw = mainK ? 0.4 : 0.24, tone = mainK ? (redKerb(nameI) ? 1 : 0) : 2;
+      for (const sd of [-1, 1]) {
+        if (pq && sd === pq.side) continue;
+        if (long) yield;
+        const kl = resample(offsetLine(line, sd * (width / 2 + kw / 2)), 1.5), n0 = kbU.length; let run: [number, number][] = [], from = 0, along = 0;
+        const flush = () => { if (run.length > 1) ribbon(run.filter((_, i) => i % 4 === 0 || i === run.length - 1), kw, g, 0.32, null, kb, kbI, from, kbU); run = []; };
+        for (let i = 0; i < kl.length; i++) {
+          if (i) along += Math.hypot(kl[i][0] - kl[i - 1][0], kl[i][1] - kl[i - 1][1]);
+          if (onOther(kl[i][0], kl[i][1], ri, 0.12) || corners.at(kl[i][0], kl[i][1])) flush(); else { if (!run.length) from = along; run.push(kl[i]); }
+        }
+        flush(); for (let q = n0; q < kbU.length; q++) kbT.push(tone);
+      }
+    }
+    if (corners && draw) for (const k of corners.byRoad.get(ri) ?? []) {   // its rounded corners: carriageway, pavement and kerb on one curve
+      const fan = (c: [number, number], arc: [number, number][], lift: number, P: number[], I: number[]) => { const b = P.length / 3; for (const [x, z] of [c, ...arc]) P.push(x, g.groundAt(x, z) + lift, z); for (let i = 1; i < arc.length; i++) { const up = (arc[i - 1][1] - c[1]) * (arc[i][0] - c[0]) - (arc[i - 1][0] - c[0]) * (arc[i][1] - c[1]) > 0; up ? I.push(b, b + i, b + i + 1) : I.push(b, b + i + 1, b + i); } };
+      const cy = country(line); fan(k.pc, k.parc, 0.12, cy ? verge : pave, cy ? vergeI : paveI); fan(k.c, k.arc, 0.2, asph, asphI);
+      if (k.main || !cy) { const n0 = kbU.length, kw = k.main ? 0.4 : 0.24; ribbon(k.arc, kw, g, 0.32, null, kb, kbI, 0, kbU); for (let q = n0; q < kbU.length; q++) kbT.push(k.main ? (redKerb(nameI) ? 1 : 0) : 2); }
     }
     let s0 = 0;
     if (wantSegs) for (let i = 1; i < line.length; i++) {
@@ -355,7 +391,7 @@ export function* roadSteps(d: PanjimData, g: Ground, part: RoadPart = {}): Gener
   }
   // (worn, as Panjim's are; each layer only if this part has any of it)
   const layers: [number[], number[], number, number, Parameters<typeof wear>[1] | undefined][] = [
-    [pave, paveI, NEW_LOOK ? 0xd6cbb6 : 0xa65a46, 1, 'pavement'], [verge, vergeI, 0x9a5634, 1, undefined], [path, pathI, 0xcdb98e, 1, undefined], [asph, asphI, NEW_LOOK ? 0x6a6c71 : 0x5c5e62, 2, 'asphalt'],
+    [pave, paveI, NEW_LOOK ? 0xd6cbb6 : 0xa65a46, 1, 'pavement'], [verge, vergeI, CLEAR ? 0x8a6a52 : 0x9a5634, 1, undefined], [path, pathI, 0xcdb98e, 1, CLEAR ? 'pavement' : undefined], [asph, asphI, NEW_LOOK ? 0x6a6c71 : 0x5c5e62, 2, 'asphalt'],
     [dash, dashI, NEW_LOOK ? 0xfbf8f0 : 0xf2efe6, 3, 'paint'], [yel, yelI, 0xf2c230, 3, 'paint'], [kerb, kerbI, 0xe2dccd, 4, undefined], [green, greenI, 0x5e9440, 5, undefined]];
   for (const [P, I, col, off, look] of layers) if (I.length) { group.add(meshOf(P, I, col, off, look)); yield; }   // (a step each: all seven at once was 150 ms for Panjim's block)
   if (kbI.length) group.add(kerbMesh(kb, kbI, kbU, kbT));
@@ -412,6 +448,8 @@ function* chunkSteps(mesh: THREE.Mesh): Generator<void, THREE.Group> {
 export class StreetIndex {
   private cells = new Map<number, Seg[]>();
   private plazas: Plaza[] = [];
+  /** Walkable places that aren't streets (the church's stairway: world/churchSteps.ts), looked at first. */
+  places: ((X: number, Z: number) => Seg | null)[] = [];
   private static C = 20;
   /** Made at once (`segs` given), or empty, to be filled a few milliseconds a frame with `fill`. */
   constructor(segs?: Seg[]) { if (segs) { const it = this.fill(segs); while (!it.next().done); } }
@@ -444,6 +482,7 @@ export class StreetIndex {
   }
 
   at(X: number, Z: number): Seg | null {
+    for (const p of this.places) { const s = p(X, Z); if (s) return s; }
     const a = this.cells.get(Math.floor(X / StreetIndex.C) * 65536 + Math.floor(Z / StreetIndex.C));
     if (!a) return null;
     for (const s of a) {

@@ -9,7 +9,8 @@ import type { Seg } from '../world/roads';
 import { T, type Ground } from '../world/data';
 import type { AreaContext, AreaInstance } from './types';
 import type { Cast } from '../entities/cast';
-import { dressSteps, louvreTexture, type KitOut } from './fontainhasKit';
+import { dressSteps, louvreTexture, litPanes, type KitOut } from './fontainhasKit';
+import { windowsLit } from '../world/buildings';
 import { STREET_DETAIL, buildStreetDetail, detailHouses, DETAIL_FRONTS, reach } from './streetDetail';
 import { buildHighDetail } from './highDetail';
 import { CENTRE } from './panjimCentre';
@@ -96,7 +97,7 @@ export class Fontainhas {
       if (chapel && (this.uncle.x === 0 || Math.hypot(u.x - chapel.x, u.z - chapel.z) < Math.hypot(this.uncle.x - chapel.x, this.uncle.z - chapel.z))) { this.uncle = u; this.uncleRot = Math.atan2(d.nx, d.nz); }
       k++;
     }
-    const kitMat = new THREE.MeshLambertMaterial({ vertexColors: true }), shutMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: louvreTexture(), side: THREE.DoubleSide });
+    const kitMat = litPanes(new THREE.MeshLambertMaterial({ vertexColors: true }), windowsLit), shutMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: louvreTexture(), side: THREE.DoubleSide });
     for (const [ck, kit] of cells) {
       if (due()) yield;   // (each square's own merge is short: the yield is between squares)
       const [cx, cz] = ck.split(',').map(v => (Number(v) + 0.5) * CELL), cell = new THREE.Group(); cell.name = 'house kit'; cell.userData.at = [cx, cz];

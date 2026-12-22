@@ -2,10 +2,12 @@
 // ground or the river bed. And Atal Setu as it is built: two 8.5 m carriageways on a concrete box girder, a cable-stayed
 // main bridge over the Mandovi with four pylons in the river (spans of 75, 150, 150, 150 and 75 m, with three 85 m
 // spans on the Panjim side), one white mast in the median at each pylon with a single plane of stay cables fanning out
-// both ways along the bridge, and the strip of lights up each mast that glows at night.
+// both ways along the bridge. At night its cables, masts and the edge of its deck are lit in colours that run from teal
+// through blue and violet to red, and shine on the river (from photographs).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { T, pts, bridgeProfiles, atalMain, pointOn, type PanjimData, type Ground } from './data';
+import { T, WATER_Y, pts, bridgeProfiles, atalMain, pointOn, type PanjimData, type Ground } from './data';
+import { glowMaterial, hueLight, waterPools, type Pool } from './nightGlow';
 
 const CONCRETE = 0xd4cfc4, UNDER = 0xa9a49a, OCHRE = 0xc49a4c,   // (the old river bridges' parapets are painted ochre, as at Borim)
   MAST = 0xf2f0ea, CABLE = 0xece0b0, POLE = 0x8a8f96;
@@ -38,10 +40,14 @@ function nearestS(line: [number, number][], x: number, z: number): { s: number; 
   return best;
 }
 
-export function buildBridges(d: PanjimData, g: Ground, glow: THREE.Material): THREE.Group {
+export function buildBridges(d: PanjimData, g: Ground): THREE.Group {
   const group = new THREE.Group(); group.name = 'bridges';
   const profiles = bridgeProfiles(d, g), parts: THREE.BufferGeometry[] = [], heads: THREE.BufferGeometry[] = [];
   const add = (geo: THREE.BufferGeometry | null) => { if (geo) parts.push(geo); };
+  // what glows at night (world/nightGlow.ts), each piece with its own colour
+  const lit: THREE.BufferGeometry[] = [];
+  const shine = (geo: THREE.BufferGeometry | null, c: [number, number, number]) => { if (!geo) return; const n = geo.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set(c, i * 3); geo.setAttribute('aNight', new THREE.BufferAttribute(a, 3)); lit.push(geo); };
+  const runHue = (x: number, z: number) => 0.46 + 0.5 * Math.max(0, Math.min(1, ((x - S[0]) * ux + (z - S[1]) * uz) / mainL));
   const [S, N] = atalMain(d), mainL = Math.hypot(N[0] - S[0], N[1] - S[1]), ux = (N[0] - S[0]) / mainL, uz = (N[1] - S[1]) / mainL;
   const onMain = (x: number, z: number, pad = 0) => { const t = (x - S[0]) * ux + (z - S[1]) * uz, off = Math.abs(-(x - S[0]) * uz + (z - S[1]) * ux); return t > -pad && t < mainL + pad && off < 30; };
   const atalLines: { line: [number, number][]; prof: (s: number) => number }[] = [];
@@ -65,6 +71,7 @@ export function buildBridges(d: PanjimData, g: Ground, glow: THREE.Material): TH
       add(along(ax, ay, az, bx, by, bz, -depth, -0.06, -hw * 0.82, hw * 0.82, UNDER));   // the box under the deck, narrower than it
       add(along(ax, ay, az, bx, by, bz, -0.9, -0.06, -hw, hw, CONCRETE));                // the deck slab's edges
       for (const sd of [-1, 1]) add(along(ax, ay, az, bx, by, bz, -0.06, 0.95, sd > 0 ? hw - 0.35 : -hw, sd > 0 ? hw : -hw + 0.35, atal ? CONCRETE : OCHRE));   // parapet (Atal Setu's in its white concrete)
+      if (atal && onMain(mx, mz, 40)) for (const sd of [-1, 1]) shine(along(ax, ay, az, bx, by, bz, 0.1, 0.62, sd > 0 ? hw : -hw - 0.12, sd > 0 ? hw + 0.12 : -hw, MAST), hueLight(runHue(mx, mz), 1.5));   // the line of light along its edge
     }
     // piers: every span's length, wherever the deck is high enough over the ground to need one (none under the main
     // bridge's cables, which hang from the pylons)
@@ -100,19 +107,18 @@ export function buildBridges(d: PanjimData, g: Ground, glow: THREE.Material): TH
       // the mast: 44 m over the deck, tapering, square, in the median
       const H = 44;
       const y0 = dy - 3.5, Hm = H + 3.5;
-      add(tint(new THREE.CylinderGeometry(1.25, 2.4, Hm, 4, 1).rotateY(Math.PI / 4).translate(cx, y0 + Hm / 2, cz), MAST));
+      shine(tint(new THREE.CylinderGeometry(1.25, 2.4, Hm, 4, 1).rotateY(Math.PI / 4).translate(cx, y0 + Hm / 2, cz), MAST), hueLight(0.54, 0.35));
       add(tint(new THREE.ConeGeometry(1.4, 3, 4).rotateY(Math.PI / 4).translate(cx, dy + H + 1.5, cz), MAST));
       for (const sd of [-1, 1]) {
-        const strip = new THREE.Mesh(new THREE.BoxGeometry(0.35, H - 6, 0.35).translate(vx * sd * 1.55, dy + 3 + (H - 6) / 2, vz * sd * 1.55).translate(cx, 0, cz), glow);
-        group.add(strip);
+        shine(tint(new THREE.BoxGeometry(0.4, H - 6, 0.4).translate(vx * sd * 1.55, dy + 3 + (H - 6) / 2, vz * sd * 1.55).translate(cx, 0, cz), MAST), hueLight(0.52, 2.4));
       }
       // the stay cables: a single fan in the median, eleven each way, from the upper mast to the deck
       for (const dir of [-1, 1]) for (let c = 0; c < 11; c++) {
         const ty = dy + 22 + c * 2, reach = 10 + c * 6.2, px = cx + ux * dir * reach, pz = cz + uz * dir * reach, py = deckAt(px, pz) + 0.6;
         const a = new THREE.Vector3(cx, ty, cz), b = new THREE.Vector3(px, py, pz), len = a.distanceTo(b);
-        const cyl = new THREE.CylinderGeometry(0.13, 0.13, len, 5).translate(0, len / 2, 0);
+        const cyl = new THREE.CylinderGeometry(0.17, 0.17, len, 5).translate(0, len / 2, 0);
         cyl.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize())).translate(a.x, a.y, a.z);
-        add(tint(cyl, CABLE));
+        shine(tint(cyl, CABLE), hueLight(dir < 0 ? 0.64 - 0.017 * c : 0.78 + 0.02 * c, 1.9));   // (teal to blue on one side of a mast, violet to red on the other)
       }
     }
     // lamps along both carriageways, on the outer parapet, arms over the road
@@ -129,6 +135,11 @@ export function buildBridges(d: PanjimData, g: Ground, glow: THREE.Material): TH
         heads.push(new THREE.BoxGeometry(0.9, 0.22, 0.45).translate(bx - nx * sd * 2.6, y + 10.15, bz - nz * sd * 2.6));
       }
     }
+  }
+  if (lit.length) {
+    const m = new THREE.Mesh(mergeGeometries(lit)!, glowMaterial()); m.castShadow = true; m.name = 'atalLights'; group.add(m);
+    const pools: Pool[] = []; for (let t = 6; t < mainL; t += 12) { const x = S[0] + ux * t, z = S[1] + uz * t; if (g.isWet(x, z)) pools.push({ x, z, a: 13, b: 480, yaw: Math.atan2(uz, ux), c: hueLight(runHue(x, z), 1.25) }); }
+    if (pools.length) { const w = waterPools(pools); w.position.y = WATER_Y + 0.1; group.add(w); }
   }
   if (parts.length) {
     const mesh = new THREE.Mesh(mergeGeometries(parts)!, new THREE.MeshLambertMaterial({ vertexColors: true }));

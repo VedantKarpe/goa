@@ -4,9 +4,11 @@
 // self-drive rentals (Goa's commercial plates for hire cars).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { CLEAR } from '../world/look';
+import { carParts, wheelParts } from './carBody';
 
 export type CarModel = 'swift' | 'alto' | 'wagonr' | 'i20' | 'creta' | 'innova' | 'ertiga' | 'thar';
-interface Spec { L: number; W: number; H: number; clear: number; bonnet: number; boot: number; cabin: number; colours: number[]; boxy?: boolean; soft?: boolean; spare?: boolean; rails?: boolean; round?: boolean }
+export interface Spec { L: number; W: number; H: number; clear: number; bonnet: number; boot: number; cabin: number; colours: number[]; boxy?: boolean; soft?: boolean; spare?: boolean; rails?: boolean; round?: boolean }
 
 export const SPECS: Record<CarModel, Spec> = {
   swift: { L: 3.85, W: 1.73, H: 1.50, clear: 0.17, bonnet: 0.27, boot: 0.10, cabin: 0.62, colours: [0xc4232b, 0xf2f0ea, 0x2456a6, 0x8c8f94, 0x1d1d22] },
@@ -24,6 +26,15 @@ export const ROAD_MIX: [CarModel, number][] = [['swift', 0.2], ['alto', 0.14], [
 export const RENTAL_MIX: [CarModel, number][] = [['thar', 0.45], ['swift', 0.25], ['i20', 0.15], ['creta', 0.15]];
 export function pick(mix: [CarModel, number][], r: number): CarModel { let a = 0; for (const [m, w] of mix) { a += w; if (r < a) return m; } return mix[0][0]; }
 
+/** (the clear look) The same car with a real pressed body (carBody.ts). */
+function clearCar(S: Spec, wheelR: number, col: number, spin: boolean): { obj: THREE.Group; wheels: THREE.Object3D[]; len: number } {
+  const tint = (g: THREE.BufferGeometry, hex: number) => { const c = new THREE.Color(hex), n = g.index ? g.toNonIndexed() : g, a = new Float32Array(n.attributes.position.count * 3); for (let i = 0; i < a.length; i += 3) { a[i] = c.r; a[i + 1] = c.g; a[i + 2] = c.b; } n.deleteAttribute('uv'); n.setAttribute('color', new THREE.BufferAttribute(a, 3)); return n; };
+  const obj = new THREE.Group(), wheels: THREE.Object3D[] = [], mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const body = new THREE.Mesh(mergeGeometries(carParts(S, wheelR, !spin).map(([g, c]) => tint(g, c === 'body' ? col : c)))!, mat); body.castShadow = body.receiveShadow = true; obj.add(body);
+  if (spin) { const geo = mergeGeometries(wheelParts(wheelR).map(([g, c]) => tint(g, c)))!; for (const x of [S.L * 0.33, -S.L * 0.33]) for (const s of [1, -1]) { const w = new THREE.Mesh(geo, mat); w.position.set(x, wheelR, s * (S.W / 2 - 0.06)); obj.add(w); wheels.push(w); } }
+  obj.scale.setScalar(1.6); return { obj, wheels, len: S.L * 1.6 };
+}
+
 /** Build a car. The body is one merged mesh (one draw call); wheels are separate when they need to spin. */
 export function buildCar(model: CarModel, colour: number | null, plateKind: 'private' | 'rental', opts: { spinWheels?: boolean } = {}): { obj: THREE.Group; wheels: THREE.Object3D[]; len: number } {
   const S = SPECS[model], col = colour ?? S.colours[Math.floor(Math.random() * S.colours.length)];
@@ -35,6 +46,7 @@ export function buildCar(model: CarModel, colour: number | null, plateKind: 'pri
   };
   const { L, W, H, clear } = S, wheelR = model === 'thar' ? 0.38 : model === 'innova' || model === 'creta' ? 0.33 : 0.29;
   const bodyY = clear + wheelR * 0.6, bodyH = (H - clear) * (S.boxy ? 0.48 : 0.45), glass = 0x1b2430, dark = 0x1d1d22;
+  if (CLEAR) return clearCar(S, wheelR, col, !!opts.spinWheels);
   // the lower body
   box(L, bodyH, W, 0, bodyY + bodyH / 2, col);
   // the cabin: from behind the bonnet to before the boot, a little narrower; its windows dark

@@ -4,7 +4,7 @@ import { blurWeighted, spreadMax } from './blur';
 import * as THREE from 'three';
 import { LazyChunks } from './lazy';
 import { Ground, T, WATER_Y, pts, inPoly, type PanjimData } from './data';
-import { NEW_LOOK, HORIZON, PAINTED } from './look';
+import { NEW_LOOK, HORIZON, PAINTED, CLEAR } from './look';
 import { goaMap } from './goaPic';
 import { moonUniforms, MOON_GLINT } from './moon';
 import { COUNTRY_GLSL, COUNTRY_FRAG, BROOK_FRAG, hasCountry, saltAt, farmAt, brookAt } from './country';
@@ -336,6 +336,19 @@ ${KHAZAN_GLSL}${COUNTRY_GLSL}` + sh.fragmentShader.replace('#include <clipping_p
           col = mix(col, pc, 0.85 * (1.0 - steep * 0.6));
         }` : ''}
       }
+${CLEAR ? `      {   // the clear look, close up: real rough ground instead of painted patches. Grass in tufts, thin and dry in places,
+          // trodden red earth, leaf litter; everything finer than a pixel fades to its mean. Far off the painted land stays
+        float px = max(fwidth(vGW.x), fwidth(vGW.z)), cn = 1.0 - smoothstep(0.7, 2.6, px), fn = 1.0 - smoothstep(0.1, 0.4, px);
+        float n1 = gn(vGW.xz * 0.21 + 5.0), n2 = gn(vGW.xz * 0.8 + 9.0), n3 = gn(vGW.xz * 3.1), n4 = gn(vGW.xz * 9.7), slow = gfbm(vGW.xz * 0.022 + 40.0) / 0.94;
+        vec3 g1 = mix(vec3(0.075, 0.125, 0.030), vec3(0.150, 0.185, 0.058), n1 * 0.55 + n2 * 0.45);
+        g1 = mix(g1, vec3(0.25, 0.215, 0.105), smoothstep(0.52, 0.8, slow * 0.55 + n1 * 0.3 + n2 * 0.15) * 0.75);
+        g1 *= 0.80 + 0.26 * n3 + (0.34 * n4 - 0.06) * fn;
+        vec3 e1 = mix(vec3(0.27, 0.165, 0.105), vec3(0.33, 0.245, 0.17), n1) * (0.84 + 0.18 * n3 + 0.2 * (n4 - 0.3) * fn);
+        float dryk = 0.0; if (uSatOn > 0.5) { vec3 s2 = texture2D(uSat, vSatUv).rgb; vec3 h3 = s2 / max(dot(s2, vec3(0.3, 0.55, 0.15)), 1e-4); dryk = 1.0 - smoothstep(-0.10, 0.12, h3.g - 0.5 * (h3.r + h3.b)); }   // (bare where the satellite sees bare ground)
+        float bare = smoothstep(0.60 - 0.17 * dryk, 0.74 - 0.13 * dryk, gfbm(vGW.xz * 0.055 + 13.0) / 0.94 * 0.8 + n2 * 0.14 + n3 * 0.09);
+        vec3 lo = mix(g1, e1, bare);
+        col = mix(col, lo, cn * max(green, 0.35) * (1.0 - 0.7 * steep));
+      }` : ''}
       // khazan paddy (the map's paddy tiles): a patchwork of plots, olive, ochre, brown and a few still green, in long
       // strips between a fine grid of earth bunds, cut by the odd dark channel (Borim, Chorao, Divar from the air). The
       // grid turns from block to block; its lines fade out where they would be finer than a pixel (17 Dec 2026)
@@ -415,6 +428,9 @@ ${KHAZAN_GLSL}${COUNTRY_GLSL}` + sh.fragmentShader.replace('#include <clipping_p
           wcol = mix(vec3(0.30, 0.36, 0.22), vec3(0.06, 0.26, 0.22), smoothstep(0.55, 0.9, vWp)) * (0.96 + 0.08 * step(0.55, rip));
           float rimE = vWp + (gn(vGW.xz * 0.2 + uTime * 0.1) - 0.5) * 0.08;
           wcol = mix(wcol, vec3(0.62, 0.66, 0.6), 0.7 * (1.0 - smoothstep(0.56, 0.6, rimE)));
+          ${CLEAR ? `wcol = mix(vec3(0.150, 0.140, 0.070), vec3(0.030, 0.055, 0.036), smoothstep(0.52, 0.85, vWp)) * (0.9 + 0.2 * rip);   // a tank's real water: dark, green-brown, the sky's sheen on it
+          wcol = mix(wcol, vec3(0.42, 0.50, 0.55), 0.10 + 0.4 * fres);
+          wcol = mix(wcol, vec3(0.24, 0.20, 0.13), 0.8 * (1.0 - smoothstep(0.5, 0.6, vWp)));` : ''}
           ${BROOK_FRAG}
         }` : ''}
         col = mix(col, wcol * mix(vec3(0.7), vec3(1.0), vAo), wat);

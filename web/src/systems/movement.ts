@@ -33,7 +33,7 @@ export class Movement {
     if (this.extraAt(X, Z) && !this.si.at(X, Z)) return true;
     if (this.beyond && this.off(X, Z)) return this.beyond.freeAt(X, Z, BODY);   // the next piece of Goa
     if (!this.beyond && (X < T || Z < T || X > (this.g.W - 1) * T || Z > (this.g.H - 1) * T)) return false;   // the map's edge (with the rest of Goa round it, there is none)
-    if (this.si.at(X, Z)) return true;                                                      // a street or path, even across water
+    const s = this.si.at(X, Z); if (s) return !s.wallAt?.(X, Z);                            // a street or path, even across water
     if (this.g.isWet(X, Z)) return false;
     return !this.bi.solid(X, Z, BODY);
   }

@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import type { Building } from '../world/buildings';
 import type { Seg } from '../world/roads';
 import { STREET_DETAIL } from './streetDetail';
+import { CLEAR } from '../world/look';
 
 type V3 = [number, number, number];
 const WHITE = 0xf6f2e8, DARK = 0x2a2522, IRON = 0x24221f, TILE = 0xa8432a, RAFTER = 0x5a3a22;
@@ -24,8 +25,17 @@ function slab(w: number, h: number, d: number): THREE.BufferGeometry {
 }
 
 /** Painted (vertex colour) copy of a geometry, no texture coordinates. */
+/** (the clear look) A pane with a lamp on behind it: glass by day, glowing once it is dark (litPanes reads the mark: a colour no paint can be). */
+const LIT = -7;
+export function litPanes(m: THREE.MeshLambertMaterial, night: { value: number }): THREE.MeshLambertMaterial {
+  if (!CLEAR) return m;
+  m.onBeforeCompile = sh => { sh.uniforms.uNight = night; sh.fragmentShader = 'uniform float uNight;\n' + sh.fragmentShader
+    .replace('#include <color_fragment>', '#include <color_fragment>\n float pane = step(2.0, vColor.r); float tone = clamp(vColor.g, 0.0, 1.0); if (pane > 0.5) diffuseColor.rgb = vec3(0.10, 0.085, 0.06);')
+    .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += pane * uNight * mix(vec3(0.95, 0.46, 0.15), vec3(0.95, 0.72, 0.42), tone) * 0.85;'); };
+  m.customProgramCacheKey = () => 'lit-panes'; return m;
+}
 function paint(geo: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
-  const g = geo.index ? geo.toNonIndexed() : geo, n = g.attributes.position.count, c = new THREE.Color(hex), a = new Float32Array(n * 3);
+  const g = geo.index ? geo.toNonIndexed() : geo, n = g.attributes.position.count, c = hex === LIT ? new THREE.Color().setRGB(4, Math.random(), 0) : new THREE.Color(hex), a = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; }
   g.setAttribute('color', new THREE.BufferAttribute(a, 3)); g.deleteAttribute('uv'); return g;
 }
@@ -62,6 +72,23 @@ export function louvreTexture(): THREE.CanvasTexture {
 
 export interface KitOut { solid: THREE.BufferGeometry[]; shutters: THREE.BufferGeometry[]; doors: { x: number; z: number; nx: number; nz: number; y: number }[] }
 
+type P2 = [number, number];
+const byStreet = (a: { back: number; a: P2; b: P2 }, b: { back: number; a: P2; b: P2 }) => a.back - b.back || Math.hypot(b.b[0] - b.a[0], b.b[1] - b.a[1]) - Math.hypot(a.b[0] - a.a[0], a.b[1] - a.a[1]);
+/** The walls that get the full front (as chosen below). */
+const front2 = <F extends { back: number; a: P2; b: P2 }>(f: F[], most: number) => [...f].sort(byStreet).slice(0, most);
+/** Every wall long enough for a window, its outward side to the right. */
+const sideWalls = (p: P2[], area2: number) => p.map((a, i): [P2, P2] => area2 < 0 ? [p[(i + 1) % p.length], a] : [a, p[(i + 1) % p.length]]).filter(([a, b]) => Math.hypot(b[0] - a[0], b[1] - a[1]) >= 2.6);
+function plainWindows(walls: [P2, P2][], h: Building, shutter: number, out: KitOut, dark: number) {
+  const H = h.top - h.base, n = Math.max(1, Math.min(4, Math.round(H / 3.3))), sh = H / n, q = new THREE.Quaternion(), U = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
+  for (const [a, b] of walls) {
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L, nx = uz, nz = -ux; q.setFromAxisAngle(U, Math.atan2(nx, nz));
+    const box = (w: number, hh: number, d: number, t: number, up: number, hex: number) => { const g = slab(w, hh, d); g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3((a[0] + b[0]) / 2 + ux * t + nx * d / 2, h.base + up + hh / 2, (a[1] + b[1]) / 2 + uz * t + nz * d / 2), q, one)); out.solid.push(paint(g, hex)); };
+    box(L, 0.55, 0.06, 0, 0, dark); box(L, 0.22, 0.14, 0, H - 0.3, WHITE);
+    const nb = Math.max(1, Math.round((L - 0.8) / 3.4)), bw = (L - 0.8) / nb, w = Math.min(1.05, bw * 0.55), hh = Math.min(1.5, sh * 0.48);
+    for (let k = 0; k < n; k++) for (let i = 0; i < nb; i++) { const t = -L / 2 + 0.4 + bw * (i + 0.5), y = k * sh + (sh - hh) * 0.55; box(w + 0.3, hh + 0.3, 0.05, t, y - 0.15, WHITE); const on = Math.random() < 0.4; box(w, hh, 0.08, t, y, on ? LIT : shutter); if (on) box(w, 0.06, 0.1, t, y + hh * 0.5, WHITE); box(0.05, hh, 0.09, t, y, on ? WHITE : DARK); }
+  }
+}
+
 /** Dress one house: every wall of it that faces a street within `reach` metres. A few milliseconds at a time: it yields between window bays once `due()` says so (a tall house with
  *  many bays is a thousand small parts: 10-25 ms in one go). */
 export function* dressSteps(h: Building, segs: Seg[], seed: number, out: KitOut, ground: (x: number, z: number) => number, open?: (x: number, z: number) => boolean, reach = 9, maxFronts = 2, due: () => boolean = () => false): Generator<void, void> {
@@ -96,6 +123,9 @@ export function* dressSteps(h: Building, segs: Seg[], seed: number, out: KitOut,
     // no lane, but open ground or water in front (nothing built within 4 m): seen from across it, so dressed too
     else if (open && open(mx + (b[1] - a[1]) / L * 4, mz - (b[0] - a[0]) / L * 4) && open(mx + (b[1] - a[1]) / L * 1.5, mz - (b[0] - a[0]) / L * 1.5)) fronts.push({ a, b, back: 0.5, street: false });
   }
+  if (CLEAR) {   // seen from above, the walls away from the street too: plain shuttered windows (blank walls gave the houses away as boxes)
+    const others = sideWalls(p, area2); plainWindows(others.filter(w => !front2(fronts, maxFronts).some(f => f.a === w[0] && f.b === w[1])), h, shutter, out, wallDark); if (due()) yield;
+  }
   if (!fronts.length) return;
   fronts.sort((a, b) => a.back - b.back || Math.hypot(b.b[0] - b.a[0], b.b[1] - b.a[1]) - Math.hypot(a.b[0] - a.a[0], a.b[1] - a.a[1]));
   fronts.length = Math.min(fronts.length, maxFronts);   // (the two walls nearest a street; by the close-up pilot's street, the sides seen from above too)
@@ -111,7 +141,7 @@ export function* dressSteps(h: Building, segs: Seg[], seed: number, out: KitOut,
     const at = (along: number, outw: number, up: number): V3 => [mx + ux * along + nx * outw, y0 + up, mz + uz * along + nz * outw];
     const put = (geo: THREE.BufferGeometry, hex: number, along: number, outw: number, up: number, into = out.solid) => {
       const [x, y, z] = at(along, outw, up); geo.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q, one));
-      into.push(hex < 0 ? geo : paint(geo, hex));
+      into.push(hex < 0 && hex !== LIT ? geo : paint(geo, hex));
     };
     const box = (w: number, hh: number, d: number, along: number, outw: number, up: number, hex: number) => put(slab(w, hh, d), hex, along, outw + d / 2, up + hh / 2);
 
@@ -147,10 +177,11 @@ export function* dressSteps(h: Building, segs: Seg[], seed: number, out: KitOut,
       const oyster = STREET_DETAIL && !isDoor && !french && k > 0 && (seed * 7 + k * 5 + i * 3) % 5 < 2;
       const open = !isDoor && rnd() < 0.22 || oyster;
       if (oyster) {
-        box(w - 0.02, body - 0.02, 0.04, t, 0, sill + 0.01, 0xe8e0c6);
+        box(w - 0.02, body - 0.02, 0.04, t, 0, sill + 0.01, CLEAR && (seed + i + k) % 3 ? LIT : 0xe8e0c6);
         for (let x = -w / 2 + 0.27; x < w / 2 - 0.1; x += 0.27) box(0.035, body - 0.02, 0.06, t + x, 0, sill + 0.01, shutter);
         for (let y = 0.25; y < body - 0.1; y += 0.25) box(w - 0.02, 0.035, 0.06, t, 0, sill + y, shutter);
       }
+      if (CLEAR && open && !oyster) box(w - 0.04, body - 0.04, 0.035, t, 0, sill + 0.02, LIT);   // the shutters folded back: the room's lamp behind
       for (const s of [-1, 1]) {
         const lw = w / 2 - 0.02, g = new THREE.PlaneGeometry(lw, body - 0.04);
         // open: folded back flat against the wall beside the surround; shut: across the opening

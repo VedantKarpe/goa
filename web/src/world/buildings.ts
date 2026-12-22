@@ -6,7 +6,8 @@ import { mergeStepped } from './slice';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Ground, T, pts, inPoly, type PanjimData } from './data';
 import { BAY, facadeTexture, facadeMaterial } from './facade';
-import { NEW_LOOK, REAL, LIGHT, STREET_DETAIL } from './look';
+import { NEW_LOOK, REAL, LIGHT, STREET_DETAIL, CLEAR } from './look';
+import { roofRects, TILES, type RoofRect } from './roofs';
 import { civicLook, civicForm, fortWalls, type CivicRec, type Cls } from './civic';
 /** Footprints drawn by an area instead (lat, lon of their middle): the Ashoka pillar in Panjim's garden. */
 const REPLACED: [number, number][] = [[15.499709, 73.828316]];
@@ -59,6 +60,8 @@ export interface Building { p: [number, number][]; bb: [number, number, number, 
   /** (the street-detail pilot only) the tiled roof's shape: [cx, cz, ux, uz, a, b, kind] with kind 0 hip, 1 gable over a
    *  rectangle; [rise] for a hip roof drawn in from the outline; [rise, depth, 1] for a band of tiles round the eaves (skirtRoof) */
   roof?: number[];
+  /** (the clear look) a roof made of several hip roofs run together (roofs.ts). */
+  hips?: RoofRect[];
   /** (the street-detail pilot only) what the town drew: 1 a tiled roof, 2 a modern block's rows of windows, 4 a landmark or
    *  hand-styled building (its own form), 8 a block of flats' parapet (1 m, set in 0.1 m), 32 the house details (porch,
    *  balconies, the tank on a flat roof) */
@@ -127,12 +130,15 @@ export function rectOf(p: [number, number][]): Rect | null {
   return best && area / bestA > 0.8 && best.b > 1.5 ? best : null;
 }
 
+/** How high a roof rises over half its width. */
+export const roofRise = (B: number) => Math.min(CLEAR ? 6 : 4.2, B * (CLEAR ? 0.5 : 0.55));
+
 /** A Mangalore-tile roof over a rectangle at height y, overhanging the walls by `o`: a hip roof (a ridge along the
  *  middle, four slopes) or a gable roof (two slopes, the wall carried up into a triangle at either end, in `wall`).
  *  `front` (+1 / -1 along the long axis, 0 for none): that gable end faces the street and gets the Goan frontão, a
  *  white-edged pediment with a round vent. Everything is in one geometry with its own colours and blank texture spots. */
 export function rectRoof(r: Rect, y: number, kind: 'hip' | 'gable', roof: THREE.Color, wall: THREE.Color, front: number, o = 0.65): THREE.BufferGeometry {
-  const A = r.a + o, B = r.b + o, rise = Math.min(4.2, B * 0.55);
+  const A = r.a + o, B = r.b + o, rise = roofRise(B);
   const P = (s: number, t: number, h: number) => [r.cx + r.ux * s + r.vx * t, y + h, r.cz + r.uz * s + r.vz * t];
   const pos: number[] = [], col: number[] = [], dark = roof.clone().multiplyScalar(0.82);
   const ccx = r.cx, ccy = y + rise * 0.3, ccz = r.cz;
@@ -429,7 +435,7 @@ export function* buildingSteps(d: PanjimData, g: Ground, segs: { ax: number; az:
     const wall = look ? new THREE.Color(look.wall) : ov?.color !== undefined ? new THREE.Color(ov.color) : style === 'pub' ? new THREE.Color(PUB_COLS[idx % PUB_COLS.length]) : style === 'modern' ? new THREE.Color(MODERN_COLS[idx % MODERN_COLS.length])
       : kind === 1 || style === 'church' ? white : kind === 2 || style === 'temple' ? ochre : quarter ? new THREE.Color(QUARTER_COLS[(idx * 5 + p.length) % QUARTER_COLS.length]) : new THREE.Color(PALETTE[(idx * 7 + p.length) % PALETTE.length]);
     // tiled hip roofs on houses, the old public buildings and the churches; flat on modern blocks and temples
-    if (NEW_LOOK) wall.lerp(LIME, kind || style ? 0.1 : 0.24);   // the new look: lime-washed, sun-faded Goan colours rather than toy primaries
+    if (NEW_LOOK) wall.lerp(LIME, kind || style ? 0.1 : CLEAR && !quarter ? 0.52 : 0.24);   // the new look: lime-washed, sun-faded Goan colours rather than toy primaries
     const roofShape = rec?.[3] ?? '';
     // the roof: what OpenStreetMap says; else flat on blocks of flats, shops, offices, hotels, schools and anything of 3
     // storeys or more; else, house by house, mostly flat in a town and mostly tiled in a village (the same every visit:
@@ -452,11 +458,11 @@ export function* buildingSteps(d: PanjimData, g: Ground, segs: { ax: number; az:
       wallUV(geo, base, modern);
       if (quarter && NEW_LOOK) { const uv = geo.attributes.uv as THREE.BufferAttribute; for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.01, 0.6); }   // Fontainhas: plain lime-washed walls, the house kit puts the real windows on (areas/fontainhasKit.ts)
       if (cls === 'church' || cls === 'chapel' || cls === 'temple' || cls === 'mosque' || cls === 'market') { const uv = geo.attributes.uv as THREE.BufferAttribute; for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.01, 0.6); }   // no house windows on these
-      colorGeo(geo, wall, tiled ? (NEW_LOOK ? roofTile.clone().offsetHSL(((idx * 37) % 11 - 5) * 0.004, 0, ((idx * 53) % 9 - 4) * 0.02) : roofTile) : style === 'modern' ? new THREE.Color(0x9a9c9e) : kind === 1 ? white : roofFlat);
+      colorGeo(geo, wall, tiled ? (CLEAR ? new THREE.Color(TILES[((idx * 2654435761) >>> 8) % TILES.length]) : NEW_LOOK ? roofTile.clone().offsetHSL(((idx * 37) % 11 - 5) * 0.004, 0, ((idx * 53) % 9 - 4) * 0.02) : roofTile) : style === 'modern' ? new THREE.Color(0x9a9c9e) : kind === 1 ? white : roofFlat);
       geos.push(geo);
       // which side faces the street, and how much room there is before the road's edge
       let front = 0, fd = 1e9; for (let i = 0; i < p.length; i++) { const a = p[i], b2 = p[(i + 1) % p.length]; const dd = streetDist((a[0] + b2[0]) / 2, (a[1] + b2[1]) / 2); if (dd < fd) { fd = dd; front = i; } }
-      const roofCol = satRoof === 'tarp' && !look ? new THREE.Color(0x2f62a8) : NEW_LOOK ? roofTile.clone().offsetHSL(((idx * 37) % 11 - 5) * 0.003, 0, ((idx * 53) % 9 - 4) * 0.012) : roofTile;   // (a monsoon tarpaulin left on)
+      const roofCol = CLEAR && !(satRoof === 'tarp' && !look) ? new THREE.Color(TILES[((idx * 2654435761) >>> 8) % TILES.length]) : satRoof === 'tarp' && !look ? new THREE.Color(0x2f62a8) : NEW_LOOK ? roofTile.clone().offsetHSL(((idx * 37) % 11 - 5) * 0.003, 0, ((idx * 53) % 9 - 4) * 0.012) : roofTile;   // (a monsoon tarpaulin left on)
       if (tiled) {
         // an ordinary house that is (nearly) a rectangle gets a real Goan roof: a hip roof with its ridge, or a gable
         // roof, the gable end on the street dressed as a frontão; other shapes keep the hip/skirt roofs below
@@ -468,12 +474,14 @@ export function* buildingSteps(d: PanjimData, g: Ground, segs: { ax: number; az:
           const endOn = Math.abs(along) < 0.5 ? Math.sign(((fa[0] + fb[0]) / 2 - rc.cx) * rc.ux + ((fa[1] + fb[1]) / 2 - rc.cz) * rc.uz) : 0;
           geos.push(rectRoof(rc, base + h, gable ? 'gable' : 'hip', roofCol, wall, gable && fd < 30 ? endOn : 0));
           if (STREET_DETAIL) bld.roof = [rc.cx, rc.cz, rc.ux, rc.uz, rc.a, rc.b, gable ? 1 : 0];
+        } else if (CLEAR && (bld.hips = roofRects(p) ?? undefined)) {   // any other shape made of rectangles: a hip roof on each, meeting in ridges and valleys
+          bld.hips.forEach((r, i) => geos.push(rectRoof(r, base + h + i * 0.012, 'hip', roofCol, wall, 0)));
         } else {
         // a hip roof over simple shapes; a band of tiles all round the eaves over L, U and courtyard shapes
         const rise = style === 'church' ? Math.max(4, Math.sqrt(area) * 0.3) : Math.min(style === 'pub' ? 6 : 3.2, Math.sqrt(area) * 0.22);
-        const r = convex(p) && p.length <= 8 ? hipRoof(p, base + h, rise, roofTile) : skirtRoof(p, base + h, 7, Math.min(rise, 3.5), roofTile);
-        if (STREET_DETAIL) bld.roof = convex(p) && p.length <= 8 ? [rise] : [Math.min(rise, 3.5), 7, 1];
-        wallUV(r, 0); if (!convex(p) || p.length > 8) { const uv = r.attributes.uv as THREE.BufferAttribute; for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.01, 0.6); }
+        const simple = convex(p) && p.length <= (CLEAR ? 20 : 8), r = simple ? hipRoof(p, base + h, rise, CLEAR ? roofCol : roofTile) : skirtRoof(p, base + h, 7, Math.min(rise, 3.5), CLEAR ? roofCol : roofTile);
+        if (STREET_DETAIL) bld.roof = simple ? [rise] : [Math.min(rise, 3.5), 7, 1];
+        wallUV(r, 0); if (!simple) { const uv = r.attributes.uv as THREE.BufferAttribute; for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.01, 0.6); }
         geos.push(r);
         }
       }

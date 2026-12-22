@@ -10,9 +10,12 @@
 // All of it on the street's real line and width from the map, and the houses' real outlines and heights.
 // Built in squares like the house kit, each square drawn only near the child (phones: nearer, and fewer things).
 import * as THREE from 'three';
+import { CLEAR } from '../world/look'; import { onCorner } from '../world/roads';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { T, pts, type PanjimData, type Ground } from '../world/data';
 import type { Building } from '../world/buildings';
+import { carParts } from '../entities/carBody';
+import { SPECS } from '../entities/cars';
 import { LIGHT, detailView } from '../world/look';
 import { slicer } from '../world/slice';
 
@@ -317,7 +320,7 @@ function* streetSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: nu
     for (const s of [-1, 1]) {
       if (due()) yield;
       // which steps have pavement: not where a side lane joins
-      const on = fine.map(f => { const m = e + PAVE / 2; return !crossing(f.x + f.nx * m * s, f.z + f.nz * m * s, f.dx, f.dz, 0.6, p.ri); });
+      const on = fine.map(f => { const m = e + PAVE / 2; if (onCorner(d, f.x + f.nx * (e + 0.12) * s, f.z + f.nz * (e + 0.12) * s, 0.2)) return false; return !crossing(f.x + f.nx * m * s, f.z + f.nz * m * s, f.dx, f.dz, 0.6, p.ri); });
       kerbLines.push(fine.map((f, i) => ({ ...f, s, e, on: on[i] })));
       for (let i = 0; i + 1 < fine.length; i++) {
         if (!on[i] || !on[i + 1]) continue;
@@ -554,7 +557,8 @@ function* streetSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: nu
     ...[[1.35, 0.78], [1.35, -0.78], [-1.35, 0.78], [-1.35, -0.78]].map(([wx, wz]) => [new THREE.BoxGeometry(0.62, 0.56, 0.22).translate(wx, 0.3, wz), 0x18181a] as [THREE.BufferGeometry, number]),
   ];
   const CAR_COLS = [0xf2f2f0, 0xf2f2f0, 0xb8bcc2, 0x8a8f96, 0xb8282a, 0x1f2a44, 0x1c1c1e, 0x7a1f2a, 0x2a5a8a];
-  const carAt = (x: number, y: number, z: number, yaw: number) => { const c = cellAt(x, z), m = place(x, y, z, yaw), body = CAR_COLS[Math.floor(rnd() * CAR_COLS.length)]; for (const [geo, hex] of CAR) c.parts.push(painted(geo.clone(), hex === 'body' ? body : hex, m)); spots.car.push([Math.round(x), Math.round(z)]); };
+  const CLEAR_CARS = CLEAR ? (['swift', 'alto', 'wagonr', 'i20', 'creta', 'innova'] as const).map(k => carParts(SPECS[k], 0.31, true)) : null;
+  const carAt = (x: number, y: number, z: number, yaw: number) => { const c = cellAt(x, z), m = place(x, y, z, yaw), body = CAR_COLS[Math.floor(rnd() * CAR_COLS.length)]; for (const [geo, hex] of CLEAR_CARS ? CLEAR_CARS[(spots.car.length * 7 + Math.abs(Math.round(x))) % CLEAR_CARS.length] : CAR) c.parts.push(painted(geo.clone(), hex === 'body' ? body : hex, m)); spots.car.push([Math.round(x), Math.round(z)]); };
   const autoAt = (x: number, y: number, z: number, yaw: number) => { const c = cellAt(x, z), m = place(x, y, z, yaw); for (const [geo, hex] of AUTO) c.parts.push(painted(geo.clone(), hex, m)); spots.auto.push([Math.round(x), Math.round(z)]); };
   const cartAt = (x: number, y: number, z: number, yaw: number) => {
     const c = cellAt(x, z), m = place(x, y, z, yaw); for (const [geo, hex] of CART) c.parts.push(painted(geo.clone(), hex, m)); spots.cart.push([Math.round(x), Math.round(z)]);
@@ -629,7 +633,7 @@ function* streetSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: nu
   const solidMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   const flatMat = new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const aoMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, side: THREE.DoubleSide });
-  const wireMat = new THREE.LineBasicMaterial({ color: 0x1d1c1b });
+  const wireMat = new THREE.LineBasicMaterial(CLEAR ? { color: 0x2a2826, transparent: true, opacity: 0.42, depthWrite: false } : { color: 0x1d1c1b });
   for (const [k, c] of cells) {
     if (due()) yield;
     const [cx, cz] = k.split(',').map(v => (Number(v) + 0.5) * CELL), cg = new THREE.Group(); cg.name = 'street detail square'; cg.userData.at = [cx, cz];

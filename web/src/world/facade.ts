@@ -1,7 +1,9 @@
 // The look of a Goan house front, painted once into a small texture: one bay of one storey (a tall window with a white
 // surround and louvred shutters, a white band at the floor line, a darker plinth). Walls repeat it; where it is
 // transparent the wall's own colour shows, so one texture serves every colour of house. Windows glow at night.
+import { nightGlow } from './nightGlow';
 import * as THREE from 'three';
+import { CLEAR } from './look';
 
 export const BAY = 4.2;      // metres across one bay, and one storey high
 
@@ -39,7 +41,7 @@ export function facadeMaterial(map: THREE.Texture, night: { value: number }): TH
   m.onBeforeCompile = sh => {
     sh.uniforms.uNight = night;
     sh.vertexShader = 'varying vec3 vWp2; varying vec3 vWn2;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp2 = (modelMatrix * vec4(transformed, 1.0)).xyz; vWn2 = normalize(mat3(modelMatrix) * objectNormal);');
-    sh.fragmentShader = 'uniform float uNight; varying vec3 vWp2; varying vec3 vWn2;\n' + sh.fragmentShader
+    sh.fragmentShader = 'uniform float uNight; varying vec3 vWp2; varying vec3 vWn2;\n' + (CLEAR ? clearSurfaces(sh.fragmentShader) : sh.fragmentShader)
       .replace('#include <map_fragment>', `
         vec4 fac; float glass; vec2 cell;
         if (vMapUv.x > 2048.0) {
@@ -58,7 +60,7 @@ export function facadeMaterial(map: THREE.Texture, night: { value: number }): TH
           glass = pane; cell = vec2(col, fl);
         } else {
           fac = texture2D(map, vMapUv);
-          glass = fac.a * step(fac.r, 0.2) * step(0.001, vMapUv.y); cell = floor(vMapUv);
+          glass = fac.a * ${CLEAR ? '(1.0 - smoothstep(0.10, 0.34, fac.r))' : 'step(fac.r, 0.2)'} * step(0.001, vMapUv.y); cell = floor(vMapUv);
         }
         diffuseColor.rgb = mix(diffuseColor.rgb, fac.rgb, fac.a);
         // a window (dark glass) in about half the bays lights up warm at night
@@ -66,7 +68,7 @@ export function facadeMaterial(map: THREE.Texture, night: { value: number }): TH
       `)
       .replace('#include <color_fragment>', `#include <color_fragment>
         // terracotta roof slopes: rows of Mangalore tiles (courses at even heights, joints staggered row by row)
-        if (vWn2.y > 0.25 && vWn2.y < 0.97 && diffuseColor.r > diffuseColor.g * 1.5) {
+        if (${CLEAR ? 'false' : 'true'} && vWn2.y > 0.25 && vWn2.y < 0.97 && diffuseColor.r > diffuseColor.g * 1.5) {
           float row = floor(vWp2.y * 2.6), fy = fract(vWp2.y * 2.6), fj = fract((vWp2.x + vWp2.z) * 1.4 + row * 0.5);
           diffuseColor.rgb *= (fy < 0.2 ? 0.78 : 1.0 - 0.06 * fy) * (fj < 0.07 ? 0.88 : 1.0);
           // every tile a little different, and old roofs patchy with monsoon black and a touch of moss
@@ -79,7 +81,7 @@ export function facadeMaterial(map: THREE.Texture, night: { value: number }): TH
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.34, 0.20), smoothstep(0.86, 1.0, th * patchy) * 0.45);
         }
         // flat concrete roofs: patchy monsoon staining and a fine speckle, so a big roof is not one flat colour
-        if (vWn2.y > 0.97 && diffuseColor.r < diffuseColor.g * 1.3) {
+        if (${CLEAR ? 'false' : 'true'} && vWn2.y > 0.97 && diffuseColor.r < diffuseColor.g * 1.3) {
           vec2 q = vWp2.xz;
           float n1 = fract(sin(dot(floor(q * 0.25), vec2(12.7, 78.2))) * 43758.5453), n2 = fract(sin(dot(floor(q * 0.7 + 3.1), vec2(39.3, 11.9))) * 9341.7);
           float sp = fract(sin(dot(floor(q * 6.0), vec2(5.1, 93.7))) * 3721.3);
@@ -94,7 +96,64 @@ export function facadeMaterial(map: THREE.Texture, night: { value: number }): TH
         }
       `)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        totalEmissiveRadiance += vec3(1.0, 0.72, 0.38) * glass * lit * uNight * 1.6;`);
+        ${CLEAR ? `{   // each lit room its own lamp: most warm, some a tubelight's white, a few the blue of a television; brighter low in the window
+          float ro = fract(sin(dot(cell, vec2(39.35, 11.13))) * 24634.63), fv = fract(vMapUv.x > 2048.0 ? vMapUv.y * 4.2 / 3.4 : vMapUv.y);
+          vec3 lampc = ro < 0.68 ? vec3(1.0, 0.56, 0.22) : ro < 0.9 ? vec3(0.95, 0.80, 0.58) : vec3(0.36, 0.52, 0.95);
+          totalEmissiveRadiance += lampc * glass * step(0.52, fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453)) * uNight * (0.6 + 0.6 * fract(ro * 7.3)) * (1.25 - 0.55 * fv); }` : 'totalEmissiveRadiance += vec3(1.0, 0.72, 0.38) * glass * lit * uNight * 1.6;'}`);
   };
   return m;
+}
+
+/** The clear look's roofs, up close and from above: clay tiles in their courses, each a shade of its own, their round
+ *  backs catching the sun; concrete slabs weathered by the rain. All of it fades out before it is finer than a pixel. */
+/** (the clear look) A landmark's own material, its roofs in the town's real weathered tiles in place of flat orange. */
+export function clearModel(m: THREE.MeshLambertMaterial, flood = 0): THREE.MeshLambertMaterial {   // (flood: how strongly floodlights wash its walls at night)
+  if (!CLEAR) return m;
+  m.onBeforeCompile = sh => {
+    sh.vertexShader = 'varying vec3 vWp2; varying vec3 vWn2;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp2 = (modelMatrix * vec4(transformed, 1.0)).xyz; vWn2 = normalize(mat3(modelMatrix) * objectNormal);');
+    sh.uniforms.uNightOn = nightGlow.on; sh.uniforms.uFlood = { value: flood };
+    sh.fragmentShader = 'uniform float uNightOn; uniform float uFlood; varying vec3 vWp2; varying vec3 vWn2;\n' + clearSurfaces(sh.fragmentShader).replace('#include <color_fragment>', `#include <color_fragment>
+        if (vWn2.y > 0.25 && vWn2.y < 0.985 && diffuseColor.r > diffuseColor.g * 1.8) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.135, 0.082), 0.8);
+        if (diffuseColor.r > diffuseColor.g * 1.5 && diffuseColor.r < diffuseColor.g * 2.7 && (vWn2.y > 0.99 || abs(vWn2.y) < 0.05)) {   // brown stone: setts underfoot, courses of laterite in a wall
+          vec2 q = vWn2.y > 0.5 ? vWp2.xz / vec2(0.42, 0.34) : vec2(dot(vWp2.xz, vec2(-vWn2.z, vWn2.x)) / 0.55, vWp2.y / 0.24); q.x += 0.5 * mod(floor(q.y), 2.0) + 0.25 * cH(vec2(floor(q.y), 3.0));
+          vec2 w = fwidth(q), t = fract(q); float one = cH(floor(q) + 0.5), near = 1.0 - smoothstep(0.35, 0.9, max(w.x, w.y)), big = cN(vWp2.xz * 0.3 + vWp2.y * 0.4), mid = cN(vWp2.xz * 1.3 + 9.0);
+          diffuseColor.rgb *= (0.84 + 0.32 * big) * (1.0 + (one - 0.5) * 0.5 * near);
+          diffuseColor.rgb *= 1.0 - 0.45 * near * (1.0 - smoothstep(0.05, 0.05 + 1.5 * max(w.x, w.y) + 0.05, min(min(t.x, 1.0 - t.x), min(t.y, 1.0 - t.y))));
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.5, 0.52, 0.5), smoothstep(0.55, 0.9, mid) * 0.5); }
+        if (abs(vWn2.y) < 0.3 && diffuseColor.g > 0.7 && diffuseColor.b > 0.6) {   // whitewash: the rain's soft grey streaks
+          float s = cN(vec2(dot(vWp2.xz, vec2(-vWn2.z, vWn2.x)) * 2.2, vWp2.y * 0.22)), b = cN(vec2(vWp2.x + vWp2.z, vWp2.y) * 0.35);
+          diffuseColor.rgb *= 1.0 - vec3(0.13, 0.135, 0.15) * smoothstep(0.55, 0.95, s * 0.65 + b * 0.45); }
+        if (vWn2.y > 0.9 && vWn2.y < 0.9925 && diffuseColor.r < diffuseColor.g * 1.35) {   // a pale ramp is a flight of stairs (the church's): a dark riser every 17 cm up, worn treads
+          float sy = vWp2.y / 0.17, w = fwidth(sy), far = 1.0 - smoothstep(0.3, 0.8, w), t = fract(sy);
+          diffuseColor.rgb *= 0.9 - 0.42 * far * (1.0 - smoothstep(0.16, 0.16 + w * 1.5, t)) + 0.05 * step(0.5, fract(sin(floor(sy) * 91.7) * 437.5)); }`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.66, 0.36) * uFlood * uNightOn * (abs(vWn2.y) < 0.6 ? 1.0 : 0.4) * (0.75 + 0.25 * sin(vWp2.z * 0.55) * sin(vWp2.y * 0.4 + 1.0));`);
+  };
+  m.customProgramCacheKey = () => 'clear-model'; return m;
+}
+function clearSurfaces(f: string): string {
+  return `float cH(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
+float cN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(cH(i), cH(i + vec2(1, 0)), f.x), mix(cH(i + vec2(0, 1)), cH(i + vec2(1, 1)), f.x), f.y); }
+vec2 cTile; float cFade = 0.0;
+` + f.replace('#include <color_fragment>', `#include <color_fragment>
+        if (vWn2.y > 0.25 && vWn2.y < 0.985 && diffuseColor.r > diffuseColor.g * 1.35) {   // tiles: 0.27 m across, 0.36 m a course down the slope
+          vec2 dn = normalize(vWn2.xz); float slope = sqrt(1.0 - vWn2.y * vWn2.y);
+          cTile = vec2(dot(vWp2.xz, vec2(-dn.y, dn.x)) / 0.27, vWp2.y / slope / 0.36);
+          vec2 w = fwidth(cTile), id = floor(cTile), t = fract(cTile);
+          cFade = 1.0 - smoothstep(0.35, 0.9, w.x); float cr = 1.0 - smoothstep(0.35, 0.9, w.y);
+          float one = cH(id), big = cN(vWp2.xz * 0.22 + vWp2.y * 0.3), mid = cN(vWp2.xz * 0.9 + 7.0);
+          diffuseColor.rgb *= 1.0 + (one - 0.5) * 0.34 * min(cFade, cr);
+          diffuseColor.rgb *= 1.0 - 0.4 * cr * (1.0 - smoothstep(0.0, 0.16 + w.y, t.y));              // the shade under each course's lip
+          diffuseColor.rgb *= 1.0 - 0.32 * cFade * (1.0 - smoothstep(0.0, 0.14 + w.x, min(t.x, 1.0 - t.x)));   // and between the tiles
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.52, 0.5, 0.48), smoothstep(0.45, 0.85, big * 0.65 + mid * 0.35) * 0.75);   // the monsoon's black, in soft patches
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.33, 0.18, 0.12), step(0.97, one) * cFade * 0.4);      // a new tile here and there
+        } else if (vWn2.y > 0.97 && diffuseColor.r < diffuseColor.g * 1.35) {   // concrete: rain stains, a fine grain, the slab's joints
+          float a = cN(vWp2.xz * 0.16), b = cN(vWp2.xz * 0.7 + 5.0), c = cN(vWp2.xz * 5.0), px = fwidth(vWp2.x) + fwidth(vWp2.z);
+          diffuseColor.rgb *= 0.82 + 0.2 * a + 0.1 * b + 0.1 * (c - 0.5) * (1.0 - smoothstep(0.1, 0.4, px));
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.62, 0.61, 0.58), smoothstep(0.45, 0.95, a * 0.5 + b * 0.35 + c * 0.15) * 0.6);
+        }`)
+    .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        if (cFade > 0.0) {   // the tiles' round backs
+          vec2 dn = normalize(vWn2.xz); vec3 ac = vec3(-dn.y, 0.0, dn.x);
+          normal = normalize(normal + mat3(viewMatrix) * ac * -cos(fract(cTile.x) * 3.14159) * 0.55 * cFade);
+        }`);
 }

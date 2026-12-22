@@ -13,7 +13,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { T, pts, inPoly, type PanjimData, type Ground } from '../world/data';
-import type { Building } from '../world/buildings';
+import { roofRise, type Building } from '../world/buildings';
+import { CLEAR } from '../world/look';
+import type { RoofRect } from '../world/roofs';
 import { BAY } from '../world/facade';
 import { slicer } from '../world/slice';
 import { Geo, PHONE, painted, reach, type StreetDetail } from './streetDetail';
@@ -106,13 +108,13 @@ function* highSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: numb
     if (age > 0.15) O.quad(O.v(e0[0], e0[1] + up, e0[2], SOOT, age * 0.75), O.v(e1[0], e1[1] + up, e1[2], SOOT, age * 0.75), O.v(r1[0], r1[1] + up, r1[2], SOOT, age * 0.45), O.v(r0[0], r0[1] + up, r0[2], SOOT, age * 0.45));
     // monsoon moss and grime, darkest along the eaves where the water runs off
     const f = 0.4, a = lerp(e0, r0, f), b = lerp(e1, r1, f);
-    O.quad(O.v(e0[0], e0[1] + up, e0[2], MOSS, 0.78), O.v(e1[0], e1[1] + up, e1[2], MOSS, 0.78), O.v(b[0], b[1] + up, b[2], MOSS, 0), O.v(a[0], a[1] + up, a[2], MOSS, 0));
+    O.quad(O.v(e0[0], e0[1] + up, e0[2], MOSS, CLEAR ? 0.36 : 0.78), O.v(e1[0], e1[1] + up, e1[2], MOSS, CLEAR ? 0.36 : 0.78), O.v(b[0], b[1] + up, b[2], MOSS, 0), O.v(a[0], a[1] + up, a[2], MOSS, 0));
     // patches of black and green on the old tiles
     const n = rnd() < 0.8 ? 1 + Math.floor(rnd() * (PHONE ? 2 : 4)) : 0;
     for (let k = 0; k < n; k++) {
       const u = 0.15 + rnd() * 0.7, v = 0.12 + rnd() * 0.5, lo = lerp(e0, e1, u), hi = lerp(r0, r1, u), p = lerp(lo, hi, v);
       const ax = new THREE.Vector3(e1[0] - e0[0], e1[1] - e0[1], e1[2] - e0[2]).normalize(), ay = new THREE.Vector3(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]).normalize();
-      const fresh = age > 0.4 && rnd() < 0.35;   // a patch of new tiles where the old ones broke
+      const fresh = !CLEAR && age > 0.4 && rnd() < 0.35;   // a patch of new tiles where the old ones broke
       const r = fresh ? 0.9 + rnd() * 1.1 : 1.0 + rnd() * 1.6, cl = fresh ? NEWTILE : rnd() < 0.55 ? SOOT : MOSS, al = fresh ? 0.45 : 0.45 + rnd() * 0.2, sx = 1 + rnd() * 0.8;
       if (fresh) {   // a strip of new tiles: a straight-edged patch running up the slope
         const hu = r * 0.6, hv = r * 1.1, P = (su: number, sv: number) => O.v(p[0] + ax.x * su + ay.x * sv, p[1] + up + ax.y * su + ay.y * sv, p[2] + ax.z * su + ay.z * sv, cl, al);
@@ -123,13 +125,9 @@ function* highSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: numb
       for (let s = 0; s < 7; s++) O.I.push(mid, ring[s], ring[(s + 1) % 7]);
     }
   };
-  const tiled = (h: Building, c: Cell) => {
-    const R = h.roof; if (!R) return;
-    age = rnd() ** 1.5;
-    const caps = !((h.form ?? 0) & 4);   // (a landmark's roof drawn in from a many-sided outline: its hips would run across it in stripes)
-    const y = h.top, tile = new THREE.Color(0x8e3b22).offsetHSL(0, 0, (rnd() - 0.5) * 0.06).getHex(), edge = col(0x4a1c10);
-    if (R.length >= 7) {   // over a rectangle: the same numbers buildings.ts (rectRoof) builds it from
-      const [cx, cz, ux, uz, a, b, gable] = R, vx = -uz, vz = ux, A = a + 0.65, B = b + 0.65, rise = Math.min(4.2, B * 0.55);
+  /** The caps, grime and patches of one roof over a rectangle: the same numbers buildings.ts (rectRoof) builds it from. */
+  const over = (c: Cell, R: number[], y: number, _r: RoofRect | null, caps = true, tile = new THREE.Color(CLEAR ? 0x7a4434 : 0x8e3b22).offsetHSL(0, 0, (rnd() - 0.5) * 0.06).getHex(), edge = col(0x4a1c10)) => {
+      const [cx, cz, ux, uz, a, b, gable] = R, vx = -uz, vz = ux, A = a + 0.65, B = b + 0.65, rise = roofRise(B);
       const P = (s: number, t: number, hh: number) => V(cx + ux * s + vx * t, y + hh, cz + uz * s + vz * t);
       if (gable) {
         caps && capRun(c, P(-A, 0, rise), P(A, 0, rise), tile);
@@ -142,6 +140,15 @@ function* highSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: numb
         for (const td of [-1, 1]) slope(c, P(-A, td * B, 0), P(A, td * B, 0), P(-rl, 0, rise), P(rl, 0, rise), edge);
         for (const sd of [-1, 1]) slope(c, P(sd * A, -B, 0), P(sd * A, B, 0), P(sd * rl, 0, rise), P(sd * rl, 0, rise), edge);
       }
+  };
+  const tiled = (h: Building, c: Cell) => {
+    if (h.hips) { age = rnd() ** 1.5 * 0.6; h.hips.forEach((r, i) => over(c, [r.cx, r.cz, r.ux, r.uz, r.a, r.b, 0], h.top + i * 0.012, r)); return; }
+    const R = h.roof; if (!R) return;
+    age = rnd() ** 1.5 * (CLEAR ? 0.6 : 1);
+    const caps = !((h.form ?? 0) & 4);   // (a landmark's roof drawn in from a many-sided outline: its hips would run across it in stripes)
+    const y = h.top, tile = new THREE.Color(CLEAR ? 0x7a4434 : 0x8e3b22).offsetHSL(0, 0, (rnd() - 0.5) * 0.06).getHex(), edge = col(0x4a1c10);
+    if (R.length >= 7) {   // over a rectangle: the same numbers buildings.ts (rectRoof) builds it from
+      over(c, R, y, null, caps, tile, edge);
     } else if (R.length === 3) {   // a band of tiles round the eaves over an L, U or courtyard (skirtRoof: the same steps)
       const [rise, depth] = R, p = h.p; let ar = 0; for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length]; ar += a[0] * b[1] - b[0] * a[1]; }
       const inw = ar > 0 ? 1 : -1;
@@ -205,7 +212,7 @@ function* highSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: numb
     };
     const blots = PHONE ? 1 : 1 + Math.floor(rnd() * Math.min(4, area / 40));
     for (let k = 0; k < blots; k++) blot(STAIN, 0.42 + rnd() * 0.14, 1.2, 2.8);
-    if (rnd() < 0.65) { const wp = rnd() < 0.3 ? PROOF_RED : PROOF; for (let k = 0; k < (PHONE ? 1 : 2); k++) blot(wp, 0.8, 2.2, 4.6); }
+    if (!CLEAR && rnd() < 0.65) { const wp = rnd() < 0.3 ? PROOF_RED : PROOF; for (let k = 0; k < (PHONE ? 1 : 2); k++) blot(wp, 0.8, 2.2, 4.6); }
     if (area < 25 || F & 4) return;
     // what stands on a house's roof besides the tank the town put there: spots clear of it (and of its stair room)
     const taken: P2[] = [];
@@ -321,7 +328,7 @@ function* highSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: numb
   const TRUNK = new THREE.CylinderGeometry(0.14, 0.22, 1, 5).translate(0, 0.5, 0), BLOB = new THREE.IcosahedronGeometry(1, PHONE ? 0 : 1);   // (rounder canopies on a desktop)
   const GREENS = [0x2f5a24, 0x3a6a2a, 0x46782f, 0x335f28, 0x50803a];
   const step = PHONE ? 9 : 7, R = yards.R;
-  for (let gx = -R; gx <= R; gx += step) {
+  if (!CLEAR) for (let gx = -R; gx <= R; gx += step) {   // (the clear look: the compounds bring their own trees, world/plots.ts)
     if (due()) yield;
     for (let gz = -R; gz <= R; gz += step) {
       const x = yards.x + gx + (rnd() - 0.5) * step * 0.7, z = yards.z + gz + (rnd() - 0.5) * step * 0.7;

@@ -13,6 +13,7 @@ python tools/civic_tags.py goa3   # the public buildings: what OpenStreetMap say
 python tools/osm_terrain.py goa3   # the ground's shape from OpenStreetMap: cliffs, embankments, cuttings, long tunnels, bridge=no
 python tools/country_tags.py goa3   # the countryside: salt pans, upland fields and hill paddy, streams in the woods, tracks and earth paths
 python tools/plaza_tags.py goa3   # squares and promenades (closed highway=pedestrian areas): paved open ground, not a path round the edge
+python tools/road_merge.py   # today's OpenStreetMap streets, TomTom's small lanes (Overture), widths from the space between the walls (python tools/road_merge.py fetch gets them afresh)
 python - <<'EOF'
 import json
 els = json.load(open('data/goa3.osm.json', encoding='utf-8'))['elements']

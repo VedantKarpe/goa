@@ -1,7 +1,7 @@
 // The day: a game minute passes every real second (so a day is 24 minutes). The sky, sun and moon follow it; at dusk
 // the street tubelights come on, and the few nearest the child light the ground for real.
 import * as THREE from 'three';
-import { NEW_LOOK, REAL, PAINTED } from '../world/look';
+import { NEW_LOOK, REAL, PAINTED, CLEAR } from '../world/look';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Network } from '../world/network';
 import type { Ground } from '../world/data';
@@ -130,6 +130,11 @@ export class Clock {
       hemi.intensity = 1.35 - 0.6 * k; hemi.color.set(0xa9c4ff).lerp(new THREE.Color(0x8a9ad0), k); hemi.groundColor.set(0xd9a877).lerp(new THREE.Color(0x3a3a50), k);
       sun.intensity = (2.2 + eve * 0.6) * (1 - k) + 0.45 * k; sun.color.set(0xfff2d6).lerp(new THREE.Color(0xffb070), eve).lerp(new THREE.Color(0x8fa6d8), k);
     }
+    if (CLEAR) {   // dusk violet and rose, then a blue night the eye can see by: a town's sky is never black
+      const dusk = Math.sin(Math.PI * Math.min(1, k * 1.15)) * (k < 0.87 ? 1 : 0);
+      hemi.intensity = 1.35 + 0.55 * k + 0.5 * dusk; hemi.color.set(0xa9c4ff).lerp(new THREE.Color(0x6f8be0), k).lerp(new THREE.Color(0xd59cc0), 0.45 * dusk); hemi.groundColor.set(0xd9a877).lerp(new THREE.Color(0x4a4468), k);
+      sun.intensity += 0.5 * k;
+    }
     sun.intensity += (this.moonLight - 0.45) * k; sun.color.lerp(new THREE.Color(0xa8bce8), 0.35 * k);   // moonlight: as strong as the moon is full and high, blue-silver
     hemi.intensity *= 1 + (this.moonLight - 0.45) * 0.35 * k;
     if (this.wet > 0) { sun.intensity *= 1 - 0.75 * this.wet; hemi.intensity *= 1 - 0.3 * this.wet; hemi.color.lerp(new THREE.Color(0xa8b4c0), 0.6 * this.wet); }   // the monsoon: grey, flat light
@@ -139,7 +144,7 @@ export class Clock {
 
   /** The street lights at this hour: lit or not, and the nearest few casting real light. */
   lampsNow(cx: number, cz: number) {
-    const on = this.dark > 0.55;
+    const on = this.dark > (this.mapped ? 0.42 : 0.55);
     // each lamp's glow: lit at night unless a blackout has switched its street off
     const key = `${on}|${this.allowed ? this.allowed.size + ':' + [...this.allowed].slice(0, 3).join(',') : 'all'}`;
     if (key !== this.shown) {
@@ -147,7 +152,7 @@ export class Clock {
       const c = new THREE.Color();
       const warm = new THREE.Color(0.55, 0.42, 0.24), off = new THREE.Color(0);
       this.spotHead.forEach(([im, i], k) => { const lit = on && (!this.allowed || this.allowed.has(this.spotEdge[k])); c.set(lit ? (im === this.heads ? 0xfff2cc : 0xf2fbff) : 0x8a8a88); im!.setColorAt(i, c); this.glow?.setColorAt(k, lit ? warm : off); });
-      if (this.glow) { this.glow.visible = on; if (this.glow.instanceColor) this.glow.instanceColor.needsUpdate = true; }
+      if (this.glow) { this.glow.visible = on && !this.mapped; if (this.glow.instanceColor) this.glow.instanceColor.needsUpdate = true; }
       for (const im of [this.heads, this.tubes]) if (im.instanceColor) im.instanceColor.needsUpdate = true;
     }
     // the nearest few lamps cast real light
@@ -156,6 +161,12 @@ export class Clock {
       this.pool.forEach((l, i) => { const a = near[i]; if (a) { l.position.set(a.p.x, a.p.y - 0.4, a.p.z); l.intensity = NEW_LOOK ? 120 : 140; } else l.intensity = 0; });
     } else this.pool.forEach(l => (l.intensity = 0));
   }
+
+  /** (the clear look) The lamps light the town by the lamp map (world/lampLight.ts): no painted pools, no real lights. Returns the lamps lit now, and a key that changes when they do. */
+  useMap() { this.mapped = true; for (const l of this.pool) this.lamps.remove(l); }
+  private mapped = false;
+  get litKey() { return this.shown; }
+  litLamps(): THREE.Vector3[] { return this.dark > 0.3 ? this.allowed ? this.litSpots() : this.spots : []; }
 
   /** A blackout: every street light goes out except those on `edges` (the one lit way through). null ends it. */
   setLitStreets(edges: Set<number> | null) { this.allowed = edges; }

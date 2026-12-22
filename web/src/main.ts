@@ -2,11 +2,12 @@
 // townspeople, the day and its street lights, tasks from people, the minimap with fog of war.
 import * as THREE from 'three';
 import './world/shadowDepth';   // (first: each kind of mesh its own shadow material, before anything is made)
-import { STREET_DETAIL, detailView } from './world/look';
+import { CLEAR, STREET_DETAIL, detailView } from './world/look';
 import { loadPanjim, T, pieceKey } from './world/data';
 import { showLoader, loaderStep, loaderBar, hideLoader } from './ui/loader';
 import { buildTerrain, groundShade, buildWater, buildStreams, waterTime, ringFade, satHooks } from './world/terrain';
 import { StreetIndex, lazyRoads } from './world/roads';
+import { Plots, clearTrees } from './world/plots'; import { laneArrows } from './world/roadMarks'; import { LampLight, patchLampShader, ready as lampMapReady } from './world/lampLight';
 import { buildBridges } from './world/bridges';
 import { buildHorizon, lightHorizon, buildOverview } from './world/horizon';
 import { buildBuildings, BuildingIndex, windowsLit, cullChunks, lodBuildings } from './world/buildings';
@@ -45,6 +46,7 @@ import { loadModels, loadLandmarks, rawModel } from './world/models';
 import { groundFor } from './world/groundCache';
 import { tambdiSurlaAt, clearCompound, walkOnly, forestAround } from './areas/tambdiSurlaSpot';
 import { widenBeaches } from './world/beachSand';
+import { churchSteps } from './world/churchSteps';
 import { Boats } from './entities/boats';
 import { toonify as toonifyOld } from './world/toon';
 import { Look, NEW_LOOK, LIGHT, HORIZON } from './world/look';
@@ -83,6 +85,15 @@ import { Reporter } from './ui/report';
 import { warm, warmMaterials } from './world/warm';
 import { PieceWorld, pieceBase, fetchPiece, townFirst, lifeStage } from './world/pieceWorld';
 import type { PieceInfo as GoaPiece } from './world/neighbours';
+
+/** The sun over Goa at this minute of today (east, up, south); kept 22 degrees up, so an evening's shadows do not cover the town. */
+function goaSun(min: number): THREE.Vector3 {
+  const D = Math.PI / 180, now = new Date(), n = (Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - Date.UTC(now.getFullYear(), 0, 0)) / 864e5;
+  const dec = -23.44 * D * Math.cos(2 * Math.PI / 365 * (n + 10)), la = 15.49 * D, h = (min - 754) / 4 * D;   // (solar noon in Panjim: 12:34)
+  const v = new THREE.Vector3(-Math.cos(dec) * Math.sin(h), Math.sin(la) * Math.sin(dec) + Math.cos(la) * Math.cos(dec) * Math.cos(h), Math.sin(la) * Math.cos(dec) * Math.cos(h) - Math.cos(la) * Math.sin(dec));
+  const lo = Math.sin(22 * D); if (v.y < lo) { const k = Math.cos(22 * D) / (Math.hypot(v.x, v.z) || 1); v.set(v.x * k, lo, v.z * k); }
+  return v;
+}
 
 async function start() {
   showLoader();
@@ -125,9 +136,11 @@ async function start() {
   scene.fog = new THREE.Fog(0xdcdcd4, 300, 1500);   // the humid haze that greys the far shore and Altinho
 
   { const ts0 = tambdiSurlaAt(d); if (ts0) { walkOnly(d, ts0); forestAround(d, ts0); } }   // Tambdi Surla: deep in the forest, and no road to the temple: the last stretch is on foot
+  if (d.casinos) d.b = d.b.filter(([f]) => { let x = 0, y = 0; for (let i = 0; i < f.length; i += 2) { x += f[i] * 2 / f.length; y += f[i + 1] * 2 / f.length; } return !g.isWet(x * T, y * T) || !d.casinos!.some(c => Math.hypot(c[1] - x, c[2] - y) * T < c[4] * 0.6); });   // (the map has the casino ships as buildings too, each on its own patch of land)
+  const church = churchSteps(d, g);   // the Immaculate Conception's stairway, to climb (world/churchSteps.ts)
   const roads = lazyRoads(d, g, part => toonify(part, [], () => true)); scene.add(roads.group);   // (the layout now; the surfaces a square at a time, nearest first)
   await loaderStep(68, 'Building the houses…');
-  const si = new StreetIndex(roads.segs);
+  const si = new StreetIndex(roads.segs); if (church) si.places.push(church.at);
   // the landmarks: their Blender models stand on their map points, in place of the plain blocks there
   const lmBox = d.lm.flatMap(l => l.at.map(([x, y]) => [x + l.cov[0], x + l.cov[1], y + l.cov[2], y + l.cov[3]]));
   const kf = kingfisherAt(d, roads.segs);   // the villa's grounds: its own model, not the map's plain boxes
@@ -168,16 +181,13 @@ async function start() {
   // soft contact shadows: the ground darkens close to every wall, most in the first metres (baked into the ground's colours)
   groundShade.at = (X, Z) => bi.solid(X, Z, 3) ? 0.35 : bi.solid(X, Z, 6) ? 0.6 : bi.solid(X, Z, 10) ? 0.84 : 1;
   const terrain = buildTerrain(d, g, solidGround, (X, Z) => si.surface(X, Z, g), (d as { away?: string }).away ? null : { key: d.piece ? `r${d.piece.r}c${d.piece.c}` : 'r0c0', ox: 0, oz: 0, w: d.W * T, h: d.H * T }); scene.add(terrain, buildWater(d, g)); if (d.streams) scene.add(buildStreams(d, g));
-  const atalGlow = new THREE.MeshBasicMaterial({ color: 0xd8d6d0 });
-  scene.add(buildBridges(d, g, atalGlow));   // girders, piers and parapets under every bridge; Atal Setu's pylons and cables
+  scene.add(buildBridges(d, g));   // girders, piers and parapets under every bridge; Atal Setu's pylons and cables
   const placeLandmarks = () => { for (const l of d.lm) for (const [x, y] of l.at) {
     if (l.name === 'atalsetu') continue;   // built from its plan in world/bridges.ts
     const m = rawModel(l.name); if (!m) continue;
-    const X = x * T, Z = y * T, sg = si.at(X, Z), deck = sg?.deckAt ? sg.deckAt(X, Z) : sg?.deck;
-    // the Immaculate Conception up on its terrace: its zig-zag steps (four flights, 9.2 m, modelled 62 m west of its point)
-    // come down to the square, not into the ground (the 30 m ground heights smooth its hillock away)
-    const lift = l.name === 'church' ? Math.max(0, g.heightAt(X - 63, Z + 4) + 9.2 - g.heightAt(X, Z)) : 0;
-    m.position.set(X, (deck ?? g.heightAt(X, Z)) + lift, Z); m.traverse(o => { o.receiveShadow = true; }); scene.add(m);
+    const X = x * T, Z = y * T, sg = si.at(X, Z), deck = l.name === 'church' ? church?.base : sg?.deckAt ? sg.deckAt(X, Z) : sg?.deck;
+    // (the Immaculate Conception stands up on its terrace, its stairway coming down to the road)
+    m.position.set(X, deck ?? g.heightAt(X, Z), Z); m.traverse(o => { o.receiveShadow = true; }); scene.add(m);
   } };
   // (the landmarks download alongside the build: placed the moment they are all here, usually before the game starts)
   void lmReady.then(() => { placeLandmarks(); renderer.shadowMap.needsUpdate = true; });
@@ -187,6 +197,11 @@ async function start() {
   const kula = (d as { away?: string }).away ? null : new KulaGhars(d.piece ? [d.piece.c * d.W * T, -d.piece.r * d.H * T] : [0, 0], LIGHT); if (kula) scene.add(kula.group);   // [kula hook]
   const treeGroup = buildTrees(d, g, bi, si, blds.list, d.piece ? [d.piece.c * d.W * T, -d.piece.r * d.H * T] : [0, 0]); scene.add(treeGroup);   // (where this piece lies in Goa: its trees match the neighbours' view of them)
   if (tsm) { clearCompound(tsm, treeGroup); if (treeGroup.userData.far) clearCompound(tsm, treeGroup.userData.far as THREE.Object3D); }   // the temple's lawn: no forest on it
+  // (the clear look) a compound round every house in Panjim: walls, gates, drives, yards
+  const lmAt = d.lm.flatMap(l => l.at.map(([x, y]) => l.name === 'church' ? [x * T - 35, y * T, 48] : [x * T, y * T, 22]));   // (no scrub on the landmarks' own ground, nor on the church's steps)
+  if (CLEAR) patchLampShader(); const lampLight = CLEAR && lampMapReady ? new LampLight(blds.list) : null; if (lampLight) scene.add(lampLight.light, lampLight.light.target);   // (the clear look's nights: every lamp lights what is round it)
+  const plots = CLEAR && STREET_DETAIL && !d.piece && !(d as { away?: string }).away ? new Plots(g, bi, blds.list, roads.segs, (x, z) => g.isWet(x, z), () => false, (x, z) => lmAt.some(([a, b, r]) => Math.hypot(a - x, b - z) < r)) : null; if (plots) { scene.add(plots.group, laneArrows(d, g)); }
+  for (const l of d.lm) if (l.name === 'church') for (const [x, y] of l.at) clearTrees(treeGroup, [x * T - 80, y * T - 16, x * T + 24, y * T + 20]);   // (none on the church's terrace and steps)
   // the scenery that never moves, placed once instead of every frame (world/freeze.ts): the stutter flying over towns
   scene.matrixAutoUpdate = false; scene.updateMatrix();   // (the scene itself never moves: else it forces all of the below to update every frame)
   freeze(treeGroup); freeze(terrain); freeze(blds.group); freeze(roads.group);
@@ -997,7 +1012,6 @@ async function start() {
     if (storm.flash > 0) { hemi.intensity += storm.flash * 4; hemi.color.lerp(new THREE.Color(0xe4ecff), storm.flash); }   // the lightning lights everything for a blink
     if (above.on) { hemi.intensity += 0.5 + day.dark * 1.3; hemi.color.lerp(new THREE.Color(0xfff0dc), 0.6 * day.dark); }   // from above, brighter: the streets must read at dusk and at night too
     windowsLit.value = Math.max(0, day.dark * 1.6 - 0.6);
-    atalGlow.color.setHSL(0.78 + Math.sin(performance.now() / 4000) * 0.05, day.dark > 0.5 ? 0.8 : 0, day.dark > 0.5 ? 0.7 : 0.85);
     waterTime.value += dt; spray.update(waterTime.value, px, pz); rail.update(dt, px, pz);
     const lx = px - ox, lz = pz - oz;   // (where the child is in the current piece's own metres)
     // the other pieces' living layers round you go on living too (their people, traffic, lamps), unless far off
@@ -1045,7 +1059,7 @@ async function start() {
     // rush hours: the roads fill up 8-10 am and 5-7:30 pm, thin out at midday and empty late at night
     { const h = day.min / 60, n = (h >= 8 && h < 10) || (h >= 17 && h < 19.5) ? 58 : (h >= 7 && h < 21) ? 34 : (h >= 21 && h < 23) || (h >= 6 && h < 7) ? 20 : 10; for (const w of lives) if (w.ready) w.traffic.count = n; }
     const az = areaMgr.tick(lx, lz); if (az) { if (/sand|beach|push/i.test(az.msg ?? '')) passport.give('beach'); if (/jet ?ski/i.test(az.msg ?? '')) passport.give('jetski'); st.points = Math.max(0, st.points + az.pts); if (az.msg) { sfx.done(); hud.whisper(az.msg, 6, true); } }
-    boats.update(dt, day.dark); cows.update(dt); areaMgr.update(dt, performance.now() / 1000, lx, lz);
+    boats.update(dt, day.dark, day.min, px, pz, windowsLit.value); cows.update(dt); areaMgr.update(dt, performance.now() / 1000, lx, lz);
     // the shop the child is standing by
     shopT -= dt;
     if (shopT <= 0) {
@@ -1081,8 +1095,12 @@ async function start() {
     // the sun crosses from east (morning) to west (evening), low early and late
     const sa = Math.max(0.2, Math.min(Math.PI - 0.2, (day.min - 360) / 720 * Math.PI)), sh = Math.max(0.6, Math.sin(sa))   // never so low that poles and palms cast long stripes across the town;
     sun.position.set(px + Math.cos(sa) * 260, py + sh * 260, pz + 80); sun.target.position.set(px, py, pz);
+    if (lampLight) { day.useMap(); lampLight.update(day.dark, px, pz, () => day.litLamps().map(p => new THREE.Vector3(p.x + ox, p.y, p.z + oz)), day.litKey + ox + ',' + oz); }
+    if (CLEAR) { const s = goaSun(day.min); sun.position.set(px + s.x * 330, py + s.y * 330, pz + s.z * 330); { const lit = 1 - day.dark; sun.intensity *= 1 + 0.75 * lit; hemi.intensity *= 1 - 0.38 * lit; } }   // where the sun really stands over Goa: in December low in the south even at noon, long shadows all day
+    plots?.near(px, pz, plane.flying && plane.above > 350 ? 60 : PACE ? 160 : 300);
     if (STREET_DETAIL) detailView.high = rig.camera.position.y - py > 45;   // (the pilot's detail reaches out to the edge of the high view)
-    if (STREET_DETAIL) { const want = rig.span < 45 ? 70 : rig.span < 130 && !detailView.high ? 110 : SHADOW_FAR, sc = sun.shadow.camera; if (sc.right !== want) { sc.left = sc.bottom = -want; sc.right = sc.top = want; sc.updateProjectionMatrix(); renderer.shadowMap.needsUpdate = true; } }   // the close-up pilot: close in, the shadow map spent on the nearest 70 m (twice as sharp); the high view, the nearest 110 m
+    if (STREET_DETAIL) { const want = rig.span < 45 ? 70 : rig.span < 130 && !detailView.high ? 110 : SHADOW_FAR, sc = sun.shadow.camera; if (CLEAR) { sun.shadow.normalBias = want / 2048 * 1.7; sun.shadow.bias = -0.0003; }   // (a texel or so: at the old 1.4 m a shadow stood clear of what cast it, and small things had none)
+      if (sc.right !== want) { sc.left = sc.bottom = -want; sc.right = sc.top = want; sc.updateProjectionMatrix(); renderer.shadowMap.needsUpdate = true; } }   // the close-up pilot: close in, the shadow map spent on the nearest 70 m (twice as sharp); the high view, the nearest 110 m
     if (day.dark > 0.5 && moon.up > 0) { const md = moon.dir; sun.position.set(px + md.x * 260, py + Math.max(0.6, md.y) * 260, pz + md.z * 260); }   // at night the light is the moon's, from where it is
     look.setMoon(moon.dir, moon.sun, moon.lit, day.dark);
     { const mu = moonUniforms; mu.uMoon.value.set(moon.dir.x, moon.dir.y, moon.dir.z, moon.lit * moon.up * Math.max(0, day.dark * 1.6 - 0.6) * (1 - day.wet)); mu.uMoonT.value += dt; }   // its path on the water: only at night
@@ -1140,7 +1158,7 @@ async function start() {
       const far = cullFar, near = 320;
       cullInstances(LIGHT ? 380 : 520); map.loadedR = far; for (const w of lives) if (w !== W0 && w.ready) w.cullInstances(px - w.ox, pz - w.oz, LIGHT ? 380 : 520);
       lazyFar = far;   // the squares coming into view are built a few at a time, every frame (below)
-      cullChunks(blds.group, px, pz, far); lodBuildings(blds.group, rig.camera.position.x, rig.camera.position.y, rig.camera.position.z); for (const sq of roads.group.children) cullChunks(sq, px, pz, far + 250);
+      cullChunks(blds.group, px, pz, far); lodBuildings(blds.group, rig.camera.position.x, rig.camera.position.y, rig.camera.position.z); for (const sq of roads.group.children) cullChunks(sq, px, pz, far + 640);   // (road squares are 1200 m across, 850 m from middle to corner: at the houses' margin a street went while its near end was still in view, its cars left driving on grass; flying, a road square is built before the houses round it)
       nbrs?.lodBuildings(rig.camera.position);   // houses: near, every porch and tank; far, the light version
       { const overview = plane.flying && plane.above > 500; terrain.visible = blds.group.visible = roads.group.visible = !overview; }
       canopyAmount.value = plane.flying ? 1 - Math.max(0, Math.min(1, (plane.above - 450) / 70)) : 1;   // the woods' crowns on the flat land, gone in the overview   // over 500 m the map below, not a little disc of 3D ground under the plane   // the streets, square by square
@@ -1182,9 +1200,9 @@ async function start() {
     }
     // the squares of houses and ground coming into view: one at a time, nearest first, while the frame has time (phones:
     // one a frame; a burst of them every few frames, tens of milliseconds each on a phone, was the lag)
-    { const t0 = performance.now(), early = performance.now() - startedAt < 4000, budget = PACE ? (early ? 6 : 0) : early ? 14 : 4, slice = PACE ? 3 : 4;   // (a square is built a slice of a few ms at a time; phones one slice a frame: several were the stutter flying over a town; in the first seconds more, for the squares left out of the start)
+    { const t0 = performance.now(), early = performance.now() - startedAt < 4000, budget = PACE ? (early ? 6 : 0) : early ? 14 : plane.flying ? 7 : 4, slice = PACE ? 3 : 4;   // (a square is built a slice of a few ms at a time; phones one slice a frame: several were the stutter flying over a town; in the first seconds more, for the squares left out of the start)
       // whichever square is nearest the child, here or past this piece's edge (the ground a little ahead of the houses)
-      const list = [{ lz: terrain.userData.lazy as LazyChunks, x: px, z: pz, r: lazyFar + 600, bias: 150, shade: groundShade.at }, { lz: blds.lazy, x: px, z: pz, r: lazyFar + 300, bias: 0, shade: groundShade.at }, { lz: roads.lazy, x: px, z: pz, r: lazyFar + 600, bias: 120, shade: groundShade.at }, ...lives.filter(w => w.ready).map(w => ({ lz: w.crowd.lazy, x: px - w.ox, z: pz - w.oz, r: w.crowd.buildR, bias: -60, shade: groundShade.at })), ...(nbrs?.waiting() ?? [])];
+      const list = [{ lz: terrain.userData.lazy as LazyChunks, x: px, z: pz, r: lazyFar + 600, bias: 150, shade: groundShade.at }, { lz: blds.lazy, x: px, z: pz, r: lazyFar + 300, bias: 0, shade: groundShade.at }, { lz: roads.lazy, x: px, z: pz, r: lazyFar + 850, bias: plane.flying ? 700 : 120, shade: groundShade.at }, ...lives.filter(w => w.ready).map(w => ({ lz: w.crowd.lazy, x: px - w.ox, z: pz - w.oz, r: w.crowd.buildR, bias: -60, shade: groundShade.at })), ...(nbrs?.waiting() ?? [])];
       for (;;) {
         let best = null as (typeof list)[number] | null, bd = Infinity;
         for (const c of list) { const dd = c.lz.nearest(c.x, c.z, c.r) - c.bias; if (dd < bd) { bd = dd; best = c; } }
@@ -1269,7 +1287,7 @@ async function start() {
     const dt = PACE ? acc : clock.getDelta(); acc = 0;
     if (above.on !== wasUp) { wasUp = above.on; look.rest(wasUp); if (!LIGHT) { renderer.setPixelRatio(wasUp ? Math.min(pr, Math.max(1, devicePixelRatio * 0.8)) : pr); resize(); } slow = fast = 0; }   // (from above: fewer pixels, for a smooth slide over the town)
     for (const w of lives) for (const o of w.group.children) if (o.children[0]?.name === 'street detail') o.children[0].visible = !above.high;
-    if (!PACE) { renderer.shadowMap.autoUpdate = !above.on; if (above.on && (shadowT -= dt) <= 0) { shadowT = 0.25; renderer.shadowMap.needsUpdate = true; } }   // (from above the shadows hardly move: four times a second)
+    if (!PACE) { const high = CLEAR && detailView.high; renderer.shadowMap.autoUpdate = !above.on && !high; if ((above.on || high) && (shadowT -= dt) <= 0) { shadowT = above.on ? 0.25 : 0.12; renderer.shadowMap.needsUpdate = true; } }   // (from above the shadows hardly move: four times a second)
     // one bad frame must not stop the game: three.js asks for the next frame only after this one returns, so a single
     // error (a phone short of memory, a rare case somewhere) froze everything, the minimap too, for good
     try { frame(Math.min(0.05, dt)); above.drawn(); } catch (e) { frameError(e); }
