@@ -288,8 +288,9 @@
   <div class="vignette"></div>
   <div class="btns"><button id="bBoost" aria-label="Fly faster" title="Fly faster (Shift)">⏩</button><button id="bHome" aria-label="Reset the view" title="Reset the view (0)">⌂</button><button id="bTiltD" aria-label="Tilt down">⤓</button><button id="bTiltU" aria-label="Tilt up">⤒</button><button id="bL" aria-label="Turn the view left" title="Turn left">↺</button><button id="bR" aria-label="Turn the view right" title="Turn right">↻</button><button id="bOut" aria-label="Zoom out" title="Zoom out">−</button><button id="bIn" aria-label="Zoom in" title="Zoom in">+</button></div>
   <script>
-    // the map home (?home=map, or a ?place= link) or the game straight away (src/entry.ts picks the code to load)
-    window.VG_HOME = (function (q) { return (q.get('home') === 'map' || q.get('home') === 'maplibre' || q.get('home') === 'hybrid' || q.has('place')) && !q.has('at') && !q.has('piece') && !q.has('map'); })(new URLSearchParams(location.search));
+    // the map home, unless the link heads for a spot in Goa: ?at= (a place picked on the home, the next piece), ?piece=,
+    // a day trip (?map=, ?trip=), ?audit=, or ?play (the game in Panjim). src/entry.ts loads the code for whichever.
+    window.VG_HOME = (function (q) { return !['at', 'piece', 'map', 'trip', 'audit', 'play'].some(function (k) { return q.has(k); }); })(new URLSearchParams(location.search));
     if (window.VG_HOME) { var l = document.getElementById('loading'); if (l) l.style.display = 'none'; }
   </script>
   <script type="module" src="/src/entry.ts"></script>

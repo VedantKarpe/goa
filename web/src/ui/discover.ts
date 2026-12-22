@@ -165,7 +165,7 @@ export class Discover {
       this.hideCard(); this.close();
       if (a === 'guide') this.onGuide(p);
       else if (a === 'go') this.onGo(p);
-      else if (a === 'fly') { const u = new URL(location.href); for (const k of ['map', 'piece', 'at', 'h', 't', 'pts', 'fly', 'alt']) u.searchParams.delete(k); if (isPiece(p.map)) u.searchParams.set('piece', p.map!); else if (p.map) u.searchParams.set('map', p.map); location.href = u.toString(); }
+      else if (a === 'fly') { const u = new URL(location.href); for (const k of ['map', 'piece', 'at', 'h', 't', 'pts', 'fly', 'alt']) u.searchParams.delete(k); if (isPiece(p.map)) u.searchParams.set('piece', p.map!); else if (p.map) u.searchParams.set('map', p.map); else u.searchParams.set('play', ''); location.href = u.toString(); }
     }));
   }
   /** A place as a report is about it. */

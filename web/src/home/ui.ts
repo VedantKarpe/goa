@@ -1,4 +1,4 @@
-// What every map home shares, whichever map draws Goa (home.ts: our own WebGL relief; mlhome.ts: MapLibre): the page,
+// What every map home shares, whichever map draws Goa (home.ts: our own WebGL relief, then MapLibre in mlmap.ts): the page,
 // the filter chips, the sheet at the bottom (carry on / start, or a place's card with Walk in and Fly there), the game
 // links and the ?place= deep links. The map only has to show the places and move to one.
 import './home.css';
@@ -131,7 +131,7 @@ export class HomeUI {
       <p class="going-note" hidden>Off you go, patrao…</p>`;
     sheet.querySelector('[data-a="carry"]')?.addEventListener('click', () => { const a = saved!.at!; this.go(this.gameUrl(a.piece || 'r0c0', a.x, a.z, { h: a.h, t: saved!.min })); });
     sheet.querySelector('[data-a="panjim"]')!.addEventListener('click', () => {
-      const u = new URL(base, location.href); for (const k of ['look', 'detail', 'lite', 'api']) { const v = q.get(k); if (v !== null) u.searchParams.set(k, v); }
+      const u = new URL(base, location.href); u.searchParams.set('play', ''); for (const k of ['look', 'detail', 'lite', 'api']) { const v = q.get(k); if (v !== null) u.searchParams.set(k, v); }
       this.go(saved?.at ? this.gameUrl('r0c0', 474 * 20, 320 * 20) : u.toString());   // (a fresh start in Panjim, without the save's "carry on" jump)
     });
   }

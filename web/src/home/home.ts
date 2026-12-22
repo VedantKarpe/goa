@@ -1,18 +1,17 @@
-// The map home (?home=map, and every ?place= link): the game opens on all of Goa, gently 3D, with what's on and the
+// The map home, the game's front page (every visit that isn't headed for a spot in Goa: see index.html): it opens on all of Goa, gently 3D, with what's on and the
 // places of the Goa trail on it. Pick one: its card, then Walk in (that piece of Goa loads and you stand there) or Fly
 // there (you arrive in the plane above it). Returning players can carry on where they left off. Nothing of the 3D
 // game is loaded until a place is chosen: this module and its few small files are all the home asks for.
 // (ui.ts has the chips, the sheet and the links; this file draws Goa with its own small WebGL relief.)
-// ?home=hybrid: this light map opens Goa as always; once it is showing, MapLibre (mlmap.ts: our 30 m terrain, our picture
+// Two maps in one: this light map opens Goa fast; once it is showing, MapLibre (mlmap.ts: our 30 m terrain, our picture
 // or the street map with 3D buildings, our beams over today's events) loads quietly behind it and takes over, from the
 // same view, when you zoom in close, pick a place or ask for the street map.
 import { Relief, perspective, lookAt, mul, type Mat } from './relief';
 import type { Spot } from './spots';
 import type { MapInfo, Grid } from './geo';
 import type { MlMap } from './mlmap';
-import { HomeUI, page, loadGrid, img, esc, REAL, PHONE, base, q } from './ui';
+import { HomeUI, page, loadGrid, img, esc, REAL, PHONE, base } from './ui';
 
-const HYBRID = q.get('home') === 'hybrid';
 const HANDOFF = 30;   // km from the ground: closer than this, the hybrid hands over to MapLibre (a picked place is 26)
 
 const FOV = 40 * Math.PI / 180, TAN = Math.tan(FOV / 2);
@@ -22,7 +21,7 @@ type Cam = { x: number; z: number; d: number; tilt: number; head: number };
 
 // ── the page ───────────────────────────────────────────────────────────────────────────────────────────────────────
 const { root, chips: chipsEl, sheet } = page('<canvas id="hmap"></canvas><div id="hlabels"></div><div id="hpins"></div>'
-  + (HYBRID ? '<div id="hml" class="later"></div><button id="hstyle" type="button">🗺️ Street map</button>' : ''));
+  + '<div id="hml" class="later"></div><button id="hstyle" type="button">🗺️ Street map</button>');
 const cv = root.querySelector<HTMLCanvasElement>('#hmap')!, pinsEl = root.querySelector<HTMLDivElement>('#hpins')!, labelsEl = root.querySelector<HTMLDivElement>('#hlabels')!;
 
 let relief: Relief;
@@ -72,7 +71,7 @@ const timing: Record<string, number> = { start: Math.round(t0) };   // ms from t
   await u.load();
   timing.spots = Math.round(performance.now());
   u.begin(); dirty = true;
-  if (HYBRID) {
+  {   // MapLibre, behind
     // MapLibre behind this map, once this one is all in (on a slow phone the two would only slow each other down)
     await Promise.race([fullPic, new Promise(r => setTimeout(r, 4000))]);
     const mod = await import('./mlmap');

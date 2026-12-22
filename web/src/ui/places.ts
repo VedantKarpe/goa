@@ -86,7 +86,7 @@ export class Places {
     const close = () => this.hide();
     this.panel.querySelectorAll<HTMLButtonElement>('button[data-ev]').forEach(b => b.addEventListener('click', () => { this.onShow(this.events[+b.dataset.ev!]); }));
     this.panel.querySelectorAll<HTMLButtonElement>('button[data-evg]').forEach(b => b.addEventListener('click', () => { const e = this.events[+b.dataset.evg!]; close(); this.target = { name: e.title, x: e.x, z: e.z, note: '', seen: false }; this.onPick(this.target); }));
-    this.panel.querySelectorAll<HTMLButtonElement>('button[data-trip]').forEach(b => b.addEventListener('click', () => { const u = new URL(location.href); if (b.dataset.trip) u.searchParams.set('map', b.dataset.trip); else u.searchParams.delete('map'); location.href = u.toString(); }));
+    this.panel.querySelectorAll<HTMLButtonElement>('button[data-trip]').forEach(b => b.addEventListener('click', () => { const u = new URL(location.href); if (b.dataset.trip) u.searchParams.set('map', b.dataset.trip); else { u.searchParams.delete('map'); u.searchParams.set('play', ''); } location.href = u.toString(); }));
     this.panel.querySelectorAll<HTMLButtonElement>('button[data-evt]').forEach(b => b.addEventListener('click', () => { const e = this.events[+b.dataset.evt!]; close(); this.onTravel({ name: e.where, x: e.x, z: e.z, note: '', seen: false }); }));
     this.panel.querySelector('.x')!.addEventListener('click', () => this.hide());
     this.panel.querySelectorAll<HTMLButtonElement>('.pl button[data-go]').forEach(b => b.addEventListener('click', () => {

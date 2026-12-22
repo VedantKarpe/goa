@@ -66,7 +66,7 @@ body.maphome > *:not(#home):not(#credit):not(script):not(style) { display: none 
   .hname b { font-size: 26px; }
 }
 
-/* the MapLibre trial (mlhome.ts) */
+/* MapLibre, the close-up half (mlmap.ts) */
 #hml { position: absolute; inset: 0; transition: opacity .5s; }
 #hml.later { opacity: 0; pointer-events: none; }   /* (the hybrid's MapLibre, loading behind our own map) */
 #hstyle { position: absolute; right: 12px; top: calc(env(safe-area-inset-top) + 12px); z-index: 3; min-height: 38px; padding: 0 14px; border-radius: 999px;

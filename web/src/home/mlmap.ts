@@ -1,8 +1,8 @@
-// Goa drawn with MapLibre GL JS, for the map homes: on its own (mlhome.ts, ?home=maplibre) and as the close-up half of the
-// hybrid (home.ts, ?home=hybrid: our own light WebGL map opens first, this one takes over when you zoom in or pick a place).
+// Goa drawn with MapLibre GL JS: the close-up half of the map home (home.ts: our own light WebGL map opens first, this one
+// takes over when you zoom in or pick a place).
 //   Game map: our own picture of Goa (map.jpg, or sat.jpg with ?look=real) laid on 3D terrain
 //   Street map: OpenStreetMap vector tiles with 3D buildings, on the same terrain: our own copy of Goa's
-//   (tools/build_street_tiles.mjs, Protomaps' free build) served with the game; &tiles=ofm compares OpenFreeMap's
+//   (tools/build_street_tiles.mjs, Protomaps' free build) served with the game
 // The terrain is our own: Copernicus 30 m heights cut into web-map tiles (tools/build_home_dem.py), served with the game.
 // On top, our own WebGL: a beam of light over each of today's events, standing on the terrain (beams()).
 import * as maplibregl from 'maplibre-gl';
@@ -12,7 +12,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';   // (its t
 import type { Spot } from './spots';
 import { LAYERS } from './spots';
 import type { Grid } from './geo';
-import { type HomeUI, type MapSide, REAL, PHONE, base, q } from './ui';
+import { type HomeUI, type MapSide, REAL, PHONE, base } from './ui';
 
 maplibregl.setWorkerUrl(workerUrl);
 
@@ -21,9 +21,8 @@ const DEM_URL = new URL(base, location.href).href + 'data/goa/dem/{z}/{x}/{y}.pn
 const TERRAIN = { type: 'raster-dem' as const, tiles: [DEM_URL], encoding: 'terrarium' as const, tileSize: 256, minzoom: 6, maxzoom: 12,
   bounds: [73.568, 14.8679, 74.4517, 15.7943] as [number, number, number, number], attribution: 'Elevation: Copernicus DEM © DLR, Airbus (EU/ESA)' };
 const EXAG = 2.4;   // (taller than life, as home.ts draws it: no flattening when the hybrid hands over)
-const OFM = q.get('tiles') === 'ofm' ? 'https://tiles.openfreemap.org/styles/liberty' : '';
 const STREET = new URL(base, location.href).href + 'data/goa/street/';
-const GLYPHS = OFM ? 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf' : STREET + 'fonts/{fontstack}/{range}.pbf';
+const GLYPHS = STREET + 'fonts/{fontstack}/{range}.pbf';
 export const pad = () => PHONE || innerWidth < 820 ? { top: 120, bottom: Math.round(innerHeight * 0.3), left: 20, right: 20 } : { top: 110, bottom: 40, left: 420, right: 40 };
 
 export interface MlMap {
@@ -48,8 +47,7 @@ export async function createMlMap(o: { container: HTMLElement; root: HTMLElement
   const pic = REAL ? 'sat' : 'map', picUrl = (lo: boolean) => new URL(`${base}data/goa/${pic}${lo ? '-lo' : ''}.jpg`, location.href).toString();
 
   const gameStyle = (): StyleSpecification => ({ version: 8, glyphs: GLYPHS, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': REAL ? '#23393c' : '#2b6a8a' } }] });
-  const streetStyle = async (): Promise<StyleSpecification> => OFM ? (await fetch(OFM)).json() as Promise<StyleSpecification>
-    : JSON.parse((await (await fetch(STREET + 'style.json')).text()).split('{ROOT}').join(STREET)) as StyleSpecification;
+  const streetStyle = async (): Promise<StyleSpecification> => JSON.parse((await (await fetch(STREET + 'style.json')).text()).split('{ROOT}').join(STREET)) as StyleSpecification;
 
   const map = new maplibregl.Map({
     container: o.container, style: street ? await streetStyle() : gameStyle(), attributionControl: { compact: true },
