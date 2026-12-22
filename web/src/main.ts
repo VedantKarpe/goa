@@ -214,7 +214,7 @@ async function start() {
   const move = new Movement(g, bi, si);
   if (nbrs) move.beyond = nbrs;   // the next pieces of Goa are walked on as this one is: no edge, no loading (one Goa)
   /** The ground's height anywhere: this piece, or the rest of Goa streamed in round it. */
-  const groundAt = (x: number, z: number) => (inPiece(x, z) ? null : nbrs?.groundAt(x, z)) ?? g.groundAt(x, z);
+  const groundAt = (x: number, z: number) => (inPiece(x, z) ? null : nbrs?.groundAt(x, z)) ?? church?.at(x, z)?.deckAt?.(x, z) ?? g.groundAt(x, z);
   // start below the Church of the Immaculate Conception, where the canvas game starts
   const OX = d.ox ?? 0, OY = d.oy ?? 0;   // the old Panjim map's tile x, shifted since the map grew west to Dona Paula
   const home = !d.piece && !(d as { away?: string }).away;   // the home map (Panjim): some things are placed on it by hand
@@ -451,7 +451,7 @@ async function start() {
     if (k === 'k') keysEl.classList.toggle('open');
     if (k === 'escape') closeTop();
   };
-  addEventListener('pointerdown', unlockAudio);
+  for (const ev of ['pointerdown', 'pointerup', 'touchend']) addEventListener(ev, unlockAudio, { passive: true });   // (phones only let sound start as the finger lifts)
   const onTraffic = (kind: string, text: string) => {
     if (plane.flying) return;   // the street's honks and bumps are not heard up there
     if (kind === 'honk') { if (Math.random() < 0.5) sfx.honk(); return; }
@@ -623,7 +623,7 @@ async function start() {
   bMusic.addEventListener('click', e => { (e.currentTarget as HTMLElement).blur(); unlockAudio(); music.toggle(); showAudio(); });
   showAudio();
   let helped = 0, stepT = 0, waveT = 0, bubT = 0, lastPts = 0;
-  let mapT = 0, shopT = 0, cowSaid = false, cullT = 0;
+  let mapT = 0, mapSkip = 0, shopT = 0, cowSaid = false, cullT = 0;
   let highUp = false;
   const bottomRay = new THREE.Vector3();   // flying high (the full trees give way to the simple canopies)
   let lazyFar = 900;   // how far out the squares are built (set with the culling)
@@ -649,7 +649,12 @@ async function start() {
   let dayNo = 0;   // days played (kept in the save on this device)
   let travellingNow = () => false, persist2: (key: string, x: number, z: number) => void = () => {};
   if (saved) { dayNo = saved.day; if (!arrive) day.min = goaMinutes(); }   // the day picks up at Goa's own time of day (then runs at the game's pace)
+  // who has been helped today, per piece of Goa ('' home): kept in the save, so leaving and opening the game again does not ask twice
+  const helpedBy: Record<string, string[]> = saved?.helped?.day === saved?.day ? { ...saved?.helped?.by } : {}, hKey = (w: PieceWorld) => (w === W0 ? pieceK : w.key === 'r0c0' ? '' : w.key);
+  if (church) W0.cows.yAt = (x, z) => move.standY(x, z);
+  if (church) W0.quests.settle((x, z) => move.standY(x, z), (x, z) => !!church.at(x, z));
   const startDay = (first: boolean, before = '') => {
+    if (!first) { for (const k of Object.keys(helpedBy)) delete helpedBy[k]; for (const w of lives) if (w.ready && w.quests !== quests) w.quests.startDay(); }   // (a new morning: everyone asks again)
     const pool = d.places.filter(q => STARTS.includes(q[0]) || q[0] === 'Miramar'), pick = pool[Math.floor(Math.random() * pool.length)];
     let name = pick?.[0] ?? 'Church Square'; const p = first ? pick : null;
     if (!first || !pick) { let nd = 1e9; for (const q of cur.d.places) { const dd = Math.hypot(q[1] * T + ox - px, q[2] * T + oz - pz); if (dd < nd) { nd = dd; name = q[0]; } } }   // morning finds you where you are (on whichever piece)
@@ -658,7 +663,7 @@ async function start() {
       for (let r = 0; r < 300 && !move.free(x, z); r += 3) { x = p[1] * T + Math.cos(r) * r; z = p[2] * T + Math.sin(r) * r; }
       if (move.free(x, z)) { if (traffic.riding) traffic.hopOff(); if (bikes.riding) bikes.park(px - ox, pz - oz); px = x; pz = z; }
     }
-    const task = quests.startDay(Math.floor(Math.random() * 4));
+    const task = quests.startDay(helpedBy[hKey(lives.find(w => w.quests === quests) ?? W0)]);
     hud.whisper(first ? `${before}Good afternoon, patrao! Day ${dayNo + 1}: you are in ${name} today. ${task ?? ''}` : `${before}Good morning, patrao! Day ${dayNo + 1}, near ${name}. ${task ?? ''}`, 10, true);
   };
   places2.onTravel = async p => {
@@ -696,6 +701,7 @@ async function start() {
   let resetting = false;
   const snapshot = (): SaveData => {
     const s: SaveData = { v: 1, stamps: passport.earned, finds: [...new Set([...(saved?.finds ?? []), ...disc.foundIds])], seen: { ...(saved?.seen ?? {}) }, fog: { ...(saved?.fog ?? {}) }, points: st.points, day: dayNo, min: Math.round(day.min), trip: trip.ok ? trip.save() : saved?.trip };
+    for (const w of lives) if (w.ready) helpedBy[hKey(w)] = w.quests.helped; s.helped = { day: dayNo, by: { ...helpedBy } };
     s.seen[pieceK] = places2.list.filter(p => p.seen).map(p => p.name); s.fog[pieceK] = map.exportFog();
     if (!pieceK.startsWith('trip:')) {
       const o = !inPiece(px, pz) ? nbrs?.pieceAt(px, pz) : null;   // flown over another piece of Goa: saved on that one
@@ -854,7 +860,7 @@ async function start() {
     cur = w; ox = w.ox; oz = w.oz;
     ({ traffic, signals, people, crowd, quests, areaMgr, shops, assistants, rentals, cows, bikes, pets, pumps } = w);
     lifeStats.handovers.push(w.key);
-    if (!w.met) { w.met = true; const task = quests.startDay(dayNo); hud.whisper(`Welcome to ${w.name}, patrao! ${task ?? ''}`.trim(), 8, true); }
+    if (!w.met) { w.met = true; const task = quests.startDay(helpedBy[hKey(w)]); hud.whisper(`Welcome to ${w.name}, patrao! ${task ?? ''}`.trim(), 8, true); }
   };
   W0.met = true;
   /** The piece you are standing in becomes the current one (before talking to its people or waving down its traffic). */
@@ -1059,7 +1065,7 @@ async function start() {
     // rush hours: the roads fill up 8-10 am and 5-7:30 pm, thin out at midday and empty late at night
     { const h = day.min / 60, n = (h >= 8 && h < 10) || (h >= 17 && h < 19.5) ? 58 : (h >= 7 && h < 21) ? 34 : (h >= 21 && h < 23) || (h >= 6 && h < 7) ? 20 : 10; for (const w of lives) if (w.ready) w.traffic.count = n; }
     const az = areaMgr.tick(lx, lz); if (az) { if (/sand|beach|push/i.test(az.msg ?? '')) passport.give('beach'); if (/jet ?ski/i.test(az.msg ?? '')) passport.give('jetski'); st.points = Math.max(0, st.points + az.pts); if (az.msg) { sfx.done(); hud.whisper(az.msg, 6, true); } }
-    boats.update(dt, day.dark, day.min, px, pz, windowsLit.value); cows.update(dt); areaMgr.update(dt, performance.now() / 1000, lx, lz);
+    boats.update(dt, day.dark, day.min, px, pz, windowsLit.value); cows.update(dt); if (!(PACE && map.busy)) areaMgr.update(dt, performance.now() / 1000, lx, lz);
     // the shop the child is standing by
     shopT -= dt;
     if (shopT <= 0) {
@@ -1200,7 +1206,7 @@ async function start() {
     }
     // the squares of houses and ground coming into view: one at a time, nearest first, while the frame has time (phones:
     // one a frame; a burst of them every few frames, tens of milliseconds each on a phone, was the lag)
-    { const t0 = performance.now(), early = performance.now() - startedAt < 4000, budget = PACE ? (early ? 6 : 0) : early ? 14 : plane.flying ? 7 : 4, slice = PACE ? 3 : 4;   // (a square is built a slice of a few ms at a time; phones one slice a frame: several were the stutter flying over a town; in the first seconds more, for the squares left out of the start)
+    if (!(PACE && map.busy)) { const t0 = performance.now(), early = performance.now() - startedAt < 4000, budget = PACE ? (early ? 6 : 0) : early ? 14 : plane.flying ? 7 : 4, slice = PACE ? 3 : 4;   // (a square is built a slice of a few ms at a time; phones one slice a frame: several were the stutter flying over a town; in the first seconds more, for the squares left out of the start)
       // whichever square is nearest the child, here or past this piece's edge (the ground a little ahead of the houses)
       const list = [{ lz: terrain.userData.lazy as LazyChunks, x: px, z: pz, r: lazyFar + 600, bias: 150, shade: groundShade.at }, { lz: blds.lazy, x: px, z: pz, r: lazyFar + 300, bias: 0, shade: groundShade.at }, { lz: roads.lazy, x: px, z: pz, r: lazyFar + 850, bias: plane.flying ? 700 : 120, shade: groundShade.at }, ...lives.filter(w => w.ready).map(w => ({ lz: w.crowd.lazy, x: px - w.ox, z: pz - w.oz, r: w.crowd.buildR, bias: -60, shade: groundShade.at })), ...(nbrs?.waiting() ?? [])];
       for (;;) {
@@ -1211,7 +1217,7 @@ async function start() {
         if (performance.now() - t0 >= budget) break;
       }
       lifeStep(PACE ? 3 : 5); }   // (and a slice of the next piece's living layer, when one is being made)
-    look.render();
+    if (!(PACE && map.busy && ++mapSkip % 8)) look.render();   // (a phone: while the big map moves, the town behind it is drawn only now and then)
     // the things you can tap, a few times a second
     bubT -= dt;
     if (bubT <= 0) {
@@ -1279,7 +1285,7 @@ async function start() {
     if (above.asleep) { clock.getDelta(); if (!fxMade) { fxMade = true; look.rest(false); look.render(); look.rest(above.on); } return; }   // (the map has the screen)
     if (PACE) {
       acc += clock.getDelta();
-      const idle = still > 3 && !plane.flying && !drive.riding && !traffic.riding;   // nothing going on: 15 frames a second
+      const idle = still > 3 && !plane.flying && !drive.riding && !traffic.riding && !map.busy;   // nothing going on: 15 frames a second
       if (acc < (idle ? 1 / 15.5 : 1 / 31)) return;
       still += acc; if (Math.hypot(px - lastPx, pz - lastPz) > 0.05) still = 0; lastPx = px; lastPz = pz;
       shadowT -= acc; if (shadowT <= 0) { shadowT = 0.25; renderer.shadowMap.needsUpdate = true; }

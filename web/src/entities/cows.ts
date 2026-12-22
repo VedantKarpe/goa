@@ -50,6 +50,9 @@ export class Cows {
     }
   }
 
+  /** The ground a cow stands on (the church's terrace is higher than the map's ground). */
+  yAt = (x: number, z: number) => this.g.heightAt(x, z);
+
   /** A cow at (x, z), lying or standing (the beach cows). */
   addAt(x: number, z: number, lie: boolean) { if (this.free(x, z)) this.add(x, z, lie, false); }
 
@@ -78,7 +81,7 @@ export class Cows {
       }
       const lying = c.state === 'lie', sw = c.state === 'walk' ? Math.sin(performance.now() / 260) * 0.35 : 0;
       c.legs.forEach((l, i) => { l.visible = !lying; l.rotation.z = i % 2 ? sw : -sw; });   // lying: legs tucked under
-      c.obj.position.set(c.x, this.g.heightAt(c.x, c.z) - (lying ? 1.05 : 0), c.z);
+      c.obj.position.set(c.x, this.yAt(c.x, c.z) - (lying ? 1.05 : 0), c.z);
       c.obj.rotation.y = -c.h;
     }
   }

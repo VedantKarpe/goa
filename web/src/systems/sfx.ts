@@ -4,7 +4,7 @@ let ctx: AudioContext | null = null, master: GainNode | null = null, fx: GainNod
 let soundOn = (() => { try { return localStorage.getItem('vg_sound') !== 'off'; } catch { return true; } })();
 export function unlockAudio() {
   if (!ctx) try { ctx = new AudioContext(); master = ctx.createGain(); master.gain.value = soundOn ? 1 : 0; master.connect(ctx.destination); fx = ctx.createGain(); fx.connect(master); } catch { /* no audio */ }
-  else if (ctx.state === 'suspended') ctx.resume();
+  else if (ctx.state !== 'running') void ctx.resume().catch(() => { /* the next tap tries again */ });   // (suspended, or on an iPhone 'interrupted' by a call or another app)
 }
 /** The shared audio context and the master output (for the ambience and the music), once the player has tapped. */
 export function audio(): { ctx: AudioContext; out: GainNode } | null { return ctx && master ? { ctx, out: master } : null; }

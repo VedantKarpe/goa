@@ -11,6 +11,7 @@ export interface SaveData {
   day: number;                            // days played
   min: number;                            // the time of day (minutes)
   at?: { piece: string; x: number; z: number; h: number };
+  helped?: { day: number; by: Record<string, string[]> };   // who was helped on that day, per piece (systems/quests.ts)
   trip?: { x: number; z: number; n: string }[];   // my Goa trip (ui/itinerary.ts): the stops, metres on the all-Goa grid
 }
 

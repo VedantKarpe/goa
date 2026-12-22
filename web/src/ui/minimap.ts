@@ -5,6 +5,7 @@ import type { Spot } from '../systems/quests';
 import type { GoaEvent } from './events';
 import { packFog, unpackFog } from '../systems/save';
 import { goaMap } from '../world/goaPic';
+import { MapTiles } from './mapTiles';
 
 const COL: Record<string, string> = { G: '#5c7a40', F: '#3d6b38', M: '#2a4a30', W: '#2b6a8a', R: '#8a8478', L: '#9a9284', P: '#8aa050', S: '#d8c690', B: '#d8c690' };
 
@@ -30,19 +31,9 @@ export function paintMap(cv: HTMLCanvasElement, d: PanjimData, S: number) {
 export class Minimap {
   /** The map as a picture (tiles, water, houses, roads): also the overview under the plane. */
   base: HTMLCanvasElement;
-  // the same map as shapes (tile units), drawn crisp at any zoom on the big map
-  private vec: { water: Path2D; bld: Path2D; roads: [number, Path2D][] } | null = null;
-  /** The shapes, made the first time the big map is zoomed in (not while the game loads: they take a while). */
-  private shapes() {
-    if (this.vec) return this.vec;
-    const d = this.d, water = new Path2D(), bld = new Path2D();
-    const path = (into: Path2D, f: Parameters<typeof pts>[0], close: boolean) => { pts(f).forEach(([x, y], i) => i ? into.lineTo(x, y) : into.moveTo(x, y)); if (close) into.closePath(); };
-    for (const f of d.water) path(water, f, true);
-    for (const [f] of d.b) path(bld, f, true);
-    const byW = new Map<number, Path2D>();
-    for (const [f, w] of d.r) { const lw = Math.round(w * 1.5 / T * 4) / 4; let p2 = byW.get(lw); if (!p2) byW.set(lw, p2 = new Path2D()); path(p2, f, false); }
-    return this.vec = { water, bld, roads: [...byW.entries()].sort((x, y) => y[0] - x[0]) };
-  }
+  /** The same map as shapes, crisp at any zoom on the big map (ui/mapTiles.ts). */
+  private sharp: MapTiles;
+  private eased = 0;   // when the big map last moved towards its zoom
   private fog: Uint8Array;
   private fogImg: ImageData;
   private fogCan: HTMLCanvasElement;
@@ -64,7 +55,7 @@ export class Minimap {
   /** A finger or the mouse is moving the big map. */
   private dragging = false;
   /** The big map is moving: draw it every frame. */
-  get busy() { return this.big && (this.dragging || (!!this.view && !!this.zoom && Math.abs(this.view.span - this.zoom.span) + Math.abs(this.view.x - this.zoom.x) + Math.abs(this.view.y - this.zoom.y) > 0.05)); }
+  get busy() { return this.big && (this.dragging || this.sharp.pending || (!!this.view && !!this.zoom && Math.abs(this.view.span - this.zoom.span) + Math.abs(this.view.x - this.zoom.x) + Math.abs(this.view.y - this.zoom.y) > 0.05)); }
 
   /** All of Goa as one picture (tools/build_goa_map.py), placed round this piece: the land past its edges, and the
    *  whole state when the big map is pulled right out. lx, ly: the picture's corner in this piece's tiles. */
@@ -115,7 +106,7 @@ export class Minimap {
   private maxSpan() { return this.goa ? Math.max(this.full() * 1.2, this.goa.tw) : this.full() * 1.2; }
 
   constructor(private d: PanjimData) {
-    void this.loadGoa();
+    void this.loadGoa(); this.sharp = new MapTiles(d);
     const S = d.W * d.H > 800_000 ? 2 : 4; // pixels a tile on the base image (fewer on a bigger map: the zoomed map draws shapes anyway)
     this.base = document.createElement('canvas');
     paintMap(this.base, d, S);
@@ -332,7 +323,7 @@ export class Minimap {
     // small: 30 tiles across around the child; big: the whole of Panjim
     let span = this.big ? Math.max(this.d.W, this.d.H * W / H) : 30, fx = this.d.W / 2, fy = this.d.H / 2;
     if (this.big && this.view && this.zoom) {   // ease towards the zoom
-      const v = this.view, z = this.zoom, a = 0.18; v.x += (z.x - v.x) * a; v.y += (z.y - v.y) * a; v.span += (z.span - v.span) * a;
+      const v = this.view, z = this.zoom, now = performance.now(), a = 1 - Math.exp(-Math.min(0.25, (now - this.eased) / 1000) * 11); this.eased = now; v.x += (z.x - v.x) * a; v.y += (z.y - v.y) * a; v.span += (z.span - v.span) * a;
       if (Math.abs(v.span - span) < 0.5 && Math.abs(z.span - span) < 0.5 && Math.abs(z.x - fx) < 0.5 && Math.abs(z.y - fy) < 0.5 && Math.abs(v.x - fx) < 0.5 && Math.abs(v.y - fy) < 0.5) this.view = this.zoom = null; else { span = v.span; fx = v.x; fy = v.y; }
     }
     const k = W / span;
@@ -347,14 +338,8 @@ export class Minimap {
     for (const b of this.blocks()) c.drawImage(b.pic, ox + b.lx * k, oy + b.ly * k, b.w * k, b.h * k);       // and the blocks loaded round you, sharper still
     c.drawImage(this.base, ox, oy, this.d.W * k, this.d.H * k);
     if (this.big && k > 2.5) {   // zoomed in: water, houses and roads as shapes, crisp instead of the blocky picture
-      c.save(); c.setTransform(dpr * k, 0, 0, dpr * k, dpr * ox, dpr * oy);
-      const v = this.shapes(); c.fillStyle = '#2b6a8a'; c.fill(v.water);
-      c.fillStyle = '#c9b89a'; c.fill(v.bld); c.strokeStyle = 'rgba(90,70,50,.55)'; c.lineWidth = 1 / k; c.stroke(v.bld);
-      c.lineCap = c.lineJoin = 'round';
-      c.strokeStyle = '#8a8478'; for (const [lw, p2] of v.roads) { c.lineWidth = lw + 2 / k; c.stroke(p2); }
-      c.strokeStyle = '#ece4cf'; for (const [lw, p2] of v.roads) { c.lineWidth = Math.max(lw, 1.2 / k); c.stroke(p2); }
-      c.restore();
-    }
+      this.sharp.draw(c, ox, oy, k, dpr, W, H);
+    } else this.sharp.pending = false;
     if (night) { c.fillStyle = 'rgba(10,16,40,.45)'; c.fillRect(0, 0, W, H); }
     c.imageSmoothingEnabled = true;
     c.globalAlpha = this.big ? 0.3 : 1; c.drawImage(this.fogCan, ox, oy, this.d.W * k, this.d.H * k); c.globalAlpha = 1;   // the big map: only a light veil over what is not seen yet

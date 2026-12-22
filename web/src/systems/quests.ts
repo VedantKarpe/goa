@@ -46,6 +46,7 @@ export class Quests {
   private henAt = { x: 0, z: 0, caught: false };
   private t = 0;
   private rnd: () => number;
+  private stand: (x: number, z: number) => number = (x, z) => this.g.heightAt(x, z);
 
   constructor(private d: PanjimData, private net: Network, private g: Ground, houses: Building[], private sx: number, private sz: number,
     private free: (x: number, z: number) => boolean, town?: { town: string; givers: { sweeper: string; baker: string; postman: string; hen: string; henName: string } }) {
@@ -96,23 +97,35 @@ export class Quests {
     ];
     // where each person waits for you, with a ! over their head: Shantabai by her street, Mai near the church,
     // Anton at the post office, Tia Rosa in her yard
-    const freeNear = (x: number, z: number): Spot => { for (let r = 0; r < 120; r += 2) for (let a = 0; a < 6.28; a += 0.7) { const X = x + Math.cos(a) * r, Z = z + Math.sin(a) * r; if (this.free(X, Z)) return { x: X, z: Z, name: '', done: false }; } return { x, z, name: '', done: false }; };
     const po = d.lm.find(l => l.name === 'postoffice');
     const spots = [bags[0] ?? home, { ...home, x: home.x + 25 }, po ? { x: po.at[0][0] * T + 15, z: po.at[0][1] * T, name: '', done: false } : home, henHome];
-    this.list.forEach((q, k) => { const sp = spots[k] ?? home; q.at = { ...freeNear(sp.x + 5, sp.z + 5), name: q.giver }; });
+    this.list.forEach((q, k) => { const sp = spots[k] ?? home; q.at = { ...this.freeNear(sp.x + 5, sp.z + 5), name: q.giver }; });
     void this.d; void this.net;
     this.show();
   }
 
-  /** A new day: today's task is a different one from yesterday's (they take turns). */
-  startDay(day: number): string | null {
-    if (this.night || !this.list.length) return null;
-    void day;
-    this.i = -1;
-    for (const q of this.list) { q.done = false; for (const s of q.spots) s.done = false; }
-    this.show();
-    return `${this.list.length} people around town need a hand today. Look for the ! on the map and talk to them.`;
+  private freeNear(x: number, z: number): Spot {
+    for (let r = 0; r < 120; r += 2) for (let a = 0; a < 6.28; a += 0.7) { const X = x + Math.cos(a) * r, Z = z + Math.sin(a) * r; if (this.free(X, Z) && !this.list.some(q => q.at && Math.hypot(q.at.x - X, q.at.z - Z) < 6)) return { x: X, z: Z, name: '', done: false }; }   // (each with room of their own)
+    return { x, z, name: '', done: false };
   }
+  /** Where people really stand (a deck, a stairway), and ground nobody waits or hides on: the church's new steps rose over
+   *  two of the people asking for help, who were counted but could not be found. */
+  settle(stand: (x: number, z: number) => number, keepOff: (x: number, z: number) => boolean) {
+    const free = this.free; this.stand = stand; this.free = (x, z) => free(x, z) && !keepOff(x, z);
+    for (const q of this.list) if (q.at && keepOff(q.at.x, q.at.z)) { const { x, z } = q.at; q.at = undefined; q.at = { ...this.freeNear(x, z), name: q.giver }; }
+    this.show();
+  }
+
+  /** A new day: everyone asks again, but for those already helped today (the game was left and opened again). */
+  startDay(helped: string[] = []): string | null {
+    if (this.night || !this.list.length) return null;
+    this.i = -1;
+    for (const q of this.list) { q.done = helped.includes(q.giver); for (const s of q.spots) s.done = q.done; }
+    this.show(); const n = this.waiting.length;
+    return n ? `${n} ${n === 1 ? 'person' : 'people'} around town ${n === 1 ? 'needs' : 'need'} a hand today. Look for the ! on the map and talk to them.` : null;
+  }
+  /** Who has been helped today (kept in the save). */
+  get helped(): string[] { return this.list.filter(q => q.done).map(q => q.giver); }
 
   /** The task now in hand: the night's rescue while it lasts, otherwise the day's next task. */
   get cur(): Quest | null { return this.night ?? this.list[this.i] ?? null; }
@@ -150,7 +163,7 @@ export class Quests {
         const o = new THREE.Group(); o.add(person([0xd0342c, 0xf2c230, 0x2f7fc1, 0x2c9a52][this.list.indexOf(q) % 4]));
         const ex = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.5, 0.45), new THREE.MeshBasicMaterial({ color: 0xf2c230 })); ex.position.y = 4.4; o.add(ex);
         const dot = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.45, 0.45), new THREE.MeshBasicMaterial({ color: 0xf2c230 })); dot.position.y = 3.3; o.add(dot);
-        o.position.set(q.at!.x, this.g.heightAt(q.at!.x, q.at!.z) + 0.15, q.at!.z); o.userData.giver = true; this.marks.push(o); this.group.add(o);
+        o.position.set(q.at!.x, this.stand(q.at!.x, q.at!.z) + 0.15, q.at!.z); o.userData.giver = true; this.marks.push(o); this.group.add(o);
       }
       return;
     }
@@ -172,7 +185,7 @@ export class Quests {
         const beam = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 60, 16, 1, true), new THREE.MeshBasicMaterial({ color: 0xf2b441, transparent: true, opacity: 0.25, depthWrite: false, side: THREE.DoubleSide }));
         beam.position.y = 30; o.add(beam);
       }
-      o.position.set(s.x, this.g.heightAt(s.x, s.z) + 0.2, s.z); o.userData.spot = s; this.marks.push(o); this.group.add(o);
+      o.position.set(s.x, this.stand(s.x, s.z) + 0.2, s.z); o.userData.spot = s; this.marks.push(o); this.group.add(o);
     }
   }
 
@@ -206,7 +219,7 @@ export class Quests {
         if (dd < 3.5) { h.caught = true; return { pts: 10, msg: 'Got her! Pinky clucks and settles in your arms. Now take her home.' }; }
         if (dd < 18) { const sp = 11 * dt, nx = h.x + dx / dd * sp + Math.sin(this.t * 7) * sp * 0.6, nz = h.z + dz / dd * sp + Math.cos(this.t * 5) * sp * 0.6; if (this.free(nx, nz)) { h.x = nx; h.z = nz; } }
       } else if (dd > 2.5) { h.x -= dx / dd * Math.min(dd - 2.5, 30 * dt); h.z -= dz / dd * Math.min(dd - 2.5, 30 * dt); }
-      this.henObj.position.set(h.x, this.g.heightAt(h.x, h.z) + 0.2 + Math.abs(Math.sin(this.t * 12)) * 0.15, h.z);
+      this.henObj.position.set(h.x, this.stand(h.x, h.z) + 0.2 + Math.abs(Math.sin(this.t * 12)) * 0.15, h.z);
       this.henObj.rotation.y = -Math.atan2(h.caught ? -dz : dz, h.caught ? -dx : dx);
       if (h.caught && Math.hypot(q.home!.x - cx, q.home!.z - cz) < 14) return this.finish(q);
       return null;
@@ -221,7 +234,7 @@ export class Quests {
       this.followers.forEach((f, k) => {
         const tx = cx - Math.cos(this.t * 0.3 + k) * (3 + k * 2.5), tz = cz - Math.sin(this.t * 0.3 + k) * (3 + k * 2.5), dd = Math.hypot(tx - f.x, tz - f.z);
         if (dd > 0.5) { const sp = Math.min(dd, 28 * dt); f.x += (tx - f.x) / dd * sp; f.z += (tz - f.z) / dd * sp; }
-        f.obj.position.set(f.x, this.g.heightAt(f.x, f.z) + 0.15, f.z); f.obj.rotation.y = -Math.atan2(cz - f.z, cx - f.x);
+        f.obj.position.set(f.x, this.stand(f.x, f.z) + 0.15, f.z); f.obj.rotation.y = -Math.atan2(cz - f.z, cx - f.x);
       });
       if (this.followers.length && Math.hypot(q.home!.x - cx, q.home!.z - cz) < 30) {
         const n = this.followers.length;
