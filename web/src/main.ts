@@ -694,6 +694,11 @@ async function start() {
   (window as unknown as { rkSave: unknown }).rkSave = { snapshot, persist };
   if (arrive) {   // come over from the next piece of Goa: where we were, the time, the points, still flying
     px = arrive.x; pz = arrive.z; child.heading = arrive.h; st.points = arrive.pts || 0;
+    if (!arrive.fly && !(move.free(px, pz) && !g.isWet(px, pz))) {   // on foot (a place picked on the map home): the nearest open, dry ground
+      let spot: [number, number] | null = null;
+      for (let r = 3; r < 150 && !spot; r += 3) for (let a = 0; a < 6.28 && !spot; a += 3 / r) { const x = px + Math.cos(a) * r, z = pz + Math.sin(a) * r; if (move.free(x, z) && !g.isWet(x, z)) spot = [x, z]; }
+      if (spot) [px, pz] = spot;
+    }
     if (Number.isFinite(arrive.t)) day.min = arrive.t;
     if (arrive.fly) { plane.takeOff(px, pz, move.standY(px, pz) + arrive.alt, arrive.h); plane.phase = 'cruise'; plane.above = arrive.alt; plane.speed = 65; child.obj.visible = false; rig.flyView(); flyBtn.textContent = '🛬 Land'; document.body.classList.add('flying'); }
     hud.whisper(`Welcome to ${nearestPlace(px, pz)}, patrao!`, 4, true);

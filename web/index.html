@@ -287,6 +287,11 @@
   <div class="act"><button id="bAuto" style="display:none">Auto drive</button><button id="bWhat" class="opt">What's on</button><button id="bFly">✈ Fly</button><button id="bDisc">🧭 Trail</button><button id="bPass" class="opt">🛂 Passport</button><button id="bPhoto" class="opt">📷 Photo</button><button id="bRain" class="opt">☔ Rain</button><button id="bShare" class="opt" style="border-color:rgba(95,216,200,.6);color:#a8f0e6">Share your story</button><button id="bTalk">Talk</button><button id="bLift">Lift</button><button id="bMore" aria-label="More">⋯</button></div>
   <div class="vignette"></div>
   <div class="btns"><button id="bBoost" aria-label="Fly faster" title="Fly faster (Shift)">⏩</button><button id="bHome" aria-label="Reset the view" title="Reset the view (0)">⌂</button><button id="bTiltD" aria-label="Tilt down">⤓</button><button id="bTiltU" aria-label="Tilt up">⤒</button><button id="bL" aria-label="Turn the view left" title="Turn left">↺</button><button id="bR" aria-label="Turn the view right" title="Turn right">↻</button><button id="bOut" aria-label="Zoom out" title="Zoom out">−</button><button id="bIn" aria-label="Zoom in" title="Zoom in">+</button></div>
-  <script type="module" src="/src/main.ts"></script>
+  <script>
+    // the map home (?home=map, or a ?place= link) or the game straight away (src/entry.ts picks the code to load)
+    window.VG_HOME = (function (q) { return (q.get('home') === 'map' || q.get('home') === 'maplibre' || q.get('home') === 'hybrid' || q.has('place')) && !q.has('at') && !q.has('piece') && !q.has('map'); })(new URLSearchParams(location.search));
+    if (window.VG_HOME) { var l = document.getElementById('loading'); if (l) l.style.display = 'none'; }
+  </script>
+  <script type="module" src="/src/entry.ts"></script>
 </body>
 </html>

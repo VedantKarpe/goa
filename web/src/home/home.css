@@ -1,0 +1,76 @@
+/* The map home (home.ts). Phones first: chips along the top, a sheet at the bottom within thumb reach. */
+body.maphome > *:not(#home):not(#credit):not(script):not(style) { display: none !important; }
+#home { position: fixed; inset: 0; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none;
+  background: rgb(173, 209, 219); }
+#home.real { background: rgb(61, 84, 94); }
+#hmap { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+#hmap:active { cursor: grabbing; }
+#hpins, #hlabels { position: absolute; inset: 0; pointer-events: none; }
+
+.htown { position: absolute; left: 0; top: 0; margin: -9px 0 0; translate: -50% 0; white-space: nowrap; font: 600 12px Mukta, system-ui, sans-serif;
+  color: #fffbea; text-shadow: 0 0 3px rgba(0,0,0,.85), 0 1px 2px rgba(0,0,0,.7); letter-spacing: .02em; }
+.htown.big { font-size: 14px; font-weight: 700; }
+
+.hdot { position: absolute; left: 0; top: 0; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; opacity: .75; box-shadow: 0 0 0 1px rgba(0,0,0,.45); }
+.hpin { position: absolute; left: 0; top: 0; pointer-events: auto; border: 0; padding: 0; background: none; cursor: pointer; touch-action: manipulation;
+  width: 0; height: 0; transition: none; -webkit-tap-highlight-color: transparent; }
+.hpin i { position: absolute; left: -17px; top: -42px; width: 34px; height: 34px; display: grid; place-items: center; font-style: normal; font-size: 18px; line-height: 1; isolation: isolate; }
+.hpin i::before { content: ''; position: absolute; inset: 0; z-index: -1; background: rgba(14,20,36,.88); border: 2.5px solid var(--c); box-sizing: border-box;
+  border-radius: 50% 50% 50% 3px; rotate: -45deg; box-shadow: 0 3px 8px rgba(0,0,0,.45); }
+.hpin em { position: absolute; left: 8px; top: -48px; min-width: 20px; height: 20px; padding: 0 5px; box-sizing: border-box; border-radius: 10px; background: var(--c); color: #141018;
+  font: 700 12px/20px Mukta, system-ui, sans-serif; font-style: normal; text-align: center; box-shadow: 0 1px 3px rgba(0,0,0,.5); }
+.hpin span { position: absolute; left: 0; top: 2px; translate: -50% 0; white-space: nowrap; max-width: 200px; overflow: hidden; text-overflow: ellipsis;
+  font: 600 13px Mukta, system-ui, sans-serif; color: #fff; background: rgba(14,20,36,.82); padding: 1px 8px; border-radius: 8px; }
+.hpin.many i { top: -17px; } .hpin.many i::before { border-radius: 50%; rotate: 0deg; }
+.hpin.many em { top: -26px; left: 6px; }
+.hpin.sel i { scale: 1.25; transform-origin: 50% 120%; } .hpin.sel i::before { background: var(--c); }
+.hpin.sel span { background: var(--c); color: #141018; }
+.hpin.found i::after { content: '✓'; position: absolute; right: -6px; bottom: -6px; width: 16px; height: 16px; border-radius: 50%; background: #5fd8c8; color: #0a1020; font: 700 11px/16px system-ui; }
+.hpin.soon i { opacity: .8; border-style: dashed; }
+
+.htop { position: absolute; left: 0; right: 0; top: 0; padding: calc(env(safe-area-inset-top) + 10px) 0 0; pointer-events: none;
+  background: linear-gradient(rgba(10,16,32,.72), rgba(10,16,32,0)); }
+.hname { padding: 0 16px 6px; display: flex; align-items: baseline; gap: 10px; color: #fff4d8; }
+.hname b { font: 700 22px Georgia, serif; color: #ffd27a; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
+.hname span { font: 600 15px Mukta, system-ui, sans-serif; opacity: .9; }
+.hchips { display: flex; gap: 8px; overflow-x: auto; padding: 4px 16px 12px; pointer-events: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.hchips::-webkit-scrollbar { display: none; }
+.hchips button { flex: none; min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(236,228,207,.35); background: rgba(14,20,36,.82); color: #ece4cf;
+  font: 600 14px Mukta, system-ui, sans-serif; cursor: pointer; touch-action: manipulation; white-space: nowrap; }
+.hchips button small { opacity: .7; font-weight: 400; margin-left: 2px; }
+.hchips button.on { background: var(--c); color: #141018; border-color: transparent; }
+.hchips button.on small { opacity: .8; }
+
+#hsheet { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 16px calc(env(safe-area-inset-bottom) + 30px); box-sizing: border-box;
+  background: rgba(12,16,30,.94); color: #ece4cf; border-radius: 18px 18px 0 0; box-shadow: 0 -6px 24px rgba(0,0,0,.35); font: 15px/1.4 Mukta, system-ui, sans-serif;
+  max-height: 58vh; overflow-y: auto; touch-action: pan-y; }
+#hsheet:empty { display: none; }
+#hsheet .hsum { margin: 0 0 12px; } #hsheet .hsum b { color: #ffd27a; }
+#hsheet .hbtns { display: flex; gap: 10px; align-items: stretch; flex-wrap: wrap; }
+.hgo { flex: 1 1 0; min-width: 0; min-height: 52px; border-radius: 14px; border: 0; background: #f2c230; color: #1a1410; font: 700 17px Mukta, system-ui, sans-serif; cursor: pointer; touch-action: manipulation; line-height: 1.15; }
+.hgo small { display: block; font-weight: 600; font-size: 13px; opacity: .8; }
+.hgo.alt { background: transparent; color: #ece4cf; border: 1.5px solid rgba(236,228,207,.45); }
+.hshare { flex: none; width: 52px; min-height: 52px; border-radius: 14px; border: 1.5px solid rgba(236,228,207,.3); background: transparent; color: #ece4cf; font-size: 20px; cursor: pointer; }
+#hsheet.card h2 { margin: 2px 0 4px; font: 700 22px/1.15 Georgia, serif; color: #fff4d8; padding-right: 36px; }
+#hsheet .hk { font-size: 13px; color: var(--c); font-weight: 600; } #hsheet .hk i { font-style: normal; }
+#hsheet .hf { color: #5fd8c8; }
+#hsheet .hd { margin: 0 0 4px; color: #ff9db8; font-weight: 600; }
+#hsheet .hl { margin: 0 0 6px; } #hsheet .hfact { margin: 0 0 10px; font-size: 14px; opacity: .78; }
+#hsheet .hurl { margin: 0 0 10px; } #hsheet .hurl a { color: #9fe8d6; }
+#hsheet .hx { position: absolute; right: 10px; top: 10px; width: 40px; height: 40px; border-radius: 50%; border: 0; background: rgba(255,255,255,.08); color: #ece4cf; font-size: 18px; cursor: pointer; }
+#hsheet .going-note { margin: 10px 0 0; color: #ffd27a; font-weight: 600; }
+#hsheet.going .hgo { opacity: .6; pointer-events: none; }
+
+@media (min-width: 820px) {
+  #hsheet { left: 16px; right: auto; bottom: 34px; width: 380px; border-radius: 18px; padding-bottom: 16px; max-height: calc(100vh - 160px); }
+  .hname b { font-size: 26px; }
+}
+
+/* the MapLibre trial (mlhome.ts) */
+#hml { position: absolute; inset: 0; transition: opacity .5s; }
+#hml.later { opacity: 0; pointer-events: none; }   /* (the hybrid's MapLibre, loading behind our own map) */
+#hstyle { position: absolute; right: 12px; top: calc(env(safe-area-inset-top) + 12px); z-index: 3; min-height: 38px; padding: 0 14px; border-radius: 999px;
+  border: 1px solid rgba(236,228,207,.4); background: rgba(14,20,36,.85); color: #ece4cf; font: 600 14px Mukta, system-ui, sans-serif; cursor: pointer; }
+#home .maplibregl-ctrl-bottom-right { top: calc(env(safe-area-inset-top) + 112px); bottom: auto; }
+#home .maplibregl-ctrl-attrib { font-size: 11px; }
+@media (max-width: 819px) { #home:has(#hstyle) .hname span { display: none; } }
