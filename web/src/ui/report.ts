@@ -22,7 +22,7 @@ function store<T>(k: string, f: () => T): T { try { const v = localStorage.getIt
 
 export class Reporter {
   /** Off where the live site has no Turnstile key yet. */
-  readonly on = !!KEY;
+  readonly on = !!KEY && !/^town[.-]/.test(location.hostname);   // (not in the map's own frame of the town: it has no server side)
   /** The current map ('' Panjim, 'r2c3' a piece, else a day trip) and how the game is being looked at. */
   piece = '';
   view: () => string = () => 'street';

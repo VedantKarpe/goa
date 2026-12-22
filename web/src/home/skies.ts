@@ -3,11 +3,11 @@
 // slides off to the sides and is gone, with the next one below it. They keep clear of the middle of the screen;
 // And over a town that comes alive close up, a small sign to come closer.
 // Plain page elements moved with the map: the map itself is not drawn again for them, so nothing runs while nobody
-// touches the map. A trial: on in development, and in the test version (vite build --mode trial).
+// touches the map. Live since 22 December 2026.
 import { PHONE, base } from './ui';
 import { movers } from './movers';
 
-export const SKIES = import.meta.env.DEV || import.meta.env.MODE === 'trial';
+export const SKIES = true;
 const LAYERS = [9.6, 11, 12.4, 13.8, 15.2];     // the zoom each layer hangs at
 const GAP = PHONE ? 420 : 620;                  // pixels between clouds, at their own zoom
 const MOST = PHONE ? 10 : 18;

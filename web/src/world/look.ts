@@ -73,9 +73,9 @@ export const REAL = NEW_LOOK && (!q.includes('look=paint') || q.includes('look=p
  *  a brighter, more colourful grade. ?look=real shows the realistic look it grew from. */
 export const PAINTED = REAL && !q.includes('look=real');
 /** The clear look (22 December 2026, after the user's city-builder picture): the same town in crisp, natural light. Real
- *  December sun and sharp shadows, true tile and plaster colours, a compound round every house. In development and the
- *  test version until it is approved; ?look=painted shows the painted look, ?look=clear this one anywhere. */
-export const CLEAR = PAINTED && !q.includes('look=painted') && (import.meta.env.DEV || import.meta.env.MODE === 'trial' || q.includes('look=clear'));
+ *  December sun and sharp shadows, true tile and plaster colours, a compound round every house. The
+ *  game's look since then; ?look=painted shows the painted look before it. */
+export const CLEAR = PAINTED && !q.includes('look=painted');
 if (PAINTED && !CLEAR) THREE.ShaderChunk.lights_lambert_pars_fragment = THREE.ShaderChunk.lights_lambert_pars_fragment.replace(
   'float dotNL = saturate( dot( geometryNormal, directLight.direction ) );',
   'float dotNL = saturate( dot( geometryNormal, directLight.direction ) ); dotNL = mix( dotNL, smoothstep( 0.02, 0.32, dotNL ), 0.75 );');   // soft toon bands: lit or in shade, with a gentle gradient between
@@ -85,7 +85,7 @@ export const LIGHT = q.includes('lite');
 /** The one-street close-up detail pilot (Fontainhas, areas/streetDetail.ts): behind a flag until it is approved. */
 // (the test version: on for computers, and for phones that say they have 6 GB or more; ?detail=street or ?detail=light choose)
 const PHONE = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent)), MEM = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
-export const STREET_DETAIL = /[?&]detail=street(&|$)/.test(q) || (import.meta.env.MODE === 'trial' && !/[?&]detail=(light|off|plain)(&|$)/.test(q) && (PHONE ? (MEM ?? 0) >= 6 : (MEM ?? 8) >= 4));
+export const STREET_DETAIL = /[?&]detail=street(&|$)/.test(q) || (!import.meta.env.DEV && !/[?&]detail=(light|off|plain)(&|$)/.test(q) && (PHONE ? (MEM ?? 0) >= 6 : (MEM ?? 8) >= 4));
 /** (the pilot) Is the camera up high (the reel's view, 45 m or more over the child)? main.ts sets it every frame; the
  *  detail is then drawn out to the edge of that view instead of only near the child. */
 export const detailView = { high: false };

@@ -3,8 +3,9 @@
 // the street; zoom out and the map is back (systems/fromAbove.ts is the game's side of the door).
 // The frame is at an address of its own (town.localhost), so the browser gives it its own process: building the town would
 // otherwise freeze the map for seconds.
-// A trial, Panjim only: on in development, and in the test version (vite build --mode trial), which is put at two addresses,
-// test.virtual-goa.pages.dev and town-test.virtual-goa.pages.dev: the same files, the second for the frame.
+// Panjim only so far. The live site is put at two addresses, virtual-goa.pages.dev and town.virtual-goa.pages.dev (branch
+// `town`): the same files, the second for the frame, so BOTH must be deployed each time. The test version is the same:
+// test.virtual-goa.pages.dev and town-test.virtual-goa.pages.dev.
 import type { Map as MlMapGl } from 'maplibre-gl';
 import type { Grid } from './geo';
 import { T } from './geo';
@@ -12,7 +13,7 @@ import type { FromTown, ToTown, TownView } from '../systems/fromAbove';
 import { base, q } from './ui';
 import { clearSave, isSave, writeSave, type SaveData, type SaveMessage } from '../systems/save';
 
-const HOST = import.meta.env.DEV && location.hostname === 'localhost' ? 'town.localhost' : import.meta.env.MODE === 'trial' && location.hostname.startsWith('test.') ? 'town-' + location.hostname : '';   // (systems/save.ts knows both forms)
+const HOST = import.meta.env.DEV && location.hostname === 'localhost' ? 'town.localhost' : import.meta.env.MODE === 'trial' && location.hostname.startsWith('test.') ? 'town-' + location.hostname : location.hostname === 'virtual-goa.pages.dev' ? 'town.' + location.hostname : '';   // (systems/save.ts knows both forms)
 export const TOWN = !!HOST;
 const LOAD = 12.8;         // zoom: the town starts loading (well before it is wanted: it takes a while to build)
 const IN = 0.6;            // metres a screen pixel: closer than this, the map fades into the town

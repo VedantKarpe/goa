@@ -1,10 +1,10 @@
 // Example pins for the people we would like on the map: hotels, parties, builders, stories, adverts. Every one is an
 // example and says so: "Your hotel here", never a made-up business, set down on a village's own point rather than on
-// somebody's building. The cards say what a real pin would do. On in development and in the test version
-// (vite build --mode trial), as the clouds are (skies.ts).
+// somebody's building. The cards say what a real pin would do. On the live map since
+// 22 December 2026.
 import type { Spot } from './spots';
 
-export const PARTNERS_ON = import.meta.env.DEV || import.meta.env.MODE === 'trial';
+export const PARTNERS_ON = true;
 /** Where "I want this pin" goes: a full link (https://wa.me/…, mailto:…, a form). Empty: the button is left out. */
 export const CONTACT = 'https://www.instagram.com/goabuilder/';
 export const PARTNER_COL = '#8be36b';
