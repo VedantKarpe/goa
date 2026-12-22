@@ -15,6 +15,9 @@ import { T, type Ground, type PanjimData } from './data';
 import { LazyChunks } from './lazy';
 import { toonRamp, addOutlines } from './toon';
 
+/** How big people are drawn: 1 on the street, larger from high above so they can still be seen (systems/fromAbove.ts). */
+export const figures = { scale: 1 };
+
 const SQ = 200;                                  // a crowd square, metres
 const sqKey = (x: number, z: number) => (Math.floor(x / SQ) + 2048) * 4096 + Math.floor(z / SQ) + 2048;
 const CELL = 60;                                 // the streets' index, metres
@@ -439,7 +442,7 @@ export class Crowd {
   private write() {
     let legs = 0; const L = this.legs.instanceMatrix.array as Float32Array;
     for (const a of this.shown) {
-      const M = this.bodies[a.tpl].instanceMatrix.array as Float32Array, o = a.slot * 16, s = a.sc, c = Math.cos(a.a), sn = Math.sin(a.a);
+      const M = this.bodies[a.tpl].instanceMatrix.array as Float32Array, o = a.slot * 16, s = a.sc * figures.scale, c = Math.cos(a.a), sn = Math.sin(a.a);
       const moving = a.mode === 0 || (a.mode === 2 && a.wait <= 0), bob = moving ? Math.abs(Math.sin(a.t)) * 0.05 : 0, y = a.y + bob;
       M[o] = c * s; M[o + 1] = 0; M[o + 2] = -sn * s; M[o + 3] = 0;
       M[o + 4] = 0; M[o + 5] = s; M[o + 6] = 0; M[o + 7] = 0;

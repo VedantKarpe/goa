@@ -16,11 +16,31 @@ export interface SaveData {
 
 const KEY = 'vg_save_v1';
 
+/** The game in the map home's frame (home/town.ts) is at an address of its own, with a storage of its own: there the
+ *  save comes in as the frame's name and goes back to the map by message, and the map keeps it in the one usual place.
+ *  This is the map's address, or null when the game is not in that frame (or is in anybody else's page). */
+const HOME = (() => {
+  if (typeof parent === 'undefined' || parent === window || !/[?&]over=1(&|$)/.test(location.search)) return null;
+  try { const u = new URL(document.referrer || 'about:blank'); return location.hostname === 'town.' + u.hostname ? u.origin : null; } catch { return null; }
+})();
+export const inFrame = HOME !== null;
+export type SaveMessage = { vg: 'save'; d: SaveData } | { vg: 'fresh' };
+const toHome = (m: SaveMessage) => parent.postMessage(m, HOME!);
+/** "Start fresh" from the frame: the map asks, wipes the save and starts over. */
+export const askFresh = () => toHome({ vg: 'fresh' });
+
+/** Is this a save (it may have come by message)? */
+export const isSave = (d: unknown): d is SaveData => {
+  const s = d as SaveData; return !!s && s.v === 1 && Array.isArray(s.stamps) && Array.isArray(s.finds) && typeof s.seen === 'object' && typeof s.fog === 'object' && Number.isFinite(s.points) && Number.isFinite(s.day);
+};
+
 export function loadSave(): SaveData | null {
+  if (inFrame) { try { const d = JSON.parse(window.name); return isSave(d) ? d : null; } catch { return null; } }
   try { const s = localStorage.getItem(KEY); if (!s) return null; const d = JSON.parse(s); return d && d.v === 1 ? d as SaveData : null; } catch { return null; }
 }
 
 export function writeSave(d: SaveData): number {
+  if (inFrame) { const s = JSON.stringify(d); window.name = s; toHome({ vg: 'save', d }); return s.length; }
   try { const s = JSON.stringify(d); localStorage.setItem(KEY, s); return s.length; } catch { return 0; }
 }
 

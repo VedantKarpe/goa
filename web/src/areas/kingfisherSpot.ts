@@ -16,10 +16,11 @@ export function kingfisherAt(d: PanjimData, segs: Seg[] = []): { x: number; z: n
   const x0 = ((KF_LON - lon) * kx + d.W / 2) * T, z0 = ((lat - KF_LAT) * ky + d.H / 2) * T;
   if (!(x0 > 0 && z0 > 0 && x0 < d.W * T && z0 < d.H * T)) return (cache = null);
   if (!segs.length) return { x: x0, z: z0 };
+  const near = segs.filter(s => Math.min(s.ax, s.bx) - x0 < 400 && x0 - Math.max(s.ax, s.bx) < 400 && Math.min(s.az, s.bz) - z0 < 400 && z0 - Math.max(s.az, s.bz) < 400);   // (the spiral goes 160 m out: every road of the map, tried at each step, took a second)
   // how far (x, z) is from the nearest road's edge
   const clear = (x: number, z: number) => {
     let best = 1e9;
-    for (const s of segs) {
+    for (const s of near) {
       if (Math.abs(s.ax - x) > 200 && Math.abs(s.bx - x) > 200) continue;
       const vx = s.bx - s.ax, vz = s.bz - s.az, L2 = vx * vx + vz * vz || 1, t = Math.max(0, Math.min(1, ((x - s.ax) * vx + (z - s.az) * vz) / L2));
       best = Math.min(best, Math.hypot(s.ax + vx * t - x, s.az + vz * t - z) - s.half);

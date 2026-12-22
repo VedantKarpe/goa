@@ -30,6 +30,7 @@ import { Discover } from './ui/discover';
 import { Plane } from './entities/plane';
 import { PhotoMode } from './ui/photo';
 import { Itinerary } from './ui/itinerary';
+import { FromAbove } from './systems/fromAbove';
 import { showStart, seenStart } from './ui/start';
 import { loadSave, writeSave, clearSave, type SaveData } from './systems/save';
 import { townProfile, townProfileSteps } from './systems/town';
@@ -687,10 +688,21 @@ async function start() {
     }
     return s;
   };
-  const persist = () => { if (!resetting && !travellingNow()) writeSave(snapshot()); };
+  const persist = () => { if (!resetting && !above.on && !travellingNow()) writeSave(snapshot()); };
   persist2 = (key, x, z) => { if (resetting) return; const sn = snapshot(); sn.at = { piece: key === 'r0c0' ? '' : key, x: Math.round(x), z: Math.round(z), h: +child.heading.toFixed(2) }; writeSave(sn); };   // leaving for another piece: carry on there next time
   setInterval(persist, 10000); addEventListener('pagehide', persist); document.addEventListener('visibilitychange', () => { if (document.hidden) persist(); });
   passport.onReset = () => { resetting = true; clearSave(); const u = new URL(location.href); u.search = ''; location.href = u.toString(); };
+  // opened behind the map home: the town from above until you zoom down to the street (systems/fromAbove.ts)
+  const above = new FromAbove(rig, app, (x, z) => {
+    // the nearest street (or, far from one, the nearest open ground), looking a way with no house between you and the camera
+    const ok = (X: number, Z: number, road: boolean) => move.free(X, Z) && !g.isWet(X, Z) && (!road || !!si.at(X, Z));
+    const nearest = (road: boolean, far: number): [number, number] | null => { for (let q = 0; q < far; q += 3) for (let a = 0; a < 6.28; a += 3 / Math.max(3, q)) { const X = x + Math.cos(a) * q, Z = z + Math.sin(a) * q; if (ok(X, Z, road)) return [X, Z]; } return null; };
+    [px, pz] = nearest(true, 90) ?? nearest(false, 150) ?? [x, z];
+    let best = 0, clear = -1;
+    for (const t of [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6, 2.1, -2.1, 2.6, -2.6, 3.1]) { const w = rig.yaw + t; let q = 4; while (q < 60 && move.free(px + Math.cos(w) * q, pz + Math.sin(w) * q)) q += 2; if (q > clear + 6) { clear = q; best = t; } }
+    rig.turn(best); child.obj.visible = true; hud.whisper(`Welcome to ${nearestPlace(px, pz)}, patrao!`, 4, true);
+  });
+  above.rising = persist; if (above.on) look.rest(true);   // (so the resting effects' shaders are not made before the town is first shown)
   (window as unknown as { rkSave: unknown }).rkSave = { snapshot, persist };
   if (arrive) {   // come over from the next piece of Goa: where we were, the time, the points, still flying
     px = arrive.x; pz = arrive.z; child.heading = arrive.h; st.points = arrive.pts || 0;
@@ -701,7 +713,7 @@ async function start() {
     }
     if (Number.isFinite(arrive.t)) day.min = arrive.t;
     if (arrive.fly) { plane.takeOff(px, pz, move.standY(px, pz) + arrive.alt, arrive.h); plane.phase = 'cruise'; plane.above = arrive.alt; plane.speed = 65; child.obj.visible = false; rig.flyView(); flyBtn.textContent = '🛬 Land'; document.body.classList.add('flying'); }
-    hud.whisper(`Welcome to ${nearestPlace(px, pz)}, patrao!`, 4, true);
+    if (above.on) { above.x = px; above.z = pz; child.obj.visible = false; } else hud.whisper(`Welcome to ${nearestPlace(px, pz)}, patrao!`, 4, true);
   }
   // the pieces of Goa: the one this is and the ones next to it. Going over an edge loads the next one (a short
   // "Travelling to..." while it downloads), at the same spot, heading the same way.
@@ -774,7 +786,7 @@ async function start() {
   }, 1000);
   // the start screen over the live town (once a visit; travelling on goes straight in)
   let title = false;
-  if (!seenStart()) {
+  if (!above.on && !seenStart()) {   // (not behind the map home)
     title = true; document.body.classList.add('title');
     showStart({ carry: saved ? `Day ${dayNo + 1}, near ${nearestPlace(px, pz)}` : null, note: fests[0]?.line, onPlay: () => { title = false; document.body.classList.remove('title'); unlockAudio(); rain.set(rain.on); }, onFresh: () => passport.onReset() });
   }
@@ -968,7 +980,8 @@ async function start() {
         knockX *= 1 - Math.min(1, dt * 4); knockZ *= 1 - Math.min(1, dt * 4);
       }
     }
-    const gy = move.standY(px, pz);
+    [px, pz] = above.tick(px, pz, plane.flying || !!drive.riding || !!traffic.riding || !!bikes.riding || !!held || rowboat.on || map.isBig); if (above.on) child.obj.visible = false;
+    const gy = move.standY(px, pz), up = plane.flying || above.on;   // (up: nobody on the street to be hit, barked at or shown things)
     if (rowboat.on && (plane.flying || drive.riding || traffic.riding || held)) rowboat.leave();
     const py = plane.flying ? plane.y : held ? held.y : rowboat.on ? rowboat.seat : drive.riding ? gy + 1.2 : traffic.riding ? traffic.riding.obj.position.y + 2.2 : bikes.riding ? gy + 0.6 : gy;
     bikes.follow(px - ox, gy + 0.15, pz - oz, child.heading, performance.now() / 1000);
@@ -982,6 +995,7 @@ async function start() {
     day.update(dt, scene, hemi, sun, px, pz);
     if (look.wet > 0) { sun.intensity *= 1 - 0.65 * look.wet; hemi.color.lerp(new THREE.Color(0x9aa4ae), 0.3 * look.wet); }   // under the monsoon banks: overcast, hardly a shadow, grey
     if (storm.flash > 0) { hemi.intensity += storm.flash * 4; hemi.color.lerp(new THREE.Color(0xe4ecff), storm.flash); }   // the lightning lights everything for a blink
+    if (above.on) { hemi.intensity += 0.5 + day.dark * 1.3; hemi.color.lerp(new THREE.Color(0xfff0dc), 0.6 * day.dark); }   // from above, brighter: the streets must read at dusk and at night too
     windowsLit.value = Math.max(0, day.dark * 1.6 - 0.6);
     atalGlow.color.setHSL(0.78 + Math.sin(performance.now() / 4000) * 0.05, day.dark > 0.5 ? 0.8 : 0, day.dark > 0.5 ? 0.7 : 0.85);
     waterTime.value += dt; spray.update(waterTime.value, px, pz); rail.update(dt, px, pz);
@@ -996,13 +1010,13 @@ async function start() {
     if (cur !== W0) { cur.lamps.min = day.min; cur.lamps.lampsNow(lx, lz); }   // (the home piece's lamps are the game clock's, above)
     signals.update(dt);
     const hit = traffic.update(dt, lx, lz, night);
-    if (hit && !traffic.riding && !drive.riding && !plane.flying) { knockX = hit.kx; knockZ = hit.kz; hurtT = 0.6; }
+    if (hit && !traffic.riding && !drive.riding && !up) { knockX = hit.kx; knockZ = hit.kz; hurtT = 0.6; }
     people.update(dt, day.min, lx, lz);
     crowd.update(dt, day.min, lx, lz, plane.flying && plane.above > 200, PACE ? 0.6 : 1.5);
-    if (!drive.riding && !traffic.riding && !plane.flying) { const call = assistants.update(dt, lx, lz, performance.now() / 1000); if (call) { const t = assistants.near(lx, lz) ?? assistants.list.reduce((a, b) => Math.hypot(a.x - lx, a.z - lz) < Math.hypot(b.x - lx, b.z - lz) ? a : b); say(call, 4, G(t)); passport.give('assistant'); } }
-    { const c = rentals.closest(lx, lz); pets.update(dt, lx, lz, input.has('shift'), !!(drive.riding || traffic.riding || bikes.riding || plane.flying), c ? c.d : 1e9, sfx.bark); }
+    if (!drive.riding && !traffic.riding && !up) { const call = assistants.update(dt, lx, lz, performance.now() / 1000); if (call) { const t = assistants.near(lx, lz) ?? assistants.list.reduce((a, b) => Math.hypot(a.x - lx, a.z - lz) < Math.hypot(b.x - lx, b.z - lz) ? a : b); say(call, 4, G(t)); passport.give('assistant'); } }
+    { const c = rentals.closest(lx, lz); pets.update(dt, lx, lz, input.has('shift'), !!(drive.riding || traffic.riding || bikes.riding || up), c ? c.d : 1e9, sfx.bark); }
     // the rental cars: hit by one and you lose (safe while riding a pilot or the bus)
-    if (rentals.update(dt, lx, lz, night, !!traffic.riding || plane.flying)) {
+    if (rentals.update(dt, lx, lz, night, !!traffic.riding || up)) {
       sfx.crash(); rentals.clearNear(lx, lz); st.points = Math.max(0, st.points - 25); if (drive.riding) { drive.park(); child.obj.visible = true; }
       if (bikes.riding) bikes.park(lx, lz);
       // you wake up in one of the town's places: Panjim's, or the piece you are on (its own town)
@@ -1040,7 +1054,7 @@ async function start() {
       const ab = document.getElementById('bAuto')!; ab.style.display = drive.riding ? '' : 'none'; const at = drive.auto ? 'Stop auto' : 'Auto drive'; if (ab.textContent !== at) { ab.textContent = at; ab.classList.toggle('hot', !!drive.auto); }
       shopT = 0.4; let nm = '';
       for (const s of shops.list) if (Math.hypot(s.x - lx, s.z - lz) < 12) { nm = s.name; break; }
-      shopTag.textContent = nm; shopTag.style.display = nm && !plane.flying ? 'block' : 'none';
+      shopTag.textContent = nm; shopTag.style.display = nm && !up ? 'block' : 'none';
       const cw = cows.near(lx, lz, 4); if (cw && !cowSaid) { hud.whisper(['Moo. The cow does not move, men. Go around.', 'Aay deva, a cow sitting right in the middle!', 'Careful, patrao, she is chewing. Don\'t disturb.'][Math.floor(Math.random() * 3)], 3); cowSaid = true; } else if (!cw) cowSaid = false;
     }
     pumps.update(dt, lx, lz, 100);
@@ -1050,7 +1064,7 @@ async function start() {
       wasNight = night;
     }
     if (cardT > 0) { cardT -= dt; if (cardT <= 0) card.style.display = 'none'; }
-    const q = quests.update(dt, lx, lz);
+    const q = above.on ? null : quests.update(dt, lx, lz);
     if (q && q.msg.length > 40) { helped++; passport.give('help1'); if (helped >= 3) passport.give('help3'); }
     if (q) { st.points += q.pts; const big = q.msg.length > 40; (big ? sfx.done : sfx.pick)(); hud.whisper(q.msg, big ? 9 : 2); }
 
@@ -1058,6 +1072,7 @@ async function start() {
     rig.turn(input.heldTurn() * 2.2 * dt + input.turnDelta); input.turnDelta = 0;
     if (input.tiltDelta) { rig.tiltBy(input.tiltDelta); input.tiltDelta = 0; }
     if (input.zoomDelta) { zoomOrClimb(input.zoomDelta); input.zoomDelta = 0; }
+    above.jumped(child.obj.position);
     rig.update(dt, child.obj.position, app.clientWidth / Math.max(1, app.clientHeight));
     { const cp = rig.camera.position, low = groundAt(cp.x, cp.z) + 4; if (!plane.flying && cp.y < low) { cp.y = low; rig.camera.lookAt(child.obj.position.x, child.obj.position.y + 2, child.obj.position.z); } }   // never inside a hill (looking low, out to the horizon)
     if (plane.flying && rig.camera.far < 9000) { rig.camera.far = 9000; rig.camera.updateProjectionMatrix(); }   // flying: out to the clouds and the boats at sea
@@ -1084,6 +1099,7 @@ async function start() {
     const fog = scene.fog as THREE.Fog; fog.near = Math.max(260, camD * 1.5) * (NEW_LOOK ? 1.6 : 1);
     let cullFar = (Math.max(900, camD * 4.5) * (NEW_LOOK ? 1.4 : 1) + 150) * (LIGHT ? 0.72 : 1);   // the town is drawn out to here (phones: less far)
     if (plane.flying && plane.above > 350) cullFar = Math.min(cullFar, plane.above > 500 ? 80 : LIGHT ? 1400 : 2600);   // high up the overview shows the ground: less 3D under the plane, and above 500 m only the plane itself
+    if (above.on) { cullFar = Math.min(cullFar, camRaw * 1.5 + 300); fog.near = camRaw * 2; }   // looking down on the town: only what the screen shows
     if (plane.flying) fog.near = Math.max(fog.near, camRaw * 1.2);   // high up: the haze starts further out, so the taluka shows
     fog.far = horizon ? 2 * Math.max(cullFar, camRaw * 4) - fog.near : cullFar - 150;
     { const hz = Math.max(0.5, Math.min(1, weather.now.vis / 15000)) * (1 - look.wet * 0.35); fog.near *= hz; fog.far *= 0.4 + 0.6 * hz; }   // thick air: the haze closes in   // with the far land behind, the haze is half way at the town's edge (look.ts bends the rest)
@@ -1098,14 +1114,14 @@ async function start() {
     if (horizon) { lightHorizon(horizon, day.dark, look.dusk, (0.65 + moon.light) / 1.1, look.wet); look.setClip(px, pz, cullFar); ringFade.value.set(px, pz, cullFar); }
     let near = '', nd = 1e9;
     for (const p of places) { const dd = hyp(p.X - px, p.Z - pz); if (dd < nd) { nd = dd; near = p.n; } }
-    map.reveal(px, pz, plane.flying ? 30 : 12); map.route = places2.target ? places2.path : [];
+    if (!above.on) map.reveal(px, pz, plane.flying ? 30 : 12); map.route = places2.target ? places2.path : [];
     mapT -= dt;
     if (mapT <= 0) { mapT = map.busy ? 0 : PACE ? 0.25 : 0.1; map.wp = places2.target?.name === 'Waypoint' ? [places2.target.x, places2.target.z] : null; map.draw(px, pz, rig.yaw, [...quests.pins.map(s => ({ ...s, x: s.x + ox, z: s.z + oz })), ...(places2.target ? [{ x: places2.target.x, z: places2.target.z, name: places2.target.name, done: false }] : [])], night); }
     // vehicles, people and quest markers come and go: give the new ones the cartoon look too
     inkT -= dt;
     if (inkT <= 0) { inkT = 0.5; for (const w of lives) if (w.ready) for (const gr of [w.traffic.group, w.people.group, w.quests.group]) toonify(gr, [gr], () => false); }
-    disc.update(px, pz, performance.now() / 1000, !plane.flying);   // places are found on foot, not from the air
-    const seen = places2.update(px, pz, rig.camera, performance.now() / 1000, !plane.flying);
+    disc.update(px, pz, performance.now() / 1000, !up);   // places are found on foot, not from the air
+    const seen = places2.update(px, pz, rig.camera, performance.now() / 1000, !up);
     if (seen) { st.points += 5; hud.whisper(`${seen.name}! ${seen.note}`, 6); passport.give('p:' + seen.name); }
     // flying to a place: its ring in the sky; through it is arriving (the trail's places there are found, as on foot)
     if (rings.update(dt, performance.now() / 1000, places2.target, plane.flying ? plane.obj.position : null)) {
@@ -1182,7 +1198,7 @@ async function start() {
     bubT -= dt;
     if (bubT <= 0) {
       bubT = 0.2;
-      const on = !drive.riding && !traffic.riding && !bikes.riding && !held && !map.isBig && !plane.flying, list: (Thing & { d: number })[] = [];
+      const on = !drive.riding && !traffic.riding && !bikes.riding && !held && !map.isBig && !up, list: (Thing & { d: number })[] = [];
       if (on) {
         // (x, z: in a piece's own metres; wx, wz: that piece's place) the bubbles of every piece round you, the next one's too
         let wx = 0, wz = 0;
@@ -1238,9 +1254,11 @@ async function start() {
   let pr = renderer.getPixelRatio(), slow = 0, fast = 0;
   const maxPR = LIGHT ? Math.min(1.75, devicePixelRatio) : Math.min(2, Math.max(1.5, devicePixelRatio)), minPR = LIGHT ? 1.25 : Math.min(1.25, devicePixelRatio);   // never so low it looks blurry
   // phones: 30 frames a second is smooth enough here and runs the GPU half as hard (they were getting hot)
-  let acc = 0, still = 0, shadowT = 0, lastPx = 0, lastPz = 0;
+  let fxMade = !above.on, wasUp = false, acc = 0, still = 0, shadowT = 0, lastPx = 0, lastPz = 0;
   for (const ev of ['pointerdown', 'pointermove', 'keydown', 'wheel']) addEventListener(ev, () => { still = 0; }, { passive: true });
+  above.open();
   renderer.setAnimationLoop(() => {
+    if (above.asleep) { clock.getDelta(); if (!fxMade) { fxMade = true; look.rest(false); look.render(); look.rest(above.on); } return; }   // (the map has the screen)
     if (PACE) {
       acc += clock.getDelta();
       const idle = still > 3 && !plane.flying && !drive.riding && !traffic.riding;   // nothing going on: 15 frames a second
@@ -1249,12 +1267,15 @@ async function start() {
       shadowT -= acc; if (shadowT <= 0) { shadowT = 0.25; renderer.shadowMap.needsUpdate = true; }
     }
     const dt = PACE ? acc : clock.getDelta(); acc = 0;
+    if (above.on !== wasUp) { wasUp = above.on; look.rest(wasUp); if (!LIGHT) { renderer.setPixelRatio(wasUp ? Math.min(pr, Math.max(1, devicePixelRatio * 0.8)) : pr); resize(); } slow = fast = 0; }   // (from above: fewer pixels, for a smooth slide over the town)
+    for (const w of lives) for (const o of w.group.children) if (o.children[0]?.name === 'street detail') o.children[0].visible = !above.high;
+    if (!PACE) { renderer.shadowMap.autoUpdate = !above.on; if (above.on && (shadowT -= dt) <= 0) { shadowT = 0.25; renderer.shadowMap.needsUpdate = true; } }   // (from above the shadows hardly move: four times a second)
     // one bad frame must not stop the game: three.js asks for the next frame only after this one returns, so a single
     // error (a phone short of memory, a rare case somewhere) froze everything, the minimap too, for good
-    try { frame(Math.min(0.05, dt)); } catch (e) { frameError(e); }
+    try { frame(Math.min(0.05, dt)); above.drawn(); } catch (e) { frameError(e); }
     if (dt > (PACE ? 1 / 22 : 1 / 28)) { slow++; fast = 0; } else if (dt < (PACE ? 1 / 29 : 1 / 57)) { fast++; slow = 0; }
-    if (slow > 60 && look.degrade()) slow = 0;   // too slow: first drop an effect, then draw fewer pixels
-    if (pixelMode) { slow = fast = 0; return; }   // pixel-art mode has its own fixed resolution
+    if (slow > 60 && !above.on && look.degrade()) slow = 0;   // too slow: first drop an effect, then draw fewer pixels
+    if (pixelMode || above.on) { slow = fast = 0; return; }   // pixel-art mode has its own fixed resolution
     if (slow > 60 && pr > minPR) { pr = Math.max(minPR, pr - 0.25); renderer.setPixelRatio(pr); resize(); slow = 0; }
     if (fast > 180 && pr < maxPR) { pr = Math.min(maxPR, pr + 0.25); renderer.setPixelRatio(pr); resize(); fast = 0; }
   });

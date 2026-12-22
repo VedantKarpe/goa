@@ -1,5 +1,6 @@
 // The Goa passport: a stamp for every place visited and every good turn done (helping someone, befriending a dog,
 // driving, the jet ski...). For this visit only (the game keeps no saved progress). New stamps pop up as they come.
+import { askFresh, inFrame } from '../systems/save';
 export interface Stamp { id: string; name: string; icon: string; kind: 'place' | 'deed' | 'theme'; got: boolean; sec?: string }
 
 const DEEDS: [string, string, string][] = [
@@ -56,6 +57,6 @@ export class Passport {
       <div class="sec">Places visited · ${places.filter(s => s.got).length}/${places.length}</div><div class="grid">${places.map(cell).join('')}</div>`
       + [...new Set(this.stamps.filter(s => s.kind === 'theme').map(s => s.sec!))].map(sec => { const th = this.stamps.filter(s => s.sec === sec); return `<div class="sec">${sec} · ${th.filter(s => s.got).length}/${th.length}</div><div class="grid">${th.map(cell).join('')}</div>`; }).join('') + `</div>`;
     this.panel.querySelector('.x')!.addEventListener('click', () => this.close());
-    this.panel.querySelector('.fresh')!.addEventListener('click', () => { if (confirm('Start fresh? Your stamps, finds and the map you have seen on this device will be cleared.')) this.onReset(); });
+    this.panel.querySelector('.fresh')!.addEventListener('click', () => { if (inFrame) askFresh(); else if (confirm('Start fresh? Your stamps, finds and the map you have seen on this device will be cleared.')) this.onReset(); });
   }
 }

@@ -3,6 +3,7 @@
 // church), and in the evening they walk home. At night most are indoors; only the night-shift people are out.
 // Everyone is simulated all the time (cheaply), but only drawn when near the child.
 import * as THREE from 'three';
+import { figures } from '../world/crowd';
 import type { Network } from '../world/network';
 import { T, type Ground, type PanjimData } from '../world/data';
 import { CAST, type Cast } from './cast';
@@ -152,7 +153,7 @@ export class People {
     const visible = p.phase !== 'home' && Math.hypot(p.x - cx, p.z - cz) < 360;
     if (!visible) { if (p.obj) p.obj.visible = false; return; }
     if (!p.obj) { const m = this.build(p.c); p.obj = m.obj; p.legs = m.legs; this.group.add(p.obj); }
-    p.obj.visible = true;
+    p.obj.visible = true; p.obj.scale.setScalar(figures.scale);
     p.obj.position.set(p.x, this.g.heightAt(p.x, p.z) + 0.15, p.z);
     const near = Math.hypot(p.x - cx, p.z - cz) < 7;
     p.obj.rotation.y = near ? -Math.atan2(cz - p.z, cx - p.x) : -Math.atan2(p.hz, p.hx);

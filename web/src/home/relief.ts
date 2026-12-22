@@ -22,16 +22,28 @@ export function mul(a: Mat, b: Mat): Mat {
   return o;
 }
 
+/** Where the picture of Goa stops (km on it): cut straight across the land in the north, east and south, with two empty
+ *  corners. How much a spot is under the cloud border (1: all of it), and which side of the coast it is on past the picture. */
+const BORDER = `float block(vec2 p, vec2 a, vec2 b) { vec2 d = max(a - p, p - b); return 1.0 - smoothstep(-1.0, 7.0, max(d.x, d.y)); }
+float ashore(vec2 k) { float coast = k.y < 0.0 ? 9.0 + 0.32 * k.y : k.y > 102.0 ? 57.0 + 0.42 * (k.y - 102.0) : k.y * 0.47 + 9.0; return smoothstep(-5.0, 5.0, k.x - coast); }
+float under(vec2 k) { float e = max(1.0 - smoothstep(0.0, 6.0, k.x < 94.8 ? 94.8 - k.x : 0.0), max(1.0 - smoothstep(0.0, 5.0, k.y), 1.0 - smoothstep(0.0, 5.0, 102.4 - k.y)) * ashore(k));
+  return max(e, max(block(k, vec2(58.5, -9.0), vec2(110.0, 11.0)), max(block(k, vec2(77.5, -9.0), vec2(110.0, 24.0)), block(k, vec2(77.5, 91.0), vec2(110.0, 120.0))))); }`;
+
 const VS = `attribute vec3 p; attribute vec3 n; attribute vec2 uv; uniform mat4 vp; uniform vec3 eye;
-varying vec2 vUv; varying float vLit; varying float vFar;
-void main() { vUv = uv; vLit = 0.62 + 0.55 * max(dot(n, normalize(vec3(-0.45, 0.8, -0.35))), 0.0); vFar = distance(p, eye); gl_Position = vp * vec4(p, 1.0); }`;
-const FS = `precision mediump float; uniform sampler2D tex; uniform vec3 haze; uniform float fogFrom; uniform float fogTo;
+varying vec2 vUv; varying float vLit; varying float vFar; varying vec2 vKm;
+void main() { vUv = uv; vKm = p.xz; vLit = 0.62 + 0.55 * max(dot(n, normalize(vec3(-0.45, 0.8, -0.35))), 0.0); vFar = distance(p, eye); gl_Position = vp * vec4(p, 1.0); }`;
+const FS = `precision highp float; uniform sampler2D tex; uniform vec3 haze; uniform float fogFrom; uniform float fogTo;
 uniform sampler2D shade; uniform float useShade;
-varying vec2 vUv; varying float vLit; varying float vFar;
-void main() { float lit = mix(vLit, 0.3 + 1.4 * texture2D(shade, vUv).r, useShade);   // the 80 m hillshade once it is in, else the mesh's own light
+uniform float past; uniform float open; varying vec2 vUv; varying float vLit; varying float vFar; varying vec2 vKm;
+${BORDER}
+void main() {
+  vec3 white = vec3(0.925, 0.95, 0.97), sea = vec3(0.169, 0.416, 0.545); float far = smoothstep(fogFrom, fogTo, vFar) * 0.85;
+  if (past > 0.5) { gl_FragColor = vec4(mix(mix(sea, white, ashore(vKm)), haze, far), 1.0); return; }   // (the ground past the picture: sea to the west, cloud inland)
+  float lit = mix(vLit, 0.3 + 1.4 * texture2D(shade, vUv).r, useShade);   // the 80 m hillshade once it is in, else the mesh's own light
   vec3 c = texture2D(tex, vUv).rgb * lit;
   float edge = smoothstep(0.0, 0.07, min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y)));   // the sheet's edges fade into the haze
-  gl_FragColor = vec4(mix(c, haze, max(smoothstep(fogFrom, fogTo, vFar) * 0.85, 1.0 - edge)), 1.0); }`;
+  if (open > 0.5) c = mix(c, white, under(vKm)); else c = mix(c, haze, 1.0 - edge);
+  gl_FragColor = vec4(mix(c, haze, far), 1.0); }`;
 
 export class Relief {
   readonly gl: WebGLRenderingContext;
@@ -43,6 +55,8 @@ export class Relief {
   private prog: WebGLProgram; private count = 0; private idx32 = false;
   private loc: { vp: WebGLUniformLocation; eye: WebGLUniformLocation; haze: WebGLUniformLocation; fogFrom: WebGLUniformLocation; fogTo: WebGLUniformLocation; tex: WebGLUniformLocation; shade: WebGLUniformLocation; useShade: WebGLUniformLocation };
   ready = false;
+  /** The sea runs on past the picture and the cloud border stands round the land (else its edges fade into the haze). */
+  open = false; private quad: WebGLBuffer | null = null; private pos: WebGLBuffer | null = null; private ib: WebGLBuffer | null = null;
   private tex: WebGLTexture | null = null;
   private shadeTex: WebGLTexture | null = null;
 
@@ -82,8 +96,11 @@ export class Relief {
     this.count = o;
     gl.useProgram(this.prog);
     const buf = (name: string, data: Float32Array, size: number) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); const l = gl.getAttribLocation(this.prog, name); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, size, gl.FLOAT, false, 0, 0); };
+    this.pos = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.pos); gl.bufferData(gl.ARRAY_BUFFER, pos, gl.STATIC_DRAW); this.quad = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
+    const far = 1500, Q: number[] = []; for (let j = -5; j < 5; j++) for (let i = -5; i < 5; i++) { const f = (v: number) => Math.sign(v) * (v / 5) ** 2 * far + 50, [a, b, c2, d] = [f(i), f(i + 1), f(j), f(j + 1)]; Q.push(a, -0.03, c2, a, -0.03, d, b, -0.03, c2, b, -0.03, c2, a, -0.03, d, b, -0.03, d); }
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(Q), gl.STATIC_DRAW);
     buf('p', pos, 3); buf('n', nor, 3); buf('uv', uv, 2);
-    const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, ids, gl.STATIC_DRAW);
+    const ib = this.ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, ids, gl.STATIC_DRAW);
   }
 
   /** The picture of Goa (laid on as it arrives; a plain colour until then). */
@@ -123,6 +140,13 @@ export class Relief {
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tex); gl.uniform1i(this.loc.tex, 0);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.shadeTex ?? this.tex); gl.uniform1i(this.loc.shade, 1); gl.uniform1f(this.loc.useShade, this.shadeTex ? 1 : 0);
     gl.activeTexture(gl.TEXTURE0);
+    const lp = gl.getAttribLocation(this.prog, 'p'), past = gl.getUniformLocation(this.prog, 'past'); gl.uniform1f(gl.getUniformLocation(this.prog, 'open'), this.open ? 1 : 0);
+    if (this.open) {   // the ground past the picture first, then the sheet over it
+      const ln = gl.getAttribLocation(this.prog, 'n'), lu = gl.getAttribLocation(this.prog, 'uv'); gl.disableVertexAttribArray(ln); gl.disableVertexAttribArray(lu);
+      gl.uniform1f(past, 1); gl.depthMask(false); gl.bindBuffer(gl.ARRAY_BUFFER, this.quad); gl.vertexAttribPointer(lp, 3, gl.FLOAT, false, 0, 0); gl.drawArrays(gl.TRIANGLES, 0, 600);
+      gl.depthMask(true); gl.enableVertexAttribArray(ln); gl.enableVertexAttribArray(lu); gl.bindBuffer(gl.ARRAY_BUFFER, this.pos); gl.vertexAttribPointer(lp, 3, gl.FLOAT, false, 0, 0); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ib);
+    }
+    gl.uniform1f(past, 0);
     gl.drawElements(gl.TRIANGLES, this.count, this.idx32 ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, 0);
   }
 }

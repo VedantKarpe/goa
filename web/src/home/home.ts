@@ -10,6 +10,8 @@ import { Relief, perspective, lookAt, mul, type Mat } from './relief';
 import type { Spot } from './spots';
 import type { MapInfo, Grid } from './geo';
 import type { MlMap } from './mlmap';
+import { TOWN, townUnder } from './town';
+import { SKIES, skies } from './skies';
 import { HomeUI, page, loadGrid, img, esc, REAL, PHONE, base } from './ui';
 
 const HANDOFF = 30;   // km from the ground: closer than this, the hybrid hands over to MapLibre (a picked place is 26)
@@ -35,6 +37,7 @@ let towns: { n: string; r: number; x: number; z: number; y: number }[] = [], tow
 const cam: Cam = { x: 50, z: 50, d: 260, tilt: 58, head: 24 }, goal: Cam = { ...cam };
 let ease = 1.3;   // how quickly the view catches up (a second): the opening flight settles slowly, later moves quicker
 let ml: MlMap | null = null, mlReady = false, handed = false, wantStreet = false, gridRef: Grid | null = null;
+let town: { begin(): void } | null = null, sky: (() => void) | null = null, down: (() => void) | null = null;   // the clouds and the sign over Panjim (skies.ts)
 
 // ── data ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 const timing: Record<string, number> = { start: Math.round(t0) };   // ms from the page being asked for
@@ -43,6 +46,7 @@ const timing: Record<string, number> = { start: Math.round(t0) };   // ms from t
 (async () => {
   const [grid, rel] = await Promise.all([loadGrid(), img(PHONE ? 'data/goa/relief-lo.png' : 'data/goa/relief.png')]);   // (320 m on a phone, 160 m elsewhere)
   const m: MapInfo = grid.m;
+  relief.open = SKIES && !REAL;
   relief.setRelief(rel, m.w, m.h, m.px * 20 / 1000, PHONE ? 8 : 4, PHONE); relief.setPicture(null);
   fit(goal); cam.x = goal.x; cam.z = goal.z - 30; timing.ground = Math.round(performance.now());
   dirty = true;
@@ -71,12 +75,29 @@ const timing: Record<string, number> = { start: Math.round(t0) };   // ms from t
   await u.load();
   timing.spots = Math.round(performance.now());
   u.begin(); dirty = true;
+  if (SKIES && !REAL) sky = skies({ under: root.querySelector<HTMLElement>('#hml')!,
+    eye: () => {
+      if (!handed) { const v = toMl(cam); return { z: v.zoom, lat: v.center[1], lon: v.center[0], bearing: v.bearing, pitch: v.pitch, at: (la, lo) => { const [x, z] = grid.km(la, lo); return project(x, relief.heightAt(x, z), z); } }; }
+      const g = ml!.map; if (ml!.street) return null; const el = g.getContainer(), c = g.unproject([el.clientWidth / 2, el.clientHeight / 2]);
+      return { z: g.getZoom(), lat: c.lat, lon: c.lng, bearing: g.getBearing(), pitch: g.getPitch(), at: (la, lo) => { const q = g.project([lo, la]); return [q.x, q.y]; } };
+    },
+    km: (x, z) => grid.fromKm(x, z),
+    fly: (la, lo) => {
+      town?.begin();
+      down = () => ml!.map.flyTo({ center: [lo, la], zoom: 17.15, pitch: 50, bearing: 0, padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 4200, essential: true });
+      if (handed) down(); else { const [x, z] = grid.km(la, lo); goal.x = x; goal.z = z; goal.d = HANDOFF - 1; goal.tilt = tiltFor(goal.d); }   // (the close-up map takes over on the way down)
+    },
+    alive: TOWN ? [{ lat: 15.4989, lon: 73.8278, text: 'Panjim is awake. Come closer, patrao!', near: 'Ek minute, patrao, everyone is coming out…' }] : [] });
   {   // MapLibre, behind
     // MapLibre behind this map, once this one is all in (on a slow phone the two would only slow each other down)
     await Promise.race([fullPic, new Promise(r => setTimeout(r, 4000))]);
     const mod = await import('./mlmap');
     ml = await mod.createMlMap({ container: root.querySelector<HTMLElement>('#hml')!, root, ui: u, grid, street: false, timing, start: toMl(cam) });
     await ml.ready; mlReady = true; timing.mlReady = Math.round(performance.now()); dirty = true;
+    if (TOWN && !REAL) {   // the living town: on a computer, begun as soon as the first screen has settled; on a phone, on the way to it
+      town = townUnder({ map: ml.map, grid, root, street: () => ml!.street, saved: () => u.saved, keep: d => { u.saved = d; if (!u.picked) u.home(false); }, timing });
+      if (!PHONE) setTimeout(() => town!.begin(), 1200);
+    }
     if (wantStreet) handOver(true);
   }
 })();
@@ -97,8 +118,10 @@ function handOver(street = false) {
   ui.map = m.side; m.side.redraw();
   m.map.getContainer().classList.remove('later'); root.classList.add('handed');
   if (street) void m.setStreet(true).then(label);
+  if (sky) { for (const ev of ['move', 'moveend', 'resize'] as const) m.map.on(ev, sky); m.map.on('style.load', () => setTimeout(sky!, 0)); sky(); }
   if (ui.picked) m.side.focus(ui.picked, false); else m.map.easeTo({ ...toMl(goal), duration: 700 });
   setTimeout(() => { cv.style.display = pinsEl.style.display = labelsEl.style.display = 'none'; }, 600);
+  down?.();   // (on the way to a town already)
   timing.handOver = Math.round(performance.now());
 }
 const styleBtn = root.querySelector<HTMLButtonElement>('#hstyle');
@@ -131,7 +154,12 @@ function project(x: number, y: number, z: number): [number, number] | null {
   if (X < -1.15 || X > 1.15 || Y < -1.15 || Y > 1.15) return null;
   return [(X + 1) / 2 * cv.clientWidth, (1 - Y) / 2 * cv.clientHeight];
 }
+const all: Cam = { x: 0, z: 0, d: 0, tilt: 0, head: 0 };
 const clampCam = (c: Cam) => {
+  if (relief.open) {   // no further out than all of Goa, and the middle kept nearer Goa's own the further out you are: never a tile lost in the blue
+    fit(all); const m = all.d * 1.06, k = Math.max(0, Math.min(1, (c.d - m * 0.3) / (m * 0.7)));
+    c.d = Math.max(3, Math.min(m, c.d)); c.x = Math.max(2 + (all.x - 10) * k, Math.min(92 - (84 - all.x) * k, c.x)); c.z = Math.max(2 + (all.z - 10) * k, Math.min(100 - (92 - all.z) * k, c.z)); return;
+  }
   c.d = Math.max(3, Math.min(320, c.d));
   c.x = Math.max(-5, Math.min(relief.wKm + 5, c.x)); c.z = Math.max(-5, Math.min(relief.hKm + 5, c.z));
 };
@@ -160,7 +188,7 @@ function frame(now: number, again = true) {
   dirty = false; view();
   relief.draw(vp, eye, haze, [cam.d * 1.7, cam.d * 3.6]);
   if (relief.ready && !firstFrame) { firstFrame = Math.round(performance.now()); timing.firstFrame = firstFrame; }
-  drawPins(); drawTowns();
+  drawPins(); drawTowns(); sky?.();
 }
 requestAnimationFrame(t => frame(t));
 /** For tests and screenshots (a hidden tab barely animates): the view where it is heading, drawn now. */

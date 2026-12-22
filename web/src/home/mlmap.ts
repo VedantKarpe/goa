@@ -1,17 +1,20 @@
 // Goa drawn with MapLibre GL JS: the close-up half of the map home (home.ts: our own light WebGL map opens first, this one
 // takes over when you zoom in or pick a place).
 //   Game map: our own picture of Goa (map.jpg, or sat.jpg with ?look=real) laid on 3D terrain
+//     and, from close up (where the picture's 40 m pixels would blur), the same ground drawn sharp from the street tiles
+//     in the picture's own colours: closeUp()
 //   Street map: OpenStreetMap vector tiles with 3D buildings, on the same terrain: our own copy of Goa's
 //   (tools/build_street_tiles.mjs, Protomaps' free build) served with the game
 // The terrain is our own: Copernicus 30 m heights cut into web-map tiles (tools/build_home_dem.py), served with the game.
 // On top, our own WebGL: a beam of light over each of today's events, standing on the terrain (beams()).
 import * as maplibregl from 'maplibre-gl';
-import type { StyleSpecification, GeoJSONSource, MapGeoJSONFeature, MapLayerMouseEvent, MapMouseEvent, CustomLayerInterface, JumpToOptions } from 'maplibre-gl';
+import type { StyleSpecification, LayerSpecification, ExpressionSpecification, GeoJSONSource, MapGeoJSONFeature, MapLayerMouseEvent, MapMouseEvent, CustomLayerInterface, JumpToOptions } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';   // (its tile worker, a file of its own: the bundle can't find it by itself)
 import type { Spot } from './spots';
 import { LAYERS } from './spots';
 import type { Grid } from './geo';
+import { SKIES } from './skies';
 import { type HomeUI, type MapSide, REAL, PHONE, base } from './ui';
 
 maplibregl.setWorkerUrl(workerUrl);
@@ -23,6 +26,7 @@ const TERRAIN = { type: 'raster-dem' as const, tiles: [DEM_URL], encoding: 'terr
 const EXAG = 2.4;   // (taller than life, as home.ts draws it: no flattening when the hybrid hands over)
 const STREET = new URL(base, location.href).href + 'data/goa/street/';
 const GLYPHS = STREET + 'fonts/{fontstack}/{range}.pbf';
+const CLOSE_TILES = { type: 'vector' as const, tiles: [STREET + '{z}/{x}/{y}.pbf'], minzoom: 0, maxzoom: 14, bounds: TERRAIN.bounds, attribution: '<a href="https://protomaps.com">Protomaps</a>' };
 export const pad = () => PHONE || innerWidth < 820 ? { top: 120, bottom: Math.round(innerHeight * 0.3), left: 20, right: 20 } : { top: 110, bottom: 40, left: 420, right: 40 };
 
 export interface MlMap {
@@ -52,7 +56,7 @@ export async function createMlMap(o: { container: HTMLElement; root: HTMLElement
   const map = new maplibregl.Map({
     container: o.container, style: street ? await streetStyle() : gameStyle(), attributionControl: { compact: true },
     ...(o.start ?? { bounds: GOA, fitBoundsOptions: { padding: pad() }, pitch: 60, bearing: 20 }),
-    maxPitch: 75, dragRotate: !PHONE, touchPitch: false, renderWorldCopies: false, maxBounds: [[72.9, 14.4], [75.0, 16.3]], fadeDuration: 150,
+    maxPitch: 75, maxZoom: 17.5, dragRotate: !PHONE, touchPitch: false, renderWorldCopies: false, maxBounds: [[72.9, 14.4], [75.0, 16.3]], fadeDuration: 150,
   });
   map.touchZoomRotate.disableRotation();
   map.once('load', () => o.root.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'));   // (the credits fold into the ⓘ, not over the map)
@@ -78,6 +82,10 @@ export async function createMlMap(o: { container: HTMLElement; root: HTMLElement
     const e = Math.round(c.width * 0.07), edge = (x0: number, y0: number, x1: number, y1: number, rx: number, ry: number, rw: number, rh: number) => {
       const g = x.createLinearGradient(x0, y0, x1, y1); g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(rx, ry, rw, rh);
     };
+    if (SKIES && !REAL) {   // the cut edges of the land, and the two empty corners, go into the white under the cloud border (relief.ts draws the same); the sea's into the sea
+      const u = c.width / 94.8, soft = (x0: number, y0: number, x1: number, y1: number) => { for (let k = 0; k < 14; k++) { const g = (6 - k * 0.5) * u; x.globalAlpha = 0.22; x.fillRect(x0 * u - g, y0 * u - g, (x1 - x0) * u + g * 2, (y1 - y0) * u + g * 2); } x.globalAlpha = 1; };
+      x.fillStyle = '#000'; soft(4, -20, 120, 0); soft(94.8, -20, 120, 130); soft(52, 102.4, 120, 130); soft(58.5, -20, 120, 11); soft(77.5, -20, 120, 24); soft(77.5, 91, 120, 130); edge(0, 0, e, 0, 0, 0, e, c.height); return c;
+    }
     edge(0, 0, 0, e, 0, 0, c.width, e); edge(0, c.height, 0, c.height - e, 0, c.height - e, c.width, e);
     edge(0, 0, e, 0, 0, 0, e, c.height); edge(c.width, 0, c.width - e, 0, c.width - e, 0, e, c.height);
     return c;
@@ -86,9 +94,13 @@ export async function createMlMap(o: { container: HTMLElement; root: HTMLElement
   const loadImg = (src: string) => new Promise<HTMLImageElement>((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
   const showPicture = (c: HTMLCanvasElement) => {
     if (!map.getLayer('bg')) return;
+    if (SKIES && !REAL && !map.getSource('beyond')) {   // inland of the picture: white, under the clouds
+      map.addSource('beyond', { type: 'geojson', data: { type: 'FeatureCollection', features: Array.from({ length: 30 }, (_, k) => ({ type: 'Feature' as const, properties: {}, geometry: { type: 'Polygon' as const, coordinates: [([[-23, -100], [9, 0], [30, 50], [57, 102.4], [99, 202], [300, 202], [300, -100], [-23, -100]] as [number, number][]).map(([a, b]) => { const [la, lo] = grid.fromKm(a + (k - 20) * (0.5 + 0.03 * Math.max(0, -b, b - 102.4)), b); return [lo, la]; })] } })) } });   // (thirty thin sheets, fanned out away from the picture: no line to see out at sea)
+      map.addLayer({ id: 'beyond', type: 'fill', source: 'beyond', paint: { 'fill-color': '#ecf2f7', 'fill-opacity': 0.14, 'fill-antialias': false } }, ['near-earth', 'shade'].find(l => map.getLayer(l)));
+    }
     if (map.getLayer('goa')) map.removeLayer('goa'); if (map.getSource('goa')) map.removeSource('goa');
     map.addSource('goa', { type: 'canvas', canvas: c, coordinates: corners, animate: false });
-    map.addLayer({ id: 'goa', type: 'raster', source: 'goa', paint: { 'raster-fade-duration': 0 } }, map.getLayer('shade') ? 'shade' : undefined);
+    map.addLayer({ id: 'goa', type: 'raster', source: 'goa', paint: { 'raster-fade-duration': 0 } }, ['near-earth', 'shade'].find(l => map.getLayer(l)));
   };
   void loadImg(picUrl(true)).then(i => { pictures[0] = feather(i, 2048); if (!pictures[1] && !street && map.getLayer('bg')) showPicture(pictures[0]); timing.pictureLo ??= Math.round(performance.now()); }).catch(() => {});
 
@@ -103,17 +115,28 @@ export async function createMlMap(o: { container: HTMLElement; root: HTMLElement
 
   /** Everything of ours on the map: terrain, sky, the places, the towns, the beams (again after a style switch). */
   const addOurs = () => {
+    // (a phone that drops the graphics context gets its old style back with ours already in it, all but the beams: clear those first)
+    const near = closeUp();
+    for (const l of ['sel', 'pins', 'cluster-n', 'clusters', 'rest', 'towns', 'beams', 'cover', 'shade', ...near.ground.map(l => l.id), ...near.built.map(l => l.id)]) if (map.getLayer(l)) map.removeLayer(l);
+    for (const s of ['sel', 'spots', 'rest', 'towns', 'near']) if (map.getSource(s)) map.removeSource(s);
     if (!map.getSource('dem')) map.addSource('dem', TERRAIN);
     if (!map.getSource('dem-shade')) map.addSource('dem-shade', TERRAIN);
     map.setTerrain({ source: 'dem', exaggeration: EXAG });
     map.setSky({ 'sky-color': REAL && !street ? '#6d8794' : '#9fd0e6', 'horizon-color': '#e6f1f2', 'fog-color': '#d8e8ea', 'sky-horizon-blend': 0.5, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.3 });
+    const close = !street && !REAL;
+    if (close) { map.addSource('near', CLOSE_TILES); for (const l of near.ground) map.addLayer(l); }
     if (!street) map.addLayer({ id: 'shade', type: 'hillshade', source: 'dem-shade', paint: { 'hillshade-exaggeration': 0.55, 'hillshade-shadow-color': '#1d3324', 'hillshade-highlight-color': '#ffffff', 'hillshade-accent-color': '#2a4a30' } });
+    if (!street && SKIES && !REAL) {   // the hills' shading stops with the land: white over it at the border, gone by the time the streets are in
+      if (!map.getSource('cover')) map.addSource('cover', { type: 'geojson', data: { type: 'FeatureCollection', features: Array.from({ length: 12 }, (_, k) => k * 0.6).flatMap(g => ([[88 + g, -20, 130, 125], [77 + g, 90 + g, 130, 125], [77 + g, -20, 130, 25 - g], [58 + g, -20, 130, 12 - g], [10 + g, -20, 130, 5 - g], [54 + g, 97 + g, 130, 125]]).map(([a, b, c, d]) => ({ type: 'Feature' as const, properties: {}, geometry: { type: 'Polygon' as const, coordinates: [[[a, b], [c, b], [c, d], [a, d], [a, b]].map(([x, z]) => { const [la, lo] = grid.fromKm(x, z); return [lo, la]; })] } }))) } });
+      map.addLayer({ id: 'cover', type: 'fill', source: 'cover', paint: { 'fill-color': '#ecf2f7', 'fill-antialias': false, 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 11.2, 0.3, 12.2, 0] } });
+    }
+    if (close) for (const l of near.built) map.addLayer(l);
     for (const [id, , icon, col] of LAYERS) { if (!map.hasImage(`pin-${id}`)) map.addImage(`pin-${id}`, pinImage(icon, col), { pixelRatio: 2 }); if (!map.hasImage(`pinsel-${id}`)) map.addImage(`pinsel-${id}`, pinImage(icon, col, true), { pixelRatio: 2 }); }
     map.addSource('towns', { type: 'geojson', data: townsData() });
     map.addSource('rest', { type: 'geojson', data: restData() });
     map.addSource('spots', { type: 'geojson', data: spotsData(), cluster: true, clusterRadius: PHONE ? 46 : 40, clusterMaxZoom: 13 });
     map.addSource('sel', { type: 'geojson', data: selData() });
-    map.addLayer(beams(map, ui));
+    map.addLayer(beams(map, ui, o.root));
     if (!street) map.addLayer({ id: 'towns', type: 'symbol', source: 'towns', filter: ['<=', ['get', 'r'], ['step', ['zoom'], 0, 9, 1, 11, 2]],
       layout: { 'text-field': ['get', 'n'], 'text-font': ['Noto Sans Bold'], 'text-size': ['case', ['==', ['get', 'r'], 0], 15, 12.5], 'text-padding': 4 },
       paint: { 'text-color': '#fffbea', 'text-halo-color': 'rgba(0,0,0,.75)', 'text-halo-width': 1.4 } });
@@ -163,6 +186,7 @@ export async function createMlMap(o: { container: HTMLElement; root: HTMLElement
   map.on('click', (e: MapMouseEvent) => { if (!map.queryRenderedFeatures(e.point, { layers: ['pins', 'clusters', 'sel'] }).length && ui.picked) ui.home(); });
   for (const l of ['pins', 'clusters', 'sel']) { map.on('mouseenter', l, () => { map.getCanvas().style.cursor = 'pointer'; }); map.on('mouseleave', l, () => { map.getCanvas().style.cursor = ''; }); }
 
+  if (SKIES && !REAL) { const far = () => map.setMinZoom((overviewCam().zoom ?? 8) - 0.12); far(); map.on('resize', far); }   // (no further out than all of Goa)
   let full = false;
   map.on('style.load', () => {
     timing.style ??= Math.round(performance.now());
@@ -184,9 +208,49 @@ export async function createMlMap(o: { container: HTMLElement; root: HTMLElement
   return ml;
 }
 
+/** The painted ground from close up: the street tiles' land, water, roads and houses in map.jpg's colours (the ones in
+ *  tools/build_goa_map.py), fading in over the picture as it starts to blur. Shapes, so they stay sharp at any zoom.
+ *  Below the first zoom no tile is asked for. `ground` lies under the hill shading, `built` on top of it. */
+function closeUp(): { ground: LayerSpecification[]; built: LayerSpecification[] } {
+  const Z = 10.8, src = { source: 'near', minzoom: Z } as const;
+  const fade: ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], Z, 0, Z + 1, 1];
+  const fill = (id: string, layer: string, color: string, kinds?: string[]): LayerSpecification => ({ id: 'near-' + id, type: 'fill', ...src, 'source-layer': layer,
+    filter: ['all', ['==', ['geometry-type'], 'Polygon'], kinds ? ['in', ['get', 'kind'], ['literal', kinds]] : true], paint: { 'fill-color': color, 'fill-opacity': fade } });
+  // (widths in screen pixels at zooms 11, 14 and 17.5)
+  const line = (id: string, layer: string, color: string, kinds: string[], [a, b, c]: number[], more: { min?: number; dash?: number[] } = {}): LayerSpecification => ({ id: 'near-' + id, type: 'line', ...src, minzoom: more.min ?? Z, 'source-layer': layer,
+    filter: ['all', ['==', ['geometry-type'], 'LineString'], ['in', ['get', 'kind'], ['literal', kinds]], ['!=', ['get', 'kind_detail'], 'pier']],
+    layout: { 'line-cap': more.dash ? 'butt' : 'round', 'line-join': 'round' },
+    paint: { 'line-color': color, 'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 11, a, 14, b, 17.5, c], 'line-opacity': more.min ? ['interpolate', ['linear'], ['zoom'], more.min, 0, more.min + 0.6, 1] : fade, ...(more.dash ? { 'line-dasharray': more.dash } : {}) } });
+  return {
+    ground: [
+      fill('earth', 'earth', '#5c7a40'),
+      fill('wood', 'landuse', '#3d6b38', ['wood', 'forest', 'nature_reserve', 'national_park', 'protected_area']),
+      fill('open', 'landuse', '#5c7a40', ['grassland', 'scrub', 'meadow', 'grass']),
+      fill('town', 'landuse', '#758055', ['residential', 'commercial', 'industrial', 'railway', 'school', 'college', 'university', 'hospital']),
+      fill('field', 'landuse', '#8aa050', ['farmland', 'recreation_ground', 'pitch', 'park', 'garden', 'playground', 'golf_course', 'village_green']),
+      fill('mangrove', 'landuse', '#2a4a30', ['wetland']),
+      fill('sand', 'landuse', '#d8c690', ['beach', 'sand']),
+      fill('rock', 'landuse', '#8a8478', ['bare_rock', 'pedestrian', 'pier', 'dam', 'runway', 'taxiway']),
+      fill('water', 'water', '#2b6a8a'),
+      line('stream', 'water', '#2b6a8a', ['stream', 'canal', 'drain'], [0.5, 1.4, 6], { min: 12 }),
+      line('river', 'water', '#2b6a8a', ['river'], [1.2, 3, 12]),
+    ],
+    built: [
+      line('path', 'roads', '#c9b88f', ['path', 'other'], [0.4, 1.2, 5], { min: 13, dash: [2, 1.4] }),
+      line('lane-edge', 'roads', '#5d6348', ['minor_road'], [0.8, 3.4, 19], { min: 12.6 }),
+      line('road-edge', 'roads', '#5d6348', ['major_road', 'highway'], [2.2, 6.4, 32]),
+      line('lane', 'roads', '#d9cfb4', ['minor_road'], [0.5, 2.2, 15]),
+      line('road', 'roads', '#ece4cf', ['major_road', 'highway'], [1.3, 4.6, 27]),
+      line('rail', 'roads', '#4a4740', ['rail'], [0.8, 1.8, 6], { dash: [3, 1.5] }),
+      { id: 'near-house', type: 'fill-extrusion', source: 'near', 'source-layer': 'buildings', minzoom: 13.6,
+        paint: { 'fill-extrusion-color': '#c9b89a', 'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 13.6, 0, 14.6, ['coalesce', ['get', 'height'], 6]], 'fill-extrusion-base': ['coalesce', ['get', 'min_height'], 0], 'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 13.6, 0, 14.2, 1] } },
+    ],
+  };
+}
+
 /** Our own WebGL on MapLibre's terrain: a soft beam of light standing over each of today's events, gently pulsing, so
  *  what's on today shows from across Goa. (Drawn with MapLibre's camera, at the terrain's own height.) */
-function beams(map: maplibregl.Map, ui: HomeUI): CustomLayerInterface {
+function beams(map: maplibregl.Map, ui: HomeUI, o: HTMLElement): CustomLayerInterface {
   let prog: WebGLProgram, buf: WebGLBuffer, n = 0, t0 = performance.now();
   let aPos = 0, aT = 0, uM: WebGLUniformLocation, uC: WebGLUniformLocation, uTime: WebGLUniformLocation;
   return {
@@ -226,6 +290,7 @@ function beams(map: maplibregl.Map, ui: HomeUI): CustomLayerInterface {
       gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false); gl.disable(gl.CULL_FACE);
       gl.drawArrays(gl.TRIANGLES, 0, n);
       gl.depthMask(true);
+      if (o.classList.contains('inbank')) { setTimeout(() => map.triggerRepaint(), 1000); return; }   // (behind the clouds while a town is built: town.ts)
       if (!map.getContainer().classList.contains('later')) map.triggerRepaint();   // (the pulse; not while the hybrid keeps this map out of sight)
     },
   };

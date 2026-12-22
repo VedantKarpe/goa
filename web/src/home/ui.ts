@@ -47,7 +47,7 @@ export class HomeUI {
   picked: Spot | null = null;
   spots: Spot[] = [];
   towns: [string, number, number, number][] = [];
-  readonly saved = loadSave();
+  saved = loadSave();
   readonly found = new Set(this.saved?.finds ?? []);
   map: MapSide | null = null;
 

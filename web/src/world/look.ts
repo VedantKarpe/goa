@@ -161,6 +161,13 @@ export class Look {
   }
 
   /** The sun's direction (towards the sun) and how dark it is (0 day, 1 night): the sky and the glow follow. */
+  /** From high above (systems/fromAbove.ts) the glow and the soft corner shadows are too small to see: they rest. */
+  rest(on: boolean) {
+    if (on === !!this.resting) return;
+    if (on) { this.resting = [this.ao?.enabled ?? false, this.bloom?.enabled ?? false]; if (this.ao) this.ao.enabled = false; if (this.bloom) this.bloom.enabled = false; }
+    else { const [a, b] = this.resting!; this.resting = null; if (this.ao) this.ao.enabled = a; if (this.bloom) this.bloom.enabled = b; }
+  }
+  private resting: [boolean, boolean] | null = null;
   /** It is raining (0 to 1): the sky and the haze go grey. */
   wet = 0;
   setSun(dir: THREE.Vector3, dark: number) {

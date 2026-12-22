@@ -69,6 +69,37 @@ body.maphome > *:not(#home):not(#credit):not(script):not(style) { display: none 
 /* MapLibre, the close-up half (mlmap.ts) */
 #hml { position: absolute; inset: 0; transition: opacity .5s; }
 #hml.later { opacity: 0; pointer-events: none; }   /* (the hybrid's MapLibre, loading behind our own map) */
+/* clouds in layers over the map, and the sign over a town that comes alive close up (skies.ts) */
+#hsky { position: absolute; inset: 0; overflow: hidden; pointer-events: none; transition: opacity .5s; }
+#home.intown #hsky { opacity: 0; }
+#hsky > div { position: absolute; left: 0; top: 0; width: 0; height: 0; transition: opacity .35s; }
+#hsky > div > i, #hbank > i { position: absolute; left: -320px; top: -200px; width: 640px; height: 400px; background-size: 100% 100%; }
+/* the bank that closes in over a town still being built, and opens onto it (nothing in it moves meanwhile: the map would stutter) */
+#hbank { position: absolute; inset: 0; overflow: hidden; pointer-events: none; opacity: 0; visibility: hidden; background: radial-gradient(#eef3f8, #dfe9f2); transition: opacity .9s, visibility 0s 1.3s; }
+#home.inbank #hbank { opacity: 1; visibility: visible; transition: opacity 1.1s .25s, visibility 0s; }
+#hbank > i { margin: -200px 0 0 -320px; scale: var(--s); transform: translate(var(--x), var(--y)); transition: transform 1.3s ease-in; }
+#home.inbank #hbank > i { transform: none; transition: transform 1.3s ease-out; }
+#hbank p { position: absolute; left: 0; right: 0; top: 46%; margin: 0; padding: 0 24px; text-align: center; text-wrap: balance; font: 700 20px/1.3 Georgia, serif; color: #2b4a63; }
+#home.inbank .halive { display: none; }
+#home.inbank #hsheet, #home.inbank .hchips, #home.inbank #hstyle { opacity: 0; pointer-events: none; }
+.halive { position: absolute; left: 0; top: 0; width: 0; height: 0; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; touch-action: manipulation; }
+.halive.far span { display: none; }
+.halive[hidden], #home.intown .halive { display: none; }
+.halive i { position: absolute; left: -9px; top: -9px; width: 18px; height: 18px; border-radius: 50%; background: #ffd27a; box-shadow: 0 0 14px 6px rgba(255,210,122,.75); }
+.halive i::after { content: ''; position: absolute; inset: -4px; border-radius: 50%; border: 2.5px solid #ffd27a; animation: hping 2.4s ease-out infinite; }
+@keyframes hping { from { transform: scale(.7); opacity: 1; } to { transform: scale(3.4); opacity: 0; } }
+#hsky.still .halive i::after { animation: none; }   /* (the town being built close by: anything moving makes the map stutter) */
+.halive span { position: absolute; left: 0; bottom: 20px; translate: -50% 0; width: max-content; max-width: 260px; text-wrap: balance; padding: 8px 14px; border-radius: 14px; background: #ffd27a; color: #1a1410; font: 700 14px/1.25 Mukta, system-ui, sans-serif; box-shadow: 0 4px 14px rgba(0,0,0,.45); }
+.halive span::after { content: ''; position: absolute; left: 50%; bottom: -6px; width: 12px; height: 12px; margin-left: -6px; rotate: 45deg; background: #ffd27a; }
+@media (prefers-reduced-motion: reduce) { .halive i::after { animation: none; } #hbank > i { transition: none !important; } }
+/* the living town, behind the map until you are close enough (town.ts) */
+#htown { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; pointer-events: none; }
+#home.intown #htown { pointer-events: auto; }
+#home.intown #hml { opacity: 0; pointer-events: none; }
+#home .htop, #hsheet { transition: opacity .4s; }
+#home.intown .htop, #home.intown #hsheet, #home.intown #hstyle { opacity: 0; pointer-events: none; }
+#hback { position: absolute; right: 12px; top: calc(env(safe-area-inset-top) + 12px); z-index: 3; min-height: 42px; padding: 0 16px; border-radius: 999px; border: 1px solid rgba(236,228,207,.3); background: rgba(14,20,36,.9); color: #fff4d8; font: 700 15px Mukta, sans-serif; cursor: pointer; }
+#hback[hidden], #home.walking #hback { display: none; }
 #hstyle { position: absolute; right: 12px; top: calc(env(safe-area-inset-top) + 12px); z-index: 3; min-height: 38px; padding: 0 14px; border-radius: 999px;
   border: 1px solid rgba(236,228,207,.4); background: rgba(14,20,36,.85); color: #ece4cf; font: 600 14px Mukta, system-ui, sans-serif; cursor: pointer; }
 #home .maplibregl-ctrl-bottom-right { top: calc(env(safe-area-inset-top) + 112px); bottom: auto; }

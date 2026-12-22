@@ -19,6 +19,15 @@ export class CameraRig {
   constructor() { this.camera = new THREE.PerspectiveCamera(this.FOV, 1, 1, 6000); }
 
   turn(radians: number) { this.yawTarget += radians; }
+  /** Where the zoom is heading (metres across). */
+  get wanted() { return this.spanTarget; }
+  /** Head for a view (null: leave it); `now` without easing. */
+  aim(span: number, tilt: number | null, yaw: number | null, now = false) {
+    this.maxSpan = Math.max(this.maxSpan, span); this.spanTarget = span; if (tilt !== null) this.tiltTarget = tilt; if (yaw !== null) this.yawTarget = yaw;
+    if (now) { this.span = this.spanTarget; this.tilt = this.tiltTarget; this.yaw = this.yawTarget; }
+  }
+  /** Look at a spot at once. */
+  jump(at: THREE.Vector3) { this.target.copy(at); }
   /** Driving: a chase view, close behind and a little above the car. */
   driveView() { this.spanTarget = 55; this.tiltTarget = 0.55; }
   /** Driving: swing round behind a car heading `h` (radians, along +x at 0), unhurried. */
