@@ -32,7 +32,6 @@ import { Plane } from './entities/plane';
 import { PhotoMode } from './ui/photo';
 import { Itinerary } from './ui/itinerary';
 import { FromAbove } from './systems/fromAbove';
-import { showStart, seenStart } from './ui/start';
 import { loadSave, writeSave, clearSave, type SaveData } from './systems/save';
 import { townProfile, townProfileSteps } from './systems/town';
 import { Jeeps } from './world/jeeps';
@@ -831,12 +830,12 @@ async function start() {
     bellT -= 1; const dt2 = near(templeSpots); if (dt2 < 120 && bellT <= 0 && day.min > 330 && day.min < 1260) { bellT = 6 + Math.random() * 6; sounds.templeBell(1 - dt2 / 120); }
     hornT -= 1; if (day.min > 360 && day.min < 630 && hornT <= 0) { const pd = people.list.filter(p => /poder|baker/.test(p.c.job) && p.phase !== 'home').reduce((a, p) => Math.min(a, Math.hypot(p.x + ox - px, p.z + oz - pz)), Infinity); if (pd < 80) { hornT = 5 + Math.random() * 4; sounds.poderHorn(1 - pd / 80); } }
   }, 1000);
-  // the start screen over the live town (once a visit; travelling on goes straight in)
-  let title = false;
-  if (!above.on && !seenStart()) {   // (not behind the map home)
-    title = true; document.body.classList.add('title');
-    showStart({ carry: saved ? `Day ${dayNo + 1}, near ${nearestPlace(px, pz)}` : null, note: fests[0]?.line, onPlay: () => { title = false; document.body.classList.remove('title'); unlockAudio(); rain.set(rain.on); }, onFresh: () => passport.onReset() });
-  }
+  // straight in (Dec 2026): the map home is the front page, with its own Carry on and Start fresh; a link into the game
+  // (a place, a trip, a bookmark) is where the player wants to be, so there is no start screen. Sound waits for the
+  // first tap or key, as browsers ask. A festival today is told once you are in.
+  const title = false;
+  try { sessionStorage.setItem('vg_started', '1'); } catch { /* private mode */ }
+  if (fests[0]?.line) setTimeout(() => hud.whisper(fests[0].line, 7, true), 4000);
   // ---- the next pieces of Goa come alive (world/pieceWorld.ts) ----
   // Near an edge, the piece over it is fetched and worked out in the worker, then its living layer (traffic, people,
   // crowd, tasks, lamps, shops...) is made a few milliseconds a frame. About a kilometre inside it (or the moment you talk
