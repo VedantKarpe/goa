@@ -2,7 +2,7 @@
 // mesh. Also the lookup used to keep the streets walkable and to stand people and vehicles on bridges.
 import { NEW_LOOK, CLEAR } from './look';
 import * as THREE from 'three';
-import { Ground, T, pts, bridgeProfiles, type PanjimData, RAW_GROUND } from './data';
+import { Ground, T, pts, bridgeProfiles, type PanjimData } from './data';
 
 /** Each of Atal Setu's two carriageways: two lanes, 8.5 m kerb to kerb (a 3 m median between them). */
 const ATAL_LANE = 8.5;
@@ -35,7 +35,7 @@ function ribbon(line: [number, number][], width: number, g: Ground, lift: number
     const a = pl[Math.max(0, i - 1)], b = pl[Math.min(pl.length - 1, i + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
     const nx = -(b[1] - a[1]) / L, nz = (b[0] - a[0]) / L, [x, z] = pl[i];
     for (const s of [-1, 1]) {
-      const X = x + nx * h * s, Z = z + nz * h * s, y = dk !== null ? dk : g.groundAt(RAW_GROUND ? X : x, RAW_GROUND ? Z : z) + lift;   // level from side to side (the middle's height); never under the river at the bank
+      const X = x + nx * h * s, Z = z + nz * h * s, gy = g.groundAt(X, Z) + lift, y = dk !== null ? Math.max(dk, gy) : gy;   // on the ground at each edge (Dec 2026): the ground under a street is already levelled across it (data.ts levelStreets), and two streets meeting at a junction now agree on its height instead of each holding its own middle's. A bridge's deck never dips under the ground beside it: where a ramp's profile ran into a rising bank the road went into the ground at the bridge's end
       P.push(X, y, Z); U?.push(acc);
     }
     if (i) { const k = base + (i - 1) * 2; I.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); }
@@ -51,7 +51,7 @@ function kerbMesh(P: number[], I: number[], U: number[], Tn: number[]): THREE.Me
   const mat = kerbMat = new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 });
   mat.onBeforeCompile = sh => {
     sh.vertexShader = 'attribute float along; attribute float tone; varying float vAlong; varying float vTone;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvAlong = along; vTone = tone;');
-    sh.fragmentShader = 'varying float vAlong; varying float vTone;\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= mod(vAlong, 2.0) < 1.0 ? mix(vec3(0.09, 0.09, 0.1), vec3(0.78, 0.16, 0.12), min(vTone, 1.0)) : vec3(0.96, 0.95, 0.92);\nif (vTone > 1.5) diffuseColor.rgb = vec3(0.56, 0.55, 0.52);');
+    sh.fragmentShader = 'varying float vAlong; varying float vTone;\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\nfloat fw = max(fwidth(vAlong), 1e-3), x0 = vAlong - fw * 0.5, x1 = vAlong + fw * 0.5;\n#define KSQ(x) (floor((x) * 0.5) + max(0.0, fract((x) * 0.5) * 2.0 - 1.0))\nfloat lit = clamp((KSQ(x1) - KSQ(x0)) / fw, 0.0, 1.0);\ndiffuseColor.rgb *= mix(mix(vec3(0.09, 0.09, 0.1), vec3(0.78, 0.16, 0.12), min(vTone, 1.0)), vec3(0.96, 0.95, 0.92), lit);\nif (vTone > 1.5) diffuseColor.rgb = vec3(0.56, 0.55, 0.52);   // the stripes averaged over each pixel: far off they blend to grey instead of crawling');
   };
   mat.customProgramCacheKey = () => 'kerb';
   const m = new THREE.Mesh(geo, mat); m.receiveShadow = true; m.renderOrder = 4; return m;
@@ -466,7 +466,7 @@ export class StreetIndex {
   /** The street segment under (X, Z), if any. */
   /** The street surface's height at (X, Z), on a street or its pavement (`pave` metres past its edge), else null:
    *  the ground there is laid just under it, so a road never floats over a slope with a gap under its edge. */
-  surface(X: number, Z: number, g: { groundAt(x: number, z: number): number }, pave = 2.6): number | null {
+  surface(X: number, Z: number, g: { groundAt(x: number, z: number): number }, pave = 7.8): number | null {   // (pave: the pavement reaches 2.8 m past the road's edge, and the ground's points are 5 m apart, so every ground triangle under a pavement lies at the road's own height; at 2.6 m the pavements stood up to half a metre in the air over the dropped ground beside them)
     // under a square (and a metre round it) the ground lies well under the paving: a slope's own bumps never show through
     for (const p of this.plazas) if (inPlaza(p, X, Z) || plazaEdge(p, X, Z, 1) < 1) return g.groundAt(X, Z) - 0.3;
     const a = this.cells.get(Math.floor(X / StreetIndex.C) * 65536 + Math.floor(Z / StreetIndex.C));
@@ -476,7 +476,7 @@ export class StreetIndex {
       if (s.deck !== null) continue;
       const ex = s.bx - s.ax, ez = s.bz - s.az, L2 = ex * ex + ez * ez || 1e-9, t = Math.max(0, Math.min(1, ((X - s.ax) * ex + (Z - s.az) * ez) / L2));
       const cx = s.ax + ex * t, cz = s.az + ez * t, dd = Math.hypot(X - cx, Z - cz);
-      if (dd < s.half + pave && dd < bd) { bd = dd; best = g.groundAt(cx, cz) + 0.12; }   // (the pavement's height: the road is level side to side at its middle's)
+      if (dd < s.half + pave && dd < bd) { bd = dd; best = g.groundAt(X, Z) + 0.08; }   // just under the road's own surface at this very spot (the road follows the same ground), so road and ground never part
     }
     return best;
   }

@@ -23,7 +23,9 @@ const WORN: Record<'asphalt' | 'paint' | 'pavement', string> = {
 const CLEAN: Record<'asphalt' | 'paint' | 'pavement', string> = {
   asphalt: `{ vec2 p = vWp.xz; diffuseColor.rgb *= 0.95 + 0.07 * wN(p * 0.05) + 0.03 * wN(p * 0.6); }`,
   paint: `{ }`,
-  pavement: `{ vec2 f = fract(vWp.xz / 1.4); diffuseColor.rgb *= 0.97 + 0.05 * wH(floor(vWp.xz / 1.4)); if (min(f.x, f.y) < 0.04) diffuseColor.rgb *= 0.9; }`,
+  pavement: `{ vec2 q = vWp.xz / 1.4, f = fract(q), w = max(fwidth(q), vec2(1e-4)); diffuseColor.rgb *= 0.97 + 0.05 * wH(floor(q));
+    float j = 1.0 - min(smoothstep(0.04 - w.x, 0.04 + w.x, f.x), smoothstep(0.04 - w.y, 0.04 + w.y, f.y));   // the joints, their edges smoothed over a pixel
+    diffuseColor.rgb *= 1.0 - 0.1 * j * (1.0 - smoothstep(0.03, 0.12, max(w.x, w.y))); }`,   // (and gone once a joint is thinner than a pixel: far off they sparkled as the camera moved)
 };
 // the clear look: sun-bleached grey asphalt with its grain, long soft stains, tar-sealed cracks and dug-up patches; slabs with dirt in the joints
 const FINE: Record<'asphalt' | 'paint' | 'pavement', string> = {

@@ -196,7 +196,9 @@ export class Ground {
     this.wet = new Uint8Array(W * H);
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (d.rows[y][x] === 'W') this.wet[y * W + x] = 1;
     // mapped water inside the land (Ourém creek, ponds): a tile whose middle is in it is water too
-    for (const f of d.water) {
+    const by = new Int32Array(W * H).fill(-1), fill: number[] = [], inW: number[] = [];   // (which outline filled each tile; each outline's tiles, and how many the tile map has as water)
+    for (const [fi, f] of d.water.entries()) {
+      fill.push(0); inW.push(0);
       const p = pts(f); let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
       for (const [x, y] of p) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
       // row by row: where the row's centre line crosses the outline, then the tiles between (the same test as inPoly at
@@ -210,8 +212,29 @@ export class Ground {
         let k = 0;   // how many crossings are at or left of the tile's middle (inside: an odd number to its right)
         for (let x = Math.max(0, Math.floor(x0)); x <= Math.min(W - 1, Math.floor(x1)); x++) {
           const cx = x + 0.5; while (k < xs.length && xs[k] <= cx) k++;
-          if ((xs.length - k) % 2 === 1) this.wet[y * W + x] = 1;
+          if ((xs.length - k) % 2 === 1) { this.wet[y * W + x] = 1; by[y * W + x] = fi; fill[fi]++; if (d.rows[y][x] === 'W') inW[fi]++; }
         }
+      }
+    }
+    // islands (Dec 2026): a river's outline is sent without its holes, so filled alone it drowned the islands inside it
+    // (Divar and Chorao, 9 km2 and their villages, stood in the Mandovi). The tile map, painted from the same OpenStreetMap
+    // outlines with their holes, has them as land: a patch the outlines filled that the tile map holds as land (fields,
+    // ground, woods) is land again, if the outline round it is water the tile map does have (a river, its islands left
+    // out). Water the tile map has not got at all (a pond, a creek too narrow for it) stays water, and so do a road's
+    // tiles over the water (a bridge) and a few tiles of rounding.
+    if (d.rows.some(r => r.includes('W'))) {
+      const seen = new Uint8Array(W * H), LAND = 'GPFMBSC', st: number[] = [], comp: number[] = [];
+      for (let i0 = 0; i0 < W * H; i0++) {
+        if (seen[i0] || this.wet[i0] !== 1 || d.rows[(i0 / W) | 0][i0 % W] === 'W') continue;
+        st.length = comp.length = 0; st.push(i0); seen[i0] = 1; let land = 0;
+        while (st.length) {
+          const k = st.pop()!, x = k % W, y = (k / W) | 0; comp.push(k); if (LAND.includes(d.rows[y][x])) land++;
+          for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + ax, ny = y + ay, n = ny * W + nx; if (nx >= 0 && ny >= 0 && nx < W && ny < H && !seen[n] && this.wet[n] === 1 && d.rows[ny][nx] !== 'W') { seen[n] = 1; st.push(n); } }
+        }
+        const votes = new Map<number, number>(); for (const k of comp) if (by[k] >= 0) votes.set(by[k], (votes.get(by[k]) ?? 0) + 1);
+        let fo = -1, fv = 0; for (const [o, v] of votes) if (v > fv) { fv = v; fo = o; }
+        const river = fo >= 0 && inW[fo] >= fill[fo] * 0.3;   // the tile map has this outline as water: what it left out is its islands
+        if (comp.length >= 8 && land >= comp.length * 0.5 && river) for (const k of comp) this.wet[k] = 0;
       }
     }
     // which water is the sea's (the sea, the rivers and creeks it reaches up) and which is inland, up on the land (a pond
