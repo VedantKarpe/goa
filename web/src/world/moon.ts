@@ -41,14 +41,18 @@ export function moonOverride(): number | null {
  *  glitter. Added after the lighting, so it stays bright on a dark sea. */
 export const moonUniforms = { uMoon: { value: new THREE.Vector4(0, -1, 0, 0) }, uMoonT: { value: 0 } };
 export const MOON_GLINT = `uniform vec4 uMoon; uniform float uMoonT;
+float mHash(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
+float mNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(mHash(i), mHash(i + vec2(1.0, 0.0)), f.x), mix(mHash(i + vec2(0.0, 1.0)), mHash(i + vec2(1.0, 1.0)), f.x), f.y); }
 vec3 moonGlint(vec3 wp) {
   if (uMoon.w < 0.001) return vec3(0.0);
   vec3 V = normalize(cameraPosition - wp), R = vec3(-V.x, V.y, -V.z);   // the view, mirrored in flat water
   vec2 a = normalize(R.xz + 1e-5), b = normalize(uMoon.xz + 1e-5);
   float az = acos(clamp(dot(a, b), -1.0, 1.0)), el = R.y - uMoon.y;
   float band = exp(-az * az / 0.0035) * exp(-el * el / 0.09);             // waves spread it into a long, narrow path towards us
-  vec2 c = floor(wp.xz * 0.45); float h = fract(sin(dot(c + floor(uMoonT * 2.5 + fract(sin(dot(c, vec2(7.1, 3.7))) * 9.0)), vec2(127.1, 311.7))) * 43758.5453);
-  float spark = 0.3 + 0.7 * step(0.62, h);                                  // the glitter: wavelets catching it, turning over
+  // the glitter: wavelets lying across the moon's path, catching it and letting it go; far off, finer than a pixel, their mean
+  vec2 q = vec2(dot(wp.xz, vec2(-b.y, b.x)) * 0.3, dot(wp.xz, b)); float px = max(fwidth(q.x), fwidth(q.y) * 1.1);
+  float w1 = mNoise(vec2(q.x + uMoonT * 0.12, q.y * 1.1 + uMoonT * 0.9)), w2 = mNoise(vec2(q.x * 2.3 - uMoonT * 0.2, q.y * 2.4 - uMoonT * 1.3 + 5.0));
+  float spark = 0.22 + 0.95 * mix(smoothstep(0.42, 0.78, w1 * 0.62 + w2 * 0.38), 0.36, smoothstep(0.35, 0.95, px));
   return vec3(0.62, 0.68, 0.8) * band * spark * uMoon.w;
 }
 `;

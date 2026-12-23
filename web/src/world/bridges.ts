@@ -6,8 +6,8 @@
 // through blue and violet to red, and shine on the river (from photographs).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { T, WATER_Y, pts, bridgeProfiles, atalMain, pointOn, type PanjimData, type Ground } from './data';
-import { glowMaterial, hueLight, waterPools, type Pool } from './nightGlow';
+import { T, WATER_Y, pts, bridgeProfiles, atalMain, pointOn, ATAL_DECK, type PanjimData, type Ground } from './data';
+import { bridgeMirror, glowMaterial, hueLight } from './nightGlow';
 
 const CONCRETE = 0xd4cfc4, UNDER = 0xa9a49a, OCHRE = 0xc49a4c,   // (the old river bridges' parapets are painted ochre, as at Borim)
   MAST = 0xf2f0ea, CABLE = 0xece0b0, POLE = 0x8a8f96;
@@ -88,12 +88,14 @@ export function buildBridges(d: PanjimData, g: Ground): THREE.Group {
   });
 
   // Atal Setu's pylons, cables and lamps
+  const masts: number[] = [];   // how far along the main bridge each mast stands
   if (atalLines.length) {
     const deckAt = (x: number, z: number) => { let h = 0, k = 0; for (const a of atalLines) { const ns = nearestS(a.line, x, z); if (ns.d < 40) { h += a.prof(ns.s); k++; } } return k ? h / k : 26; };
     // the spans from the Panjim end: three of 85 m, then 75, 150, 150, 150 and 75 (scaled to the mapped length)
     const plan = [85, 85, 85, 75, 150, 150, 150, 75], tot = plan.reduce((a, b) => a + b, 0), k = mainL / tot;
     const at: number[] = []; let acc = 0; for (let i = 0; i < plan.length - 1; i++) { acc += plan[i]; if (i >= 3) at.push(acc * k); }
     const yawU = -Math.atan2(uz, ux), vx = -uz, vz = ux;   // across the bridge
+    masts.push(...at);
     for (const t of at) {
       // in the median: halfway between the two carriageways (the outline's axis in OpenStreetMap runs off to one side)
       const ax0 = S[0] + ux * t, az0 = S[1] + uz * t;
@@ -138,8 +140,9 @@ export function buildBridges(d: PanjimData, g: Ground): THREE.Group {
   }
   if (lit.length) {
     const m = new THREE.Mesh(mergeGeometries(lit)!, glowMaterial()); m.castShadow = true; m.name = 'atalLights'; group.add(m);
-    const pools: Pool[] = []; for (let t = 6; t < mainL; t += 12) { const x = S[0] + ux * t, z = S[1] + uz * t; if (g.isWet(x, z)) pools.push({ x, z, a: 13, b: 480, yaw: Math.atan2(uz, ux), c: hueLight(runHue(x, z), 1.25) }); }
-    if (pools.length) { const w = waterPools(pools); w.position.y = WATER_Y + 0.1; group.add(w); }
+    // the river mirrors it, along the stretch that stands in water
+    const wet: number[] = []; for (let t = 0; t <= mainL; t += 4) if (g.isWet(S[0] + ux * t, S[1] + uz * t)) wet.push(t);
+    if (wet.length && masts.length) { const w = bridgeMirror({ a: S, u: [ux, uz], len: mainL, deck: ATAL_DECK, masts, lamp: 36, from: wet[0], to: wet[wet.length - 1] }); w.position.y = WATER_Y + 0.1; group.add(w); }
   }
   if (parts.length) {
     const mesh = new THREE.Mesh(mergeGeometries(parts)!, new THREE.MeshLambertMaterial({ vertexColors: true }));
