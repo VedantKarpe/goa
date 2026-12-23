@@ -5,7 +5,7 @@
 //   evening    a wedding: the procession circling its church behind a brass band
 //   night      a church feast with fireworks over the village, or a temple's zatra: the lit chariot pulled round
 //   morning    a pod of dolphins arcing offshore
-//   any time   a rainbow after the real rain (systems/weather.ts)
+//   any time   a rainbow after the rain (systems/weather.ts)
 // Each is built only while it is on and you are near (they cost nothing elsewhere), and shows on the maps while on.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';

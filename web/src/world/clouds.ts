@@ -1,5 +1,5 @@
 // The clouds over Goa, to fly past and through: heaped cumulus from about 400 m up (lower in the monsoon), as many as
-// the live weather's cloud cover says (systems/weather.ts), drifting with the real wind, lit by the time of day (white
+// the season's cloud cover says (systems/weather.ts), drifting with the season's wind, lit by the time of day (white
 // at noon, gold at dusk, dark at night). Each cloud is a cluster of soft puffs, all drawn as one batch of camera-facing
 // sprites; the sky round you is cut into 2 km squares and each square decides, the same every visit, whether it has a
 // cloud and what shape.

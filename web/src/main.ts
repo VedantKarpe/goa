@@ -551,8 +551,8 @@ async function start() {
   const takeJeep = () => { const j = jeeps.near(px, pz); if (!j) return false; if (bikes.riding) bikes.park(px - ox, pz - oz); jeeps.board(j); rig.driveView(); child.obj.visible = false; hud.whisper('In the jeep! Ten kilometres of forest road, and four times through water. Press Lift to get down.', 7, true); return true; };
   // the monsoon: rain from June to September, or any time with ☔
   const rain = new Rain(); scene.add(rain.obj);
-  // the live weather over Goa (systems/weather.ts): rain when it really rains, the clouds, the wind, the haze, storms;
-  // the ☔ button still makes it rain (or stop) whatever the sky says
+  // Goa's weather by its seasons (systems/weather.ts): the monsoon's rain and storms, the clouds, the wind, the morning
+  // mist and the spring haze, the same for everyone at the same hour; the ☔ button still makes it rain (or stop)
   const weather = new Weather(); let rainByHand = false;
   // storms (world/storm.ts): dark banks and rain shafts on the horizon when it rains; in a storm, lightning and thunder
   const storm = new Storm(PACE), stormTest = location.search.includes('storm=1'); let stormWas = false, gDay = 0, gLast = 0;
@@ -920,9 +920,9 @@ async function start() {
     { const far = look.far ?? scene, sky = plane.flying ? scene : far;
       if (clouds.mesh.parent !== sky) sky.add(clouds.mesh); if (trawlers.group.parent !== sky) sky.add(trawlers.group);
       weather.update(dt);
-      { // the season's storms: a rain turns stormy by Goa's calendar (the ☔ button's rain is a monsoon shower); live thunder always
+      { // the season's storms: a rain turns stormy by Goa's calendar (the ☔ button's rain is a monsoon shower); the season's thunder always
         const month = new Date().getMonth() + 1; if (day.min < gLast - 600) gDay++; gLast = day.min;
-        if (!rainByHand && !weather.now.live) { const want = weather.raining || mayEvening(month, day.min, gDay); if (want !== rain.on) rain.set(want); }   // May evenings, with no live reading
+        if (!rainByHand) { const want = weather.raining || mayEvening(month, day.min, gDay); if (want !== rain.on) rain.set(want); }   // and May evenings
         if (rain.on && !stormWas) storm.stormy = stormTest || weather.now.thunder || Math.random() < stormChance(rainByHand ? 7 : month, day.min);
         if (weather.now.thunder) storm.stormy = true; stormWas = rain.on;
         if (storm.group.parent !== far) far.add(storm.group); if (storm.bolts.parent !== sky) sky.add(storm.bolts);
@@ -933,7 +933,7 @@ async function start() {
       if (hDay < 0 || day.min < hLastMin - 600) { hDay = hDay < 0 ? dayNo : hDay + 1; happenings.plan(hDay); } hLastMin = day.min;
       happenings.update(dt, waterTime.value, day.min, px, pz, rig.camera.position, night);
       if ((liveT -= dt) <= 0) { liveT = 1; map.live = happenings.on(day.min).map(h => ({ x: h.x, z: h.z, icon: h.icon, name: h.name })); }
-      // a rainbow when the real rain stops by day (or a light shower with the sun out): opposite the sun, for a while
+      // a rainbow when the rain stops by day (or a light shower with the sun out): opposite the sun, for a while
       { const r = weather.raining; if (wasRaining && !r) bowT = 240; if (r && weather.now.rain < 1.5 && weather.now.cloud < 0.85) bowT = Math.max(bowT, 30); wasRaining = r;
         bowT -= dt; const show = bowT > 0 && !night && day.min > 420 && day.min < 1080;
         bow.visible = show; if (show) { const east = day.min > 720 ? 1 : -1, u = bow.material as THREE.ShaderMaterial; bow.position.set(px + east * 4500, 0, pz - 1200); bow.rotation.set(0, east * Math.PI / 2, 0); u.uniforms.uA.value = Math.min(1, bowT / 30); } } birds.update(dt, px, pz, night); trawlers.update(dt, px, pz, night); }
