@@ -69,7 +69,7 @@ export interface Festival { id: string; name: string; line: string }
 /** What is on in Goa today (the real date): Christmas season, the feast of St Francis Xavier, São João, Ganesh, Diwali... */
 export function festivalsOn(now = new Date()): Festival[] {
   const m = now.getMonth() + 1, d = now.getDate(), out: Festival[] = [];
-  if ((m === 12 && d >= 1) || (m === 1 && d <= 6)) out.push({ id: 'christmas', name: 'Christmas in Goa', line: 'Christmas season! Paper stars on every Catholic home, cribs in the yards, carols at night and kuswar sweets in every kitchen.' });
+  if ((m === 12 && d >= 1) || (m === 1 && d <= 6)) out.push({ id: 'christmas', name: 'Christmas in Goa', line: '' });   // (the stars on the houses, no message: the user, 23 Dec 2026)
   if (m === 12 && d >= 2 && d <= 3) out.push({ id: 'xavier', name: 'Feast of St Francis Xavier', line: 'The feast of St Francis Xavier at Old Goa: pilgrims from all over, and a big fair by the basilica.' });
   if (m === 6 && d >= 23 && d <= 24) out.push({ id: 'saojoao', name: 'São João', line: 'São João! Flower crowns, and the boys jump into the wells and the overflowing ponds.' });
   if (m === 2) out.push({ id: 'carnival', name: 'Carnival season', line: 'Carnival time: King Momo, floats, music and dancing in the streets of the towns.' });

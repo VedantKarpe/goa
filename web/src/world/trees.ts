@@ -58,11 +58,12 @@ function both(make: () => THREE.BufferGeometry): THREE.BufferGeometry {
   DET = 1; const hi = make();
   DET = 0; const lo = make();
   FAR = true; farN = 0; const far = make(); FAR = false; DET = 1;   // and a third, for trees some 450 m off and more
+  if (CLEAR) { FAR = LEAFY = true; farN = 0; lo.userData.wild = make(); FAR = LEAFY = false; }   // the same for a steep jungle seen from across a valley (Dudhsagar), with leaves on it: there the bare balls showed as green crystals
   lo.userData.hi = hi; lo.userData.far = far; return lo;
 }
 /** Making the far kind: only the first two clumps of a crown, a little larger (the same outline from far off, a
  *  quarter of the faces: full trees out to 700 m were most of what a phone drew over a town). */
-let FAR = false, farN = 0;
+let FAR = false, LEAFY = false, farN = 0;
 function emptyLike(g: THREE.BufferGeometry): THREE.BufferGeometry {
   const e = new THREE.BufferGeometry();
   for (const k of Object.keys(g.attributes)) e.setAttribute(k, new THREE.BufferAttribute(new Float32Array(0), (g.attributes[k] as THREE.BufferAttribute).itemSize));
@@ -78,6 +79,7 @@ function clump(r: number, x: number, y: number, z: number, hex: number, sy = 0.9
   if (FAR) r *= 1.3;
   if (CLEAR && DET && !FAR) return leaves(r, x, y, z, muted(hex), Math.round(26 * r * r * (sy < 0.8 ? 0.8 : 1)), 0.44, x * 3.1 + y * 7.7 + z * 5.3 + 1, sy, bloomShare, 0xd2472a);   // real leaf sprays close by
   if (CLEAR && !FAR) return leaves(r, x, y, z, muted(hex), Math.round(7 * r * r), 0.85, x * 3.1 + y * 7.7 + z * 5.3 + 1, sy, bloomShare, 0xd2472a);   // fewer, bigger sprays further off
+  if (CLEAR && LEAFY) return leaves(r * 0.95, x, y, z, muted(hex), 26, 1.25, x * 3.1 + y * 7.7 + z * 5.3 + 1, sy);
   if (CLEAR) hex = muted(hex);
   const g = new THREE.IcosahedronGeometry(r, DET).scale(1.08, sy, 1.08).toNonIndexed(), p = g.attributes.position, c = new THREE.Color(hex), a = new Float32Array(p.count * 3);   // (phones: twenty faces a clump, not eighty: a whole wood in view from the plane)
   if (REAL) for (let i = 0; i < p.count; i++) {   // a rough, leafy outline: each point pushed in or out (the same amount wherever faces share it)
@@ -107,6 +109,11 @@ function leafyGeo(crown: number): THREE.BufferGeometry {
   const blobs: [number, number, number, number, number][] = [[0, 7.8, 0, 3.3, crown], [2.4, 6.8, 0.9, 2.6, dark], [-2.2, 6.9, -1.0, 2.7, crown], [0.7, 6.6, -2.4, 2.5, dark], [-0.9, 9.2, 1.1, 2.4, light], [-1.6, 6.5, 2.0, 2.3, crown], [1.8, 8.8, -0.8, 2.2, light]];
   for (const [x, y, z, r, col] of blobs) parts.push(clump(r, x, y, z, col));
   return mergeGeometries(parts)!;
+}
+
+/** A dense shrub without a trunk, about 3 m across (on the rock at Dudhsagar). */
+export function shrubGeo(): THREE.BufferGeometry {
+  return mergeGeometries(([[0, 0.9, 0, 1.25, 0x4a7a2c], [1.1, 0.6, 0.4, 0.95, 0x3b6624], [-0.9, 0.7, -0.6, 1.0, 0x56863a], [-0.3, 0.6, 1.1, 0.9, 0x44702a]] as [number, number, number, number, number][]).map(([x, y, z, r, col]) => clump(r, x, y, z, col)))!;
 }
 
 /** A mango tree: a short, thick trunk under a dense, dark, low dome of foliage (the commonest shade tree in a Goan yard). */
@@ -335,9 +342,9 @@ function crownTexture(): THREE.Texture {
   const S = 128, c = document.createElement('canvas'); c.width = c.height = S;
   const x = c.getContext('2d')!; let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   // leaf clusters over a rounded crown: light towards the top (the sun), darker below and at the edge
-  for (let k = 0; k < 46; k++) {
-    const a = rnd() * Math.PI * 2, d = Math.sqrt(rnd()) * 0.36, cx = 0.5 + Math.cos(a) * d, cy = 0.53 + Math.sin(a) * d * 0.9, r = 0.09 + rnd() * 0.07;
-    const lit = Math.max(0, Math.min(1, 0.95 - (cy - 0.25) * 1.25 - d * 0.35)), v = Math.round(185 + lit * 70);
+  for (let k = 0; k < 190; k++) {   // (many small ones: a few big ones read as a round cartoon cloud)
+    const a = rnd() * Math.PI * 2, lobe = 0.86 + 0.14 * Math.sin(a * 5 + 1.3) * Math.cos(a * 3), d = Math.sqrt(rnd()) * 0.43 * lobe, cx = 0.5 + Math.cos(a) * d, cy = 0.53 + Math.sin(a) * d * 0.9, r = k < 40 ? 0.085 + rnd() * 0.03 : 0.028 + rnd() * 0.034;
+    const lit = Math.max(0, Math.min(1, 0.95 - (cy - 0.25) * 1.25 - d * 0.35)), v = Math.round(Math.min(255, (168 + lit * 88) * (0.86 + rnd() * 0.22)));
     const gr = x.createRadialGradient(cx * S - r * S * 0.3, cy * S - r * S * 0.35, r * S * 0.1, cx * S, cy * S, r * S);
     gr.addColorStop(0, `rgb(${v},${v},${v})`); gr.addColorStop(1, `rgb(${Math.round(v * 0.78)},${Math.round(v * 0.78)},${Math.round(v * 0.78)})`);
     x.fillStyle = gr; x.beginPath(); x.arc(cx * S, cy * S, r * S, 0, Math.PI * 2); x.fill();
@@ -424,7 +431,8 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
       const own = d.rows[y][x], wild = !!jungle && (own === 'F' || own === 'G') && jungle((x + 0.5) * T, (y + 0.5) * T) > 0.5;   // the jungle round Dudhsagar and along its jeep road: a closed canopy, no coconut palms
       if (wild ? letter !== 'F' || per < 0.9 : own !== letter) continue;
       const rnd = stream(hash3(x + tx0, y + tz0, salt));   // this tile's own
-      for (let k = 0; k < Math.floor((wild ? per * 3 : per) + rnd()); k++) {
+      const tall = wild ? g.patch?.jungle((x + 0.5) * T, (y + 0.5) * T) ?? 0 : 0;   // (round the falls the trees are half as big again, and need fewer to close over)
+      for (let k = 0; k < Math.floor((wild ? per * (3 - 0.9 * tall) : per) + rnd()); k++) {
         const X = (x + rnd()) * T, Z = (y + rnd()) * T;
         if (wild && (g.patch?.bare(X, Z) || onRoad(X, Z))) continue;
         if (!bi.solid(X, Z, 3) && !si.at(X, Z) && !(country && (saltAt(d, X, Z) || (letter === 'G' && farmAt(d, X, Z)))) && !kulaAt(X + ox, Z + oz)) out.push([X, Z]);   // (no trees out in the salt pans or the fields; the plantations have their own palms: world/kula.ts [kula hook])
@@ -439,6 +447,8 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
   // (the palm trunks, unshaded, have a material of their own: sharing the shaded trees' one, every square switched it
   // between its two kinds and three.js rebuilt its settings at each switch, about 100 MB of garbage a second in Corlim)
   let plainMat: THREE.Material | null = null;
+  // a far canopy's colour: the tree's own; in the jungle as dark as the near trees there, and no two alike
+  const farCol = (X: number, Z: number, col: THREE.Color) => { const j = g.patch ? g.patch.jungle(X, Z) : 0; if (!j) return col; const v = 1 - j + j * (0.66 + 0.44 * H(X, Z, 12)); return new THREE.Color(0.115, 0.215, 0.055).lerp(col, 0.35).multiply(new THREE.Color(1 - 0.22 * j, 1 - 0.18 * j, 1 - 0.24 * j)).multiplyScalar(v); };
   const place = function* (geo: THREE.BufferGeometry, list: ([number, number] | [number, number, number])[], scale: [number, number], shade = true, given?: THREE.Material) {   // a map square at a time
     const material = given ?? (shade || !NEW_LOOK ? mat : (plainMat ??= nearTreeMaterial(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: !NEW_LOOK }))));
     const C = 240, cells = new Map<number, [number, number][]>();   // (squares of all Goa, so a block and a whole piece group them alike)
@@ -450,14 +460,16 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
       const mesh = new THREE.InstancedMesh(geo, material, items.length);
       if (geo.userData.hi) mesh.userData.lod = [geo, geo.userData.hi, geo.userData.far ?? geo];   // (phones: coarse here, fine when close: main.ts swaps them)
       // (no far canopy over a street or a house: from high up they covered them)
-      const thin = items.length > 150 ? 3 : items.length > 60 ? 2 : 1;   // far off, a dense wood needs fewer, bigger canopies (big enough to read as one canopy)
+      const deep = g.patch ? g.patch.jungle(items[0][0], items[0][1]) > 0.3 : false; if (deep && geo.userData.wild && mesh.userData.lod) mesh.userData.lod[2] = geo.userData.wild;
+      const thin = deep ? 1.4 : items.length > 150 ? 3 : items.length > 60 ? 2 : 1;   // (round Dudhsagar the trees are big already)
+        // far off, a dense wood needs fewer, bigger canopies (big enough to read as one canopy)
 
       items.forEach((it, i) => {
-        const [X, Z] = it, sc = scale[0] + H(X, Z, 1) * (scale[1] - scale[0]);
+        const [X, Z] = it, sc = (scale[0] + H(X, Z, 1) * (scale[1] - scale[0])) * (shade && g.patch ? 1 + 0.65 * g.patch.jungle(X, Z) * (0.5 + H(X, Z, 8)) : 1);
         q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), (it as number[])[2] ?? H(X, Z, 2) * Math.PI * 2);
         m.compose(p.set(X, g.heightAt(X, Z), Z), q, s.set(sc, sc, sc)); mesh.setMatrixAt(i, m);
-        if (cp && H(X, Z, 4) * thin < 1 && !bi.solid(X, Z, 7) && !si.at(X, Z) && !si.at(X + 6, Z) && !si.at(X - 6, Z) && !si.at(X, Z + 6) && !si.at(X, Z - 6)) { const fk = (Math.floor((X + ox) / 960) + 2048) * 4096 + Math.floor((Z + oz) / 960) + 2048; let far = farCells.get(fk); if (!far) farCells.set(fk, far = []); const k2 = sc * Math.sqrt(thin) * 1.08; far.push([X, g.heightAt(X, Z) + cp.y * sc, Z, cp.r * k2, cp.h * sc * (1 + (Math.sqrt(thin) - 1) * 0.5), cp.col]); }   // (one in `thin` kept, each wider by its square root: together they cover the ground the full trees did, so the wood stays as thick past where they end)
-        if (NEW_LOOK && shade) { const c = new THREE.Color().setScalar(0.82 + H(X, Z, 3) * 0.32), j = jungle?.(X, Z) ?? 0; if (j) c.multiply(new THREE.Color(1 - 0.52 * j, 1 - 0.42 * j, 1 - 0.3 * j)); mesh.setColorAt(i, c); }   // no two trees quite the same shade
+        if (cp && H(X, Z, 4) * thin < 1 && !bi.solid(X, Z, 7) && !si.at(X, Z) && !si.at(X + 6, Z) && !si.at(X - 6, Z) && !si.at(X, Z + 6) && !si.at(X, Z - 6)) { const fk = (Math.floor((X + ox) / 960) + 2048) * 4096 + Math.floor((Z + oz) / 960) + 2048; let far = farCells.get(fk); if (!far) farCells.set(fk, far = []); const k2 = sc * Math.sqrt(thin) * 1.08; far.push([X, g.heightAt(X, Z) + cp.y * sc, Z, cp.r * k2, cp.h * sc * (1 + (Math.sqrt(thin) - 1) * 0.5), farCol(X, Z, cp.col)]); }   // (one in `thin` kept, each wider by its square root: together they cover the ground the full trees did, so the wood stays as thick past where they end)
+        if (NEW_LOOK && shade) { const c = new THREE.Color().setScalar(0.82 + H(X, Z, 3) * 0.32), j = jungle?.(X, Z) ?? 0; if (j) c.multiply(new THREE.Color(1 - (0.42 - 0.34 * H(X, Z, 13)) * j, 1 - (0.28 - 0.22 * H(X, Z, 13)) * j, 1 - (0.36 - 0.2 * H(X, Z, 14)) * j)); mesh.setColorAt(i, c); }   // no two trees quite the same shade
       });
       mesh.computeBoundingSphere();
       mesh.userData.cell = [(Math.floor(k / 4096) - 2048 + 0.5) * C - ox, ((k % 4096) - 2048 + 0.5) * C - oz];   // for hiding far squares (this map's own metres)

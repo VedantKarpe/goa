@@ -65,7 +65,7 @@ import { Rowboat } from './entities/rowboat';
 import { donaPaulaLand, shiftDP } from './areas/donapaulaLand';
 import { kingfisherAt, KF_R } from './areas/kingfisherSpot';
 import { oldGoaAt } from './areas/oldgoaSpot';
-import { oldGoaSites, underSite } from './areas/oldgoaSites'; import { hasOwnModel, inJungle } from './world/patch'; import { buttresses, fortSolids, missing } from './areas/siteSolids';
+import { oldGoaSites, underSite } from './areas/oldgoaSites'; import { fallsArrival, hasOwnModel, inJungle } from './world/patch'; import { buttresses, fortSolids, missing } from './areas/siteSolids';
 import { museumsOn, underMuseum } from './areas/museumsSpot';
 import { beachesOn } from './areas/beachSpot';
 import { buildLoveSign } from './world/shops';
@@ -719,7 +719,7 @@ async function start() {
       for (let r = 0; r < 80 && !spot; r += 3) for (let a = 0; a < 6.28 && !spot; a += r ? 3 / r : 7) { const x = sx + Math.cos(a) * r, z = sz + Math.sin(a) * r; if (move.free(x, z) && !g.isWet(x, z)) spot = [x, z]; }
       if (spot) { [px, pz] = spot; child.heading = saved.at.h; }
     }
-    if (!arrive) hud.whisper(`Welcome back, patrao! Day ${dayNo + 1}, near ${nearestPlace(px, pz)}. ${quests.objective}`, 9, true);
+    if (!arrive) hud.whisper(`Welcome back, patrao! Day ${dayNo + 1}, near ${nearestPlace(px, pz)}.${quests.objective ? ` ${quests.objective}` : ""}`, 9, true);
   }
   if (trip.ok && trip.fromLink()) setTimeout(() => { hud.whisper(`A trip for you, patrao: ${trip.stops.map(s => s.n).join(' → ')}. Open 🗺️ Trip to see it.`, 9, true); }, 1500);   // a shared trip link
   // saved every few seconds and when the page is left: on this device only
@@ -750,13 +750,16 @@ async function start() {
   });
   above.rising = persist; if (above.on) look.rest(true);   // (so the resting effects' shaders are not made before the town is first shown)
   (window as unknown as { rkSave: unknown }).rkSave = { snapshot, persist };
+  let opening: { eye: [number, number, number]; at: [number, number, number]; x: number; z: number; wait: number; t: number; was: number } | null = null;   // coming to a great sight: seen whole first, then down to where you stand
   if (arrive) {   // come over from the next piece of Goa: where we were, the time, the points, still flying
     px = arrive.x; pz = arrive.z; child.heading = arrive.h; st.points = arrive.pts || 0;
+    const seen = arrive.fly ? null : fallsArrival(d, px, pz); if (seen) { px = seen.x; pz = seen.z; child.heading = -Math.PI / 2; }
     if (!arrive.fly && !(move.free(px, pz) && !g.isWet(px, pz))) {   // on foot (a place picked on the map home): the nearest open, dry ground
       let spot: [number, number] | null = null;
       for (let r = 3; r < 150 && !spot; r += 3) for (let a = 0; a < 6.28 && !spot; a += 3 / r) { const x = px + Math.cos(a) * r, z = pz + Math.sin(a) * r; if (move.free(x, z) && !g.isWet(x, z)) spot = [x, z]; }
       if (spot) [px, pz] = spot;
     }
+    if (seen && !above.on) { opening = { eye: seen.eye, at: seen.at, x: px, z: pz, wait: 2.5, t: 0, was: 0 }; rig.aim(CameraRig.SPAN, CameraRig.TILT, Math.PI / 2, true); }
     if (Number.isFinite(arrive.t)) day.min = arrive.t;
     if (arrive.fly) { plane.takeOff(px, pz, move.standY(px, pz) + arrive.alt, arrive.h); plane.phase = 'cruise'; plane.above = arrive.alt; plane.speed = 65; child.obj.visible = false; rig.flyView(); flyBtn.textContent = '🛬 Land'; document.body.classList.add('flying'); }
     if (above.on) { above.x = px; above.z = pz; child.obj.visible = false; } else hud.whisper(`Welcome to ${nearestPlace(px, pz)}, patrao!`, 4, true);
@@ -835,7 +838,7 @@ async function start() {
   // first tap or key, as browsers ask. A festival today is told once you are in.
   const title = false;
   try { sessionStorage.setItem('vg_started', '1'); } catch { /* private mode */ }
-  if (fests[0]?.line) setTimeout(() => hud.whisper(fests[0].line, 7, true), 4000);
+  const told = fests.find(f => f.line); if (told) setTimeout(() => hud.whisper(told.line, 7, true), 4000);
   // ---- the next pieces of Goa come alive (world/pieceWorld.ts) ----
   // Near an edge, the piece over it is fetched and worked out in the worker, then its living layer (traffic, people,
   // crowd, tasks, lamps, shops...) is made a few milliseconds a frame. About a kilometre inside it (or the moment you talk
@@ -1119,6 +1122,13 @@ async function start() {
     if (input.zoomDelta) { zoomOrClimb(input.zoomDelta); input.zoomDelta = 0; }
     above.jumped(child.obj.position);
     rig.update(dt, child.obj.position, app.clientWidth / Math.max(1, app.clientHeight));
+    if (opening) {   // the whole of it from the air, then a glide down to the usual view behind you (at once if you set off or turn the view)
+      const c = rig.camera, o = opening, now = performance.now(), el = o.was ? Math.min(0.5, (now - o.was) / 1000) : 0; o.was = now;   // (by the clock: a slow phone does not wait longer)
+      if (!document.getElementById('loading')) { o.wait -= el; if (Math.hypot(px - o.x, pz - o.z) > 0.5) o.wait = 0; if (o.wait <= 0) o.t = Math.min(1, o.t + el / 4); }
+      const k = o.t * o.t * (3 - 2 * o.t), q = c.quaternion.clone(), p = c.position.clone();
+      c.position.set(...o.eye); c.lookAt(...o.at); c.quaternion.slerp(q, k); c.position.lerp(p, k); c.fov = 46 + (32 - 46) * k; c.far = Math.max(c.far, 4000 * (1 - k)); c.updateProjectionMatrix(); c.updateMatrixWorld(true);
+      if (o.t >= 1) { c.fov = 32; opening = null; }
+    }
     { const cp = rig.camera.position, low = groundAt(cp.x, cp.z) + 4; if (!plane.flying && cp.y < low) { cp.y = low; rig.camera.lookAt(child.obj.position.x, child.obj.position.y + 2, child.obj.position.z); } }   // never inside a hill (looking low, out to the horizon)
     if (plane.flying && rig.camera.far < 9000) { rig.camera.far = 9000; rig.camera.updateProjectionMatrix(); }   // flying: out to the clouds and the boats at sea
     if (shake > 0.01) { rig.camera.position.x += (Math.random() - 0.5) * shake; rig.camera.position.y += (Math.random() - 0.5) * shake; shake *= Math.pow(0.02, dt); }
@@ -1135,7 +1145,8 @@ async function start() {
     if (day.dark > 0.5 && moon.up > 0) { const md = moon.dir; sun.position.set(px + md.x * 260, py + Math.max(0.6, md.y) * 260, pz + md.z * 260); }   // at night the light is the moon's, from where it is
     look.setMoon(moon.dir, moon.sun, moon.lit, day.dark);
     { const mu = moonUniforms; mu.uMoon.value.set(moon.dir.x, moon.dir.y, moon.dir.z, moon.lit * moon.up * Math.max(0, day.dark * 1.6 - 0.6) * (1 - day.wet)); mu.uMoonT.value += dt; }   // its path on the water: only at night
-    look.setSun(new THREE.Vector3(Math.cos(sa), Math.sin(sa) * 0.9 + (day.dark > 0.5 ? -0.4 : 0), 0.3).normalize(), day.dark);   // the sky follows the sun (the new look)
+    if (look.upland > 0) { const k = look.upland * (1 - day.dark); sun.intensity *= 1 - 0.62 * k; hemi.intensity *= 1 + 1.75 * k; }   // round Dudhsagar the soft light of the monsoon's cloud, as in every photograph of it running full
+    look.upland = !plane.flying && g.patch ? g.patch.jungle(px, pz) : 0; look.setSun(new THREE.Vector3(Math.cos(sa), Math.sin(sa) * 0.9 + (day.dark > 0.5 ? -0.4 : 0), 0.3).normalize(), day.dark);   // the sky follows the sun (the new look)
     // the sun itself, low over the sea in the evening: yellow, then deep orange as it goes down
     const eve = Math.max(0, Math.min(1, (day.min - 990) / 130));
     sunDisc.visible = !NEW_LOOK && day.min > 900 && day.min < 1150;   // the new look's sky draws its own sun
@@ -1152,6 +1163,7 @@ async function start() {
     if (plane.flying) fog.near = Math.max(fog.near, camRaw * 1.2);   // high up: the haze starts further out, so the taluka shows
     fog.far = horizon ? 2 * Math.max(cullFar, camRaw * 4) - fog.near : cullFar - 150;
     { const hz = Math.max(0.5, Math.min(1, weather.now.vis / 15000)) * (1 - look.wet * 0.35); fog.near *= hz; fog.far *= 0.4 + 0.6 * hz; }   // thick air: the haze closes in   // with the far land behind, the haze is half way at the town's edge (look.ts bends the rest)
+    if (look.upland > 0 && !above.on && g.patch) { const k = look.upland, cp = rig.camera.position, D = Math.max(camRaw * 0.4, hyp(cp.x - g.patch.ox - 4205, cp.z - g.patch.oz - 1850)); fog.near += (-150 - fog.near) * k; fog.far += (Math.max(1600, D * 4.2) - fog.far) * k; }   // round Dudhsagar the air itself is wet: the haze starts at once and greys the far slopes (the drone film), as much from further back as from close
     const hzA = Math.max(0.5, Math.min(1, weather.now.vis / 15000));   // (thick air brings even the plane's haze in)
     if (plane.flying) {   // in the air the ground is at least the plane's height away: the haze is measured from there, so the land
       // below keeps its own colours (the Ghats' dark forest, the paddy's patchwork, as from space) and only the far

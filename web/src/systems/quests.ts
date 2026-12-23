@@ -142,7 +142,7 @@ export class Quests {
     return q.spots.find(s => !s.done) ?? null;
   }
   get objective(): string {
-    const w = this.waiting; if (!this.cur) return w.length ? `${w.length} ${w.length === 1 ? 'person needs' : 'people need'} help: find a ! and talk to them` : 'Everyone is helped today. Explore Panjim, and keep the bhoots away at night.';
+    if (!this.cur) return '';   // (nothing until you take something on: people with a ! are there to walk up to, not a list to clear)
     const q = this.cur!;
     const left = q.spots.filter(s => !s.done).length, done = q.spots.length - left;
     if (q.kind === 'collect') return `${q.title}: ${done}/${q.spots.length} bags picked up`;
@@ -260,7 +260,6 @@ export class Quests {
   private finish(q: Quest): { pts: number; msg: string } {
     if (q === this.night) { this.night = null; this.nightDone = true; this.show(); return { pts: q.pts + 50, msg: q.outro }; }
     q.done = true; this.i = -1; this.show();
-    const left = this.waiting.length;
-    return { pts: q.pts + 30, msg: q.outro + (left ? `\n\n${left} more ${left === 1 ? 'person needs' : 'people need'} help today: look for the ! on the map.` : '') };
+    return { pts: q.pts + 30, msg: q.outro };
   }
 }

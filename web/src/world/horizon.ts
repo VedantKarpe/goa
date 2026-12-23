@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { withCanopy, seaTone, satLand, SAT_GRADE } from './canopy';
 import { satTexture } from './terrain';
 import { T, type PanjimData } from './data';
-import { LIGHT } from './look';
+import { LIGHT } from './look'; import { patchOf } from './patch';
 import { goaMap, goaSat } from './goaPic';
 
 interface Far { s: number; w: number; n: number; e: number; nx: number; ny: number; h: number[] }
@@ -33,10 +33,11 @@ export async function buildHorizon(d: PanjimData): Promise<THREE.Group | null> {
   const { nx, ny } = f, dlo = (f.e - f.w) / (nx - 1), dla = (f.n - f.s) / (ny - 1);
   const H = (i: number, j: number) => f.h[Math.max(0, Math.min(ny - 1, j)) * nx + Math.max(0, Math.min(nx - 1, i))];
   const pos = new Float32Array(nx * ny * 3), col = new Float32Array(nx * ny * 3), sun = new THREE.Vector3(-0.4, 0.75, 0.5).normalize(), c = new THREE.Color(), lit = new Float32Array(nx * ny).fill(1);
+  const falls = patchOf(d), sink = (x: number, z: number) => falls ? 340 * Math.max(0, Math.min(1, (3600 - Math.hypot(x - falls.ox - 4200, z - falls.oz - 1900)) / 1200)) : 0;   // round Dudhsagar's gorge these few points lie up to 300 m over the real ground and showed as a bald hill behind the falls
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     const k = j * nx + i, h = f.h[k], x = X(f.w + i * dlo), z = Z(f.s + j * dla);
     const onMap = x > 0 && z > 0 && x < d.W * T && z < d.H * T;
-    pos[k * 3] = x; pos[k * 3 + 1] = (h > 0 ? h : -6) - (onMap ? 60 : 0); pos[k * 3 + 2] = z;
+    pos[k * 3] = x; pos[k * 3 + 1] = (h > 0 ? h : -6) - (onMap ? 60 + sink(x, z) : 0); pos[k * 3 + 2] = z;
     // the colour by height, lit by a fixed sun from the slope (the haze does the rest)
     if (h <= 0) c.copy(SEA); else if (h < 8) c.copy(SHORE).lerp(LOW, h / 8); else if (h < 120) c.copy(LOW).lerp(MID, (h - 8) / 112); else c.copy(MID).lerp(HIGH, Math.min(1, (h - 120) / 500));
     if (h > 0) {

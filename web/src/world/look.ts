@@ -106,6 +106,8 @@ export const detailView = { high: false };
 
 export class Look {
   sky: Sky | null = null;
+  /** 0..1: in the Ghats' forest you look up at the sky, well over the horizon: there it is the paler blue of the photographs. */
+  upland = 0;
   /** How much it is sunset (0 to 1), for the clouds. */
   get dusk(): number { return this.dome ? (this.dome.material as THREE.ShaderMaterial).uniforms.dusk.value : 0; }
   /** The far land and the sky, drawn first (its own camera reaches hundreds of kilometres). */
@@ -201,6 +203,7 @@ export class Look {
       // (linear values: the effects brighten and soften them a lot on the way to the screen)
       (u.top.value as THREE.Color).setRGB(0.012, 0.07, 0.62).lerp(new THREE.Color(0.06, 0.03, 0.22), dusk * 0.75).lerp(new THREE.Color(0.002, 0.005, 0.03), dark);   // deep blue overhead; violet at dusk; night
       (u.low.value as THREE.Color).setRGB(0.1, 0.27, 0.78).lerp(new THREE.Color(0.01, 0.02, 0.06), dark);                                                    // blue lower down
+      if (this.upland > 0) { const k = this.upland * (1 - dark) * (1 - dusk * 0.8); (u.top.value as THREE.Color).lerp(new THREE.Color(0.36, 0.46, 0.60), k); (u.low.value as THREE.Color).lerp(new THREE.Color(0.64, 0.71, 0.78), k); }
       (u.warm.value as THREE.Color).setRGB(1.4, 0.3, 0.01).multiplyScalar(1 - dark * 0.6);    // the sunset's orange
       (u.rose.value as THREE.Color).setRGB(0.72, 0.13, 0.3).multiplyScalar(1 - dark * 0.7);    // and pink the other way
       if (this.scene.fog) (u.hz.value as THREE.Color).copy((this.scene.fog as THREE.Fog).color);
@@ -218,6 +221,7 @@ export class Look {
       const dusk = Math.max(0, 1 - Math.abs(dir.y) * 3.2) * (1 - dark * 0.7), fc = (this.scene.fog as THREE.Fog).color;
       fc.setRGB(0.22 - dark * 0.12, 0.42 - dark * 0.28, 0.9 - dark * 0.62);
       if (this.dome) fc.lerp(new THREE.Color(0.6 - dark * 0.5, 0.74 - dark * 0.6, 0.94 - dark * 0.66), Math.min(1, dusk * 1.6)).lerp(new THREE.Color(0.95, 0.6, 0.48), dusk * 0.75);
+      if (this.upland > 0) fc.lerp(new THREE.Color(0.47, 0.515, 0.60).multiplyScalar(1 - dark * 0.88), this.upland * (1 - dusk * 0.6));   // round Dudhsagar cloud and spray, grey, not the blue of dry air
     }
     this.renderer.toneMappingExposure = 1.0 - dark * (CLEAR ? 0.12 : 0.4) - this.wet * 0.12;
     if (CLEAR && this.paint) { const u = this.paint.uniforms; u.con.value = 0.32 - 0.16 * dark; u.lift.value.set(0.004 + 0.006 * dark, 0.006 + 0.010 * dark, 0.014 + 0.026 * dark); }   // the night's darks stay open and blue

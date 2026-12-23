@@ -6,7 +6,7 @@ import { fortOf } from '../areas/aguadaGround';
 import { fitOldGoa } from '../areas/oldgoaSites';
 
 interface Meta { x0: number; z0: number; step: number; nx: number; nz: number; h0: number; water: { n: string; k: number; p: [number, number, number][] }[]; pool: [number, number][]; poolY: number; mid: [number, number][]; midY: number; rail: [number, number, number][]; lookout: [number, number][] }
-interface Raw { m: Meta; h: Uint16Array; rock: Uint8Array; wet: Uint8Array; moss: Uint8Array }
+interface Raw { m: Meta; h: Uint16Array; rock: Uint8Array; wet: Uint8Array; moss: Uint8Array; flow?: Uint16Array }
 
 const PIECE = { r: -2, c: 3, W: 18960, H: 12800 }, HOME: [number, number] = [15.504804, 73.833079];   // the piece its numbers are in
 let raw: Raw | null = null, asked: Promise<void> | null = null;
@@ -32,8 +32,8 @@ export function loadPatch(d: PanjimData): Promise<void> {
   const falls = asked ??= (async () => {
     const b = `${import.meta.env.BASE_URL}data/goa/dudhsagar`;
     try {
-      const [m, a] = await Promise.all([fetch(b + '.json').then(r => r.json() as Promise<Meta>), fetch(b + '.bin').then(r => r.arrayBuffer())]), n = m.nx * m.nz;
-      if (a.byteLength === n * 5) raw = { m, h: new Uint16Array(a, 0, n), rock: new Uint8Array(a, n * 2, n), wet: new Uint8Array(a, n * 3, n), moss: new Uint8Array(a, n * 4, n) };
+      const [m, a] = await Promise.all([fetch(b + '.json').then(r => r.json() as Promise<Meta>), fetch(b + '.bin').then(r => r.arrayBuffer())]), n = m.nx * m.nz, fl = await fetch(b + '-flow.bin').then(r => r.arrayBuffer()).catch(() => null);
+      if (a.byteLength === n * 5) raw = { m, h: new Uint16Array(a, 0, n), rock: new Uint8Array(a, n * 2, n), wet: new Uint8Array(a, n * 3, n), moss: new Uint8Array(a, n * 4, n), flow: fl && fl.byteLength === 91 * 273 * 4 ? new Uint16Array(fl) : undefined };
     } catch (e) { console.warn('dudhsagar ground', e); asked = null; }
   })();
   return Promise.all([falls, road]).then(() => {});
@@ -121,6 +121,12 @@ export class Patch {
   }
 }
 export function patchOf(d: PanjimData): Patch | null { const o = raw && offset(d); return o ? new Patch(o[0], o[1], raw!) : null; }
+/** Coming to the falls (their pin on the map is up on the rock face): stand on the pool's south shore instead, the
+ *  whole of the falls ahead, seen first from the air in front of them (`eye`, looking at `at`). Null: not coming to the falls. */
+export function fallsArrival(d: PanjimData, x: number, z: number): { x: number; z: number; eye: [number, number, number]; at: [number, number, number] } | null {
+  const o = raw && offset(d); if (!o || Math.hypot(x - o[0] - 4200, z - o[1] - 1890) > 330) return null;
+  return { x: o[0] + 4186, z: o[1] + 2146, eye: [o[0] + 4206, 352, o[1] + 2425], at: [o[0] + 4206, 312, o[1] + 2025] };
+}
 /** The keeper's hut and the shelter at Dudhsagar have models of their own (world/dudhsagarFalls.ts), and Fort Aguada
  *  with its lighthouse: is this outline
  *  (tiles, x y x y...) one of them? */
