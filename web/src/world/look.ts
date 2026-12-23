@@ -82,10 +82,24 @@ if (PAINTED && !CLEAR) THREE.ShaderChunk.lights_lambert_pars_fragment = THREE.Sh
 /** Phones and weak GPUs: the look without the costly occlusion pass. */
 /** The light look: only when asked for in the link (?lite). The game always draws at full quality, phones too. */
 export const LIGHT = q.includes('lite');
-/** The one-street close-up detail pilot (Fontainhas, areas/streetDetail.ts): behind a flag until it is approved. */
-// (the test version: on for computers, and for phones that say they have 6 GB or more; ?detail=street or ?detail=light choose)
-const PHONE = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent)), MEM = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
-export const STREET_DETAIL = /[?&]detail=street(&|$)/.test(q) || (!import.meta.env.DEV && !/[?&]detail=(light|off|plain)(&|$)/.test(q) && (PHONE ? (MEM ?? 0) >= 6 : (MEM ?? 8) >= 4));
+/** The detail setting (December 2026): High draws the close-up street detail where a town has it (Fontainhas and
+ *  Panjim's centre, areas/streetDetail.ts and highDetail.ts); Light draws the plain town. The device picks it, the player
+ *  can change it (remembered on this device), and ?detail=street or ?detail=light chooses it for one visit. */
+export type Quality = 'high' | 'light';
+const MOBILE = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+/** What the device gets if the player has not chosen: High on a computer with 4 GB or more, and on a phone that says it
+ *  has 6 GB or more (Android Chrome does); Light on smaller phones and on iPhones and iPads, which do not say. */
+export const AUTO_QUALITY: Quality = (() => {
+  const mem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+  if (!MOBILE) return mem !== undefined && mem < 4 ? 'light' : 'high';
+  return mem !== undefined && mem >= 6 ? 'high' : 'light';
+})();
+const SAVED_Q = (() => { try { const v = localStorage.getItem('vg_detail'); return v === 'high' || v === 'light' ? v : null; } catch { return null; } })();
+export const QUALITY: Quality = /[?&]detail=street(&|$)/.test(q) ? 'high' : /[?&]detail=(light|off|plain)(&|$)/.test(q) ? 'light' : SAVED_Q ?? AUTO_QUALITY;
+/** Where the player's choice came from: their own pick, the link, or the device. */
+export const QUALITY_FROM: 'link' | 'player' | 'device' = /[?&]detail=/.test(q) ? 'link' : SAVED_Q ? 'player' : 'device';
+export function saveQuality(v: Quality) { try { localStorage.setItem('vg_detail', v); } catch { /* private mode */ } }
+export const STREET_DETAIL = QUALITY === 'high';
 /** (the pilot) Is the camera up high (the reel's view, 45 m or more over the child)? main.ts sets it every frame; the
  *  detail is then drawn out to the edge of that view instead of only near the child. */
 export const detailView = { high: false };

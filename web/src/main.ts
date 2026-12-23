@@ -2,7 +2,7 @@
 // townspeople, the day and its street lights, tasks from people, the minimap with fog of war.
 import * as THREE from 'three';
 import './world/shadowDepth';   // (first: each kind of mesh its own shadow material, before anything is made)
-import { CLEAR, STREET_DETAIL, detailView } from './world/look';
+import { CLEAR, STREET_DETAIL, detailView, QUALITY, saveQuality } from './world/look';
 import { loadPanjim, T, pieceKey } from './world/data';
 import { showLoader, loaderStep, loaderBar, hideLoader } from './ui/loader';
 import { buildTerrain, groundShade, buildWater, buildStreams, waterTime, ringFade, satHooks } from './world/terrain';
@@ -498,6 +498,19 @@ async function start() {
     disc.onTrip = p => trip.addPlace(p);
     const tb = document.createElement('button'); tb.id = 'bTrip'; tb.className = 'opt'; tb.textContent = '🗺️ Trip'; document.getElementById('bShare')!.before(tb);
     btn('bTrip', () => trip.open(px, pz));
+  }
+  // the detail setting, High or Light (world/look.ts): kept on this device; the game reloads where you are to change it
+  {
+    const qb = document.createElement('button'); qb.id = 'bDetail';   // beside sound and music: a setting, not an action
+    qb.textContent = QUALITY === 'high' ? 'HD' : 'LT'; qb.style.font = '700 12px Mukta, system-ui, sans-serif';
+    qb.title = qb.ariaLabel = QUALITY === 'high' ? 'Detail: High. Tap for Light (plainer towns, easier on the phone)' : 'Detail: Light. Tap for High (the close-up detail of the old towns)';
+    document.getElementById('audioBtns')!.append(qb);
+    qb.addEventListener('click', () => {
+      saveQuality(QUALITY === 'high' ? 'light' : 'high'); persist();
+      const u = new URL(location.href); for (const k of ['detail', 'piece', 'at', 'h', 't', 'pts', 'fly', 'alt']) u.searchParams.delete(k); u.searchParams.set('play', '');
+      hud.whisper(QUALITY === 'high' ? 'Light it is, patrao. One moment…' : 'High it is, patrao. One moment…', 3, true);
+      setTimeout(() => { location.href = u.toString(); }, 300);
+    });
   }
   // ⋯ on phones: the rest of the buttons; picking one folds them away again
   btn('bMore', () => document.body.classList.toggle('more'));
