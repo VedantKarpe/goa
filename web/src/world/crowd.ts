@@ -10,7 +10,7 @@
 // first, a little each frame (world/lazy.ts), and only the nearest are drawn and moved.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { Network } from './network';
+import { roadClear, type Network } from './network';
 import { T, type Ground, type PanjimData } from './data';
 import { LazyChunks } from './lazy';
 import { toonRamp, addOutlines } from './toon';
@@ -107,6 +107,7 @@ interface Agent {
   curve: number; u: number; role: number; said: number;
   t: number; v: number;
   e: number; s: number; side: number; ax: number; az: number; leash: number;          // walking
+  lk: number; lx: number; lz: number; kx: number; kz: number; cw: number;             // round a corner (by its point, kx kz) or over at a junction, to (lx, lz); cw: waiting to cross (s)
   fa: number; seed: number;                                                            // standing: the way they face
   pts: number[] | null; i: number; wait: number;                                       // strolling: the spots they go between
   slot: number;
@@ -122,6 +123,8 @@ export interface CrowdOpts {
 
 export class Crowd {
   readonly group = new THREE.Group();
+  /** The traffic's vehicles (set by the piece): no one steps out in front of them. */
+  cars?: readonly { x: number; z: number }[];
   /** The squares waiting to be made: built by the game's per-frame budget, with the houses and the ground (main.ts). */
   readonly lazy = new LazyChunks();
   readonly drawR: number; readonly buildR: number; private cap: number;
@@ -298,7 +301,7 @@ export class Crowd {
   }
 
   private agent(mode: 0 | 1 | 2, x: number, z: number, curve: number, role: number, rnd: () => number): Agent {
-    const a: Agent = { mode, x, z, y: this.g.heightAt(x, z) + 0.15, a: 0, hx: 1, hz: 0, tpl: 0, sc: 1.22, top: 0, bot: 0, skin: 0, curve, u: rnd(), role, said: 0, t: rnd() * 6, v: 2.4 + rnd() * 1.1, e: 0, s: 0, side: 1, ax: x, az: z, leash: 160, fa: 0, seed: rnd() * 100, pts: null, i: 0, wait: rnd() * 8, slot: -1 };
+    const a: Agent = { mode, x, z, y: this.g.heightAt(x, z) + 0.15, a: 0, hx: 1, hz: 0, tpl: 0, sc: 1.22, top: 0, bot: 0, skin: 0, curve, u: rnd(), role, said: 0, t: rnd() * 6, v: 2.4 + rnd() * 1.1, e: 0, s: 0, side: 1, ax: x, az: z, leash: 160, lk: 0, lx: 0, lz: 0, kx: 0, kz: 0, cw: -1, fa: 0, seed: rnd() * 100, pts: null, i: 0, wait: rnd() * 8, slot: -1 };
     this.dress(a, ROLES[role] ?? 'walk', rnd);
     if (a.sc < 1) a.v *= 1.2;
     return a;
@@ -329,8 +332,11 @@ export class Crowd {
   /** Someone pottering between a few spots of their own about a place (the market, the churchyard, the beach). */
   private stroller(x: number, z: number, r: number, curve: number, role: number, list: Agent[], rnd: () => number, sandOnly = false) {
     const pts: number[] = [];
-    for (let k = 0; k < 4; k++) { const p = this.freeNear(x, z, 0, r, rnd); if (p && (!sandOnly || this.sand(p[0], p[1]))) pts.push(p[0], p[1]); }
-    if (pts.length < 4) return;
+    // each spot reachable from the one before in a straight line on open ground (not through a house or over the road)
+    const clear = (ax: number, az: number, bx: number, bz: number) => { const n = Math.ceil(Math.hypot(bx - ax, bz - az)); for (let i = 1; i < n; i++) if (!this.o.offRoad(ax + (bx - ax) * i / n, az + (bz - az) * i / n)) return false; return true; };
+    for (let k = 0; k < 6 && pts.length < 8; k++) { const p = this.freeNear(x, z, 0, r, rnd); if (p && (!sandOnly || this.sand(p[0], p[1])) && (!pts.length || clear(pts[pts.length - 2], pts[pts.length - 1], p[0], p[1]))) pts.push(p[0], p[1]); }
+    while (pts.length > 4 && !clear(pts[pts.length - 2], pts[pts.length - 1], pts[0], pts[1])) pts.length -= 2;   // and back round to the first
+    if (pts.length < 4 || (pts.length > 4 && !clear(pts[pts.length - 2], pts[pts.length - 1], pts[0], pts[1]))) return;
     const a = this.agent(2, pts[0], pts[1], curve, role, rnd); a.pts = pts; a.i = 0; a.v = (a.sc < 1 ? 2.6 : 1.3) + rnd() * 0.5;
     list.push(a);
   }
@@ -340,7 +346,8 @@ export class Crowd {
     const st = this.nearestStreet(x, z, 70); if (!st) return;
     const E = this.net.edge(st.e), e = rnd() < 0.5 ? st.e : ~st.e, s = e < 0 ? E.len - st.s : st.s;
     const p = this.net.at(e, s);
-    const a = this.agent(0, p.x, p.z, curve, role, rnd); a.e = e; a.s = s; a.side = rnd() < 0.5 ? 1 : -1; a.ax = x; a.az = z; a.leash = 120 + rnd() * 120;
+    const a = this.agent(0, p.x, p.z, curve, role, rnd); a.e = e; a.side = this.net.footClear(e, rnd() < 0.5 ? 1 : -1); a.ax = x; a.az = z; a.leash = 120 + rnd() * 120;
+    const [s0, s1] = this.net.footSpan(e, a.side); a.s = Math.min(s1, Math.max(s0, s)); const f = this.net.footAt(e, a.s, a.side); a.x = f.x; a.z = f.z; a.y = this.g.heightAt(a.x, a.z) + 0.15;   // on the pavement from the start
     list.push(a);
   }
 
@@ -410,10 +417,18 @@ export class Crowd {
 
   private step(a: Agent, dt: number, now: number) {
     if (a.mode === 0) {   // along the pavement; at a corner, on to another street, turning back towards home if far
-      a.s += a.v * dt; a.t += dt * 7;
-      let E = this.net.edge(a.e), guard = 0;
-      while (a.s > E.len && guard++ < 4) {
-        a.s -= E.len;
+      a.t += dt * 7;
+      if (a.lk) {   // rounding the corner, or crossing at the junction, to the next street's pavement
+        if (a.cw >= 0) {   // at the kerb: across only when the road is clear
+          if (!roadClear(this.cars, a.x, a.z, a.lx, a.lz, a.cw)) { a.cw += dt; a.t -= dt * 7; a.a = -Math.atan2(a.lz - a.z, a.lx - a.x); return; }
+          a.cw = -1;
+        }
+        const tx = a.lk === 2 ? a.kx : a.lx, tz = a.lk === 2 ? a.kz : a.lz, dx = tx - a.x, dz = tz - a.z, dd = Math.hypot(dx, dz), st = a.v * dt;
+        if (dd <= st) { a.x = tx; a.z = tz; a.lk--; } else { a.x += dx / dd * st; a.z += dz / dd * st; a.hx = dx / dd; a.hz = dz / dd; a.a = -Math.atan2(a.hz, a.hx); }
+        a.y = this.g.heightAt(a.x, a.z) + 0.15; return;
+      }
+      a.s += a.v * dt;
+      if (a.s > this.net.footSpan(a.e, a.side)[1]) {   // the pavement ends at the junction: on to another street
         const n = this.net.nodes[this.net.end(a.e)], back = ~a.e;
         const opts = n.out.filter(o => o !== back && this.net.edge(o).deck === null && this.net.edge(o).cls !== 0);
         const far = Math.hypot(n.x - a.ax, n.z - a.az) > a.leash;
@@ -422,10 +437,12 @@ export class Crowd {
           const home = far ? opts.filter(o => { const m = this.net.nodes[this.net.end(o)]; return Math.hypot(m.x - a.ax, m.z - a.az) < Math.hypot(n.x - a.ax, n.z - a.az); }) : opts;
           const l = home.length ? home : opts; nx = l[Math.floor(Math.random() * l.length)];
         }
-        a.e = nx; E = this.net.edge(a.e);
+        const side = this.net.turnSide(a.e, nx, a.side), k = this.net.corner(a.e, nx, a.side, side);
+        a.side = side; a.e = nx; a.s = this.net.footSpan(nx, a.side)[0];
+        const f = this.net.footAt(nx, a.s, a.side); a.lx = f.x; a.lz = f.z; a.lk = 1; a.cw = 0; if (k) { a.kx = k.x; a.kz = k.z; a.lk = 2; a.cw = -1; } return;
       }
-      const p = this.net.at(a.e, a.s), off = (E.width / 2 + 1.8) * a.side;
-      a.x = p.x + p.dz * off; a.z = p.z - p.dx * off; a.hx = p.dx; a.hz = p.dz; a.a = -Math.atan2(a.hz, a.hx);
+      const p = this.net.footAt(a.e, a.s, a.side);
+      a.x = p.x; a.z = p.z; a.hx = p.dx; a.hz = p.dz; a.a = -Math.atan2(a.hz, a.hx);
       a.y = this.g.heightAt(a.x, a.z) + 0.15;
     } else if (a.mode === 2 && a.pts) {   // strolling between their spots, a wait at each
       if (a.wait > 0) { a.wait -= dt; a.a += Math.sin(now * 0.4 + a.seed) * dt * 0.3; return; }

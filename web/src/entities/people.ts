@@ -4,7 +4,7 @@
 // Everyone is simulated all the time (cheaply), but only drawn when near the child.
 import * as THREE from 'three';
 import { figures } from '../world/crowd';
-import type { Network } from '../world/network';
+import { roadClear, type Network } from '../world/network';
 import { T, type Ground, type PanjimData } from '../world/data';
 import { CAST, type Cast } from './cast';
 
@@ -15,7 +15,7 @@ interface Person {
   /** Works somewhere no street reaches (the foot of a waterfall, a ghat station): there all day, no walk to work. */
   fixed?: { x: number; z: number } | null;
   leave: number; back: number; night: boolean; // schedule (game minutes)
-  phase: Phase; path: number[]; pi: number; s: number; v: number; side: number;
+  phase: Phase; path: number[]; pi: number; s: number; v: number; side: number; lk?: number; lx?: number; lz?: number; kx?: number; kz?: number; cw?: number;
   x: number; z: number; hx: number; hz: number; t: number;
   obj: THREE.Group | null; legs: THREE.Object3D[];
   /** At work: a few spots of their own near the workplace, off the road, that they potter between. */
@@ -31,6 +31,8 @@ const WORKPLACE: [RegExp, string][] = [
 const NIGHT_SHIFT = /nurse|fisherman|feni/;
 
 export class People {
+  /** The traffic's vehicles (set by the piece): no one steps out in front of them. */
+  cars?: readonly { x: number; z: number }[];
   readonly group = new THREE.Group();
   list: Person[] = [];
   private seed = 4242;
@@ -99,7 +101,8 @@ export class People {
 
   private go(p: Person, from: number, to: number, phase: Phase) {
     p.spots = null; p.strolling = false;
-    p.path = from === to ? [] : this.net.route(from, to); p.pi = 0; p.s = 0; p.phase = phase;
+    p.path = from === to ? [] : this.net.route(from, to, true); p.pi = 0; p.phase = phase; p.lk = 0;   // (on foot: one-way streets either way)
+    if (p.path.length) { p.side = this.net.footClear(p.path[0], p.side); p.s = this.net.footSpan(p.path[0], p.side)[0]; }
   }
 
   private started = false;
@@ -119,16 +122,32 @@ export class People {
         // walk along the pavement of each street in turn
         // out of sight they hurry (the game's clock runs fast; at a real walking pace no one would get to work by noon)
         const seen = Math.hypot(p.x - cx, p.z - cz) < 380;
-        p.s += p.v * dt * (seen ? 1 : 12); p.t += dt * 7;
-        while (p.pi < p.path.length && p.s > this.net.edge(p.path[p.pi]).len) { p.s -= this.net.edge(p.path[p.pi]).len; p.pi++; }
+        const st = p.v * dt * (seen ? 1 : 12); p.t += dt * 7;
+        if (p.lk) {   // rounding the corner, or over at the junction, to the next street's pavement
+          if (seen && (p.cw ?? -1) >= 0) {   // at the kerb: across only when the road is clear
+            if (!roadClear(this.cars, p.x, p.z, p.lx!, p.lz!, p.cw!)) { p.cw! += dt; p.t -= dt * 7; this.show(p, cx, cz); continue; }
+            p.cw = -1;
+          }
+          const tx = p.lk === 2 ? p.kx! : p.lx!, tz = p.lk === 2 ? p.kz! : p.lz!, dx = tx - p.x, dz = tz - p.z, dd = Math.hypot(dx, dz);
+          if (dd <= st) { p.x = tx; p.z = tz; p.lk--; } else { p.x += dx / dd * st; p.z += dz / dd * st; p.hx = dx / dd; p.hz = dz / dd; }
+          this.show(p, cx, cz); continue;
+        }
+        p.s += st;
+        if (p.pi < p.path.length && p.s > this.net.footSpan(p.path[p.pi], p.side)[1]) {   // the pavement ends at the junction
+          const e = p.path[p.pi++];
+          if (p.pi < p.path.length) {
+            const n = p.path[p.pi], side = this.net.turnSide(e, n, p.side), k = this.net.corner(e, n, p.side, side); p.side = side; p.s = this.net.footSpan(n, p.side)[0];
+            const f = this.net.footAt(n, p.s, p.side); p.lx = f.x; p.lz = f.z; p.lk = 1; p.cw = 0; if (k) { p.kx = k.x; p.kz = k.z; p.lk = 2; p.cw = -1; } this.show(p, cx, cz); continue;
+          }
+        }
         if (p.pi >= p.path.length) {
           p.phase = p.phase === 'toWork' ? 'work' : 'home';
           if (p.phase === 'home') { const n = this.net.nodes[p.home]; p.x = n.x; p.z = n.z; }
           else { p.spots = p.spots ?? this.workSpots(p); const s = p.spots[0]; p.tx = s.x; p.tz = s.z; p.strolling = true; }   // on from the pavement to their spot
         }
         else {
-          const e = p.path[p.pi], a = this.net.at(e, p.s), E = this.net.edge(e), off = (E.width / 2 + 2.2) * p.side;
-          p.x = a.x + a.dz * off; p.z = a.z - a.dx * off; p.hx = a.dx; p.hz = a.dz;
+          const f = this.net.footAt(p.path[p.pi], p.s, p.side);
+          p.x = f.x; p.z = f.z; p.hx = f.dx; p.hz = f.dz;
         }
       } else if (p.phase === 'work') {
         // at work: off the road, at a few spots of their own near the workplace, pottering between them in their own way

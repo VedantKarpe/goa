@@ -273,6 +273,7 @@ export function* roadSteps(d: PanjimData, g: Ground, part: RoadPart = {}): Gener
     const pr = one ? undefined : pq;          // a real dual carriageway: a median between the halves
     const width = d.r[ri][6] = drawnWidth(d, ri, pair, cap);   // (cap: no wider than the ground beside a square)   // the drawn width, kept for the traffic lanes and parked cars   // a half of a divided road fits beside its other half
     // a bridge is held level: at the height of the higher of its two ends, and never lower than 5 m over the water
+    d.r[ri][7] = pr ? pr.side : one ? pq!.side * 2 : 0;   // (for the people walking it: a divided road's half has its pavement on the outer side only; each half of a road split in two (2), its own outer side)
     const prof = bridge ? profiles.get(f) ?? null : null;
     const deck: Deck = prof, shift = (k: number): Deck => (prof ? (s: number) => prof(s) + k : null);
     const draw = drawRoad(ri);

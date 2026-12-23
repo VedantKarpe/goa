@@ -85,14 +85,14 @@ export class PieceWorld {
   *build(o: WorldOpts): Generator<void, void> {
     const { d, g, si, bi } = this, add = (x: THREE.Object3D) => this.group.add(x);
     this.town = o.town; this.name = o.town?.town ?? d.places[0]?.[0] ?? '';
-    lifeStage.now = 'net'; this.net = new Network(); yield* this.net.fill(d, g); yield;
+    lifeStage.now = 'net'; this.net = new Network(); yield* this.net.fill(d, g); this.net.solid = (x, z) => bi.solid(x, z, 0); yield;
     lifeStage.now = 'streetLife'; this.streetLife = yield* streetLifeSteps(this.net, g, (x, z) => this.free(x, z) && (si.at(x, z)?.deck ?? null) === null); add(this.streetLife.group); yield;   // nothing parked on a flyover or its ramps
     lifeStage.now = 'traffic'; this.traffic = new Traffic(this.net, g, 48); add(this.traffic.group); yield;
     lifeStage.now = 'signals'; this.signals = new Signals(this.net, g, (x, z) => bi.solid(x, z, 1.2)); add(this.signals.group); this.traffic.signals = this.signals; yield;
     lifeStage.now = 'people'; this.people = new People(this.net, g, d, o.town ? townCast(o.town) : undefined); add(this.people.group);
-    this.people.offRoad = this.offRoad; yield;
+    this.people.offRoad = this.offRoad; this.people.cars = this.traffic.list; yield;
     // the everyday crowd: at the bus stops, markets, churches, temples, cafés, schools, houses and beaches
-    lifeStage.now = 'crowd'; this.crowd = new Crowd(d, g, this.net, { phone: o.phone, offRoad: this.offRoad, beaches: beachesOn(d) }); add(this.crowd.group); if (o.crowd) this.crowd.load(); yield;
+    lifeStage.now = 'crowd'; this.crowd = new Crowd(d, g, this.net, { phone: o.phone, offRoad: this.offRoad, beaches: beachesOn(d) }); add(this.crowd.group); this.crowd.cars = this.traffic.list; if (o.crowd) this.crowd.load(); yield;
     // the street lights (the piece you start on: the game's own clock; another piece's only light its lamps)
     lifeStage.now = 'lamps'; const lampAt = (x: number, z: number, iron: boolean) => bi.solid(x, z, 1.2) || (!iron && (si.at(x, z)?.half ?? 0) > 2.5);
     const plan = yield* lampPlaces(this.net, g, lampAt); this.lamps = new Clock(this.net, g, lampAt, o.lights, plan); add(this.lamps.lamps); yield;

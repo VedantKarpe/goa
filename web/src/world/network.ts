@@ -4,7 +4,7 @@ import { T, pts, bridgeProfiles, type PanjimData } from './data';
 import type { Ground } from './data';
 import { slicer } from './slice';
 
-export interface Edge { a: number; b: number; line: [number, number][]; len: number; width: number; oneWay: boolean; cls: number; deck: number | null; deckAt?: (s: number) => number }
+export interface Edge { a: number; b: number; line: [number, number][]; len: number; width: number; oneWay: boolean; cls: number; deck: number | null; deckAt?: (s: number) => number; pave: number }   // pave: a divided road's half, the side its only pavement is on (0: both)
 export interface Node { x: number; z: number; out: number[] }   // out: edge ids leaving (both directions for two-way)
 
 export class Network {
@@ -32,7 +32,7 @@ export class Network {
       if (i === undefined) { i = this.nodes.length; id.set(k, i); this.nodes.push({ x: x * T, z: y * T, out: [] }); }
       return i;
     };
-    for (const [f, w, flags, cls, , , drawn] of streets) {
+    for (const [f, w, flags, cls, , , drawn, paveSide] of streets) {
       if (due()) yield;
       const p = pts(f); let start = 0;
       const bridge = (flags & 1) !== 0;
@@ -45,7 +45,7 @@ export class Network {
         if (len > 1) {
           const a = node(p[start][0], p[start][1]), b = node(p[i][0], p[i][1]), oneWay = (flags & 4) !== 0;
           const from = sAlong, deckAt = prof ? (s: number) => prof(from + s) : undefined;
-          const e = this.edges.length; this.edges.push({ a, b, line, len, width: drawn ?? w * 1.5, oneWay, cls, deck: prof ? Math.max(prof(from), prof(from + len)) : null, deckAt });
+          const e = this.edges.length; this.edges.push({ a, b, line, len, width: drawn ?? w * 1.5, oneWay, cls, deck: prof ? Math.max(prof(from), prof(from + len)) : null, deckAt, pave: paveSide ?? 0 });
           this.nodes[a].out.push(e);
           if (!oneWay) this.nodes[b].out.push(~e);   // ~e: the same edge driven backwards
         }
@@ -96,6 +96,87 @@ export class Network {
 
   edge(e: number): Edge { return this.edges[e < 0 ? ~e : e]; }
 
+  // ---- on foot: the pavement each side of a street (Dec 2026) ------------------------------------------------------
+  // Walkers keep to the pavement the roads draw, 0.75 m in from the kerb (it is 1.5 m wide, 2.5 m by a wide road; a village
+  // road's verge the same: no pavement there, so they keep to its edge). Near a junction their line would run
+  // out over the crossing street, so each street's walk stops short where the pavement meets the next; from there they
+  // round the corner, or cross once, straight over at the junction, to the next street's pavement.
+  /** How far from a street's middle its walkers go. */
+  footOff(e: number): number { return this.edge(e).width / 2 + 0.75; }   // (the street lamps stand 1.5 m out: passed, not walked through)
+  /** Is (x, z) in a building? (set by the piece: then walkers keep off the walls of houses built right up to the street) */
+  solid: ((x: number, z: number) => boolean) | null = null;
+  /** The side of `e` (as walked) someone must keep to, or 0 if either. */
+  footSide(e: number): number { const p = Math.sign(this.edge(e).pave); return e < 0 ? -p : p; }
+  /** A walker's place `s` along `e` on its `side` (1 / -1: as the street's own left / right), and the way they face. */
+  footAt(e: number, s: number, side: number): { x: number; z: number; dx: number; dz: number } {
+    const w = this.solid ? this.span(e, side)[3] : null, k = w ? w[Math.max(0, Math.min(w.length - 1, Math.round(s / 2)))] : 0.75;
+    const p = this.at(e, s), o = (this.edge(e).width / 2 + k) * side; return { x: p.x + p.dz * o, z: p.z - p.dx * o, dx: p.dx, dz: p.dz };
+  }
+  private foot0(e: number, s: number, side: number) { const p = this.at(e, s), o = this.footOff(e) * side; return { x: p.x + p.dz * o, z: p.z - p.dx * o }; }
+  private spans = new Map<number, [number, number, number, Float32Array | null]>();
+  private grid: Map<number, number[]> | null = null;
+  private onOther(x: number, z: number, own: number): boolean {
+    const G = 25;
+    if (!this.grid) { this.grid = new Map(); this.edges.forEach((Q, i) => { for (const [x, z] of resampled(Q.line, 10)) { const k = Math.floor(x / G) * 65536 + Math.floor(z / G); let l = this.grid!.get(k); if (!l) this.grid!.set(k, l = []); if (l[l.length - 1] !== i) l.push(i); } }); }
+    const cx = Math.floor(x / G), cz = Math.floor(z / G);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const i of this.grid.get((cx + a) * 65536 + cz + b) ?? []) {
+      if (i === own) continue; const Q = this.edges[i]; if (Q.deck !== null) continue;
+      if (distTo(x, z, Q.line) < Q.width / 2 + 0.3) return true;
+    }
+    return false;
+  }
+  private span(e: number, side: number): [number, number, number, Float32Array | null] {
+    const key = e * 2 + (side > 0 ? 1 : 0); let sp = this.spans.get(key); if (sp) return sp;
+    const E = this.edge(e), own = e < 0 ? ~e : e;
+    const lim = Math.min(E.len / 2, 30); let s0 = 0, s1 = E.len;
+    for (let s = 0; s <= lim; s += 0.5) { const p = this.foot0(e, s, side); s0 = s; if (!this.onOther(p.x, p.z, own)) break; }
+    for (let s = 0; s <= lim; s += 0.5) { const p = this.foot0(e, E.len - s, side); s1 = E.len - s; if (!this.onOther(p.x, p.z, own)) break; }
+    s1 = Math.max(s0, s1); let n = 0, bad = 0;   // and how much of what is left lies over another road (one running alongside)
+    for (let s = s0; s <= s1; s += 2) { const p = this.foot0(e, s, side); n++; if (this.onOther(p.x, p.z, own)) bad++; }
+    // where a house stands right up to the street, nearer the kerb (every 2 m: how far in from it, 0.75 m or less, never under 0.25)
+    let keep: Float32Array | null = null;
+    if (this.solid) {
+      keep = new Float32Array(Math.floor(E.len / 2) + 1).fill(0.75);
+      for (let i = 0; i < keep.length; i++) {
+        const p = this.at(e, i * 2);
+        for (let k = 0.75; k >= 0.25; k -= 0.1) { const o = (E.width / 2 + k + 0.35) * side; keep[i] = k; if (!this.solid(p.x + p.dz * o, p.z - p.dx * o)) break; }
+      }
+      for (let i = 1; i < keep.length; i++) keep[i] = Math.min(keep[i], keep[i - 1] + 0.1);   // eased, not a step
+      for (let i = keep.length - 2; i >= 0; i--) keep[i] = Math.min(keep[i], keep[i + 1] + 0.1);
+    }
+    sp = [s0, s1, n ? bad / n : 0, keep]; this.spans.set(key, sp); return sp;
+  }
+  /** The stretch of `e` (as walked) whose pavement on `side` is clear of every other street's carriageway. */
+  footSpan(e: number, side: number): [number, number] { const s = this.span(e, side); return [s[0], s[1]]; }
+  /** `side`, or the other side of `e` if this one's pavement lies mostly over another road beside it and that one's not. */
+  footClear(e: number, side: number): number {
+    if (this.footSide(e)) return this.footSide(e);
+    const a = this.span(e, side)[2]; if (a < 0.25) return side;
+    return this.span(e, -side)[2] < a ? -side : side;
+  }
+  /** Rounding a corner (the same side kept, `e` into `n`): the corner of the pavements, where the two walking lines meet; null
+   *  when they cross the street instead (straight over at the junction). */
+  corner(e: number, n: number, side: number, side2: number): { x: number; z: number } | null {
+    if (side !== side2 || n === ~e) return null;
+    const a = this.footAt(e, this.edge(e).len, side), b = this.footAt(n, 0, side), cr = a.dx * b.dz - a.dz * b.dx;
+    if (Math.abs(cr) < 0.35) return null;
+    const t = ((b.x - a.x) * b.dz - (b.z - a.z) * b.dx) / cr, x = a.x + a.dx * t, z = a.z + a.dz * t;   // the two lines' meeting
+    return Math.abs(t) < 15 ? { x, z } : null;
+  }
+  /** The side to walk `n` on, coming off `e` on `side`: the same corner if it can be kept, else across one street only. */
+  turnSide(e: number, n: number, side: number): number {
+    return this.footClear(n, this.turnSide0(e, n, side));
+  }
+  private turnSide0(e: number, n: number, side: number): number {
+    const f = this.footSide(n); if (f) return f;
+    if (n === ~e) return -side;   // back the way they came: over the road
+    const a = this.at(e, this.edge(e).len), b = this.at(n, 0), turn = a.dx * b.dz - a.dz * b.dx;   // > 0: a turn to the walker's side -1 ... (see footAt)
+    // footAt puts side 1 at (dz, -dx): to the right of the way walked when z runs down the screen; a turn towards one's
+    // own side keeps the corner; a sharp turn away from it would cross both streets, so they change sides (one crossing)
+    if (Math.abs(turn) < 0.35) return side;   // straight on: over the side street's mouth
+    return (turn > 0) === (side < 0) ? side : -side;
+  }
+
   /** The next edge out of the end of `e`, not straight back if there is any other way. */
   next(e: number, rnd: () => number): number {
     const n = this.nodes[this.end(e)], back = ~e, opts = n.out.filter(o => o !== back);
@@ -117,4 +198,25 @@ export class Network {
     });
     return best;
   }
+}
+
+function resampled(line: [number, number][], step: number): [number, number][] {
+  const out: [number, number][] = [line[0]];
+  for (let i = 1; i < line.length; i++) { const [ax, az] = line[i - 1], [bx, bz] = line[i], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / step)); for (let k = 1; k <= n; k++) out.push([ax + (bx - ax) * k / n, az + (bz - az) * k / n]); }
+  return out;
+}
+function distTo(x: number, z: number, line: [number, number][]): number {
+  let b = 1e9;
+  for (let i = 1; i < line.length; i++) { const [ax, az] = line[i - 1], [bx, bz] = line[i], ex = bx - ax, ez = bz - az, l2 = ex * ex + ez * ez || 1e-9, t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / l2)); b = Math.min(b, Math.hypot(x - ax - ex * t, z - az - ez * t)); }
+  return b;
+}
+
+/** Is the road clear to cross from (ax, az) to (bx, bz)? No vehicle within `r` metres of the crossing (a car at town speed
+ *  covers a crossing's few seconds in some 30 m). After a long wait (`waited`, seconds) a smaller gap will do, as anyone
+ *  waiting to cross a busy Goan road knows; never under 9 m. */
+export function roadClear(cars: readonly { x: number; z: number }[] | undefined, ax: number, az: number, bx: number, bz: number, waited: number): boolean {
+  if (!cars || !cars.length) return true;
+  const r = Math.max(9, 30 - waited * 1.2), ex = bx - ax, ez = bz - az, l2 = ex * ex + ez * ez || 1e-9;
+  for (const c of cars) { const t = Math.max(0, Math.min(1, ((c.x - ax) * ex + (c.z - az) * ez) / l2)); if (Math.hypot(c.x - ax - ex * t, c.z - az - ez * t) < r) return false; }
+  return true;
 }
