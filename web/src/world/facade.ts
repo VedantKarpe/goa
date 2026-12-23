@@ -107,14 +107,14 @@ export function facadeMaterial(map: THREE.Texture, night: { value: number }): TH
 /** The clear look's roofs, up close and from above: clay tiles in their courses, each a shade of its own, their round
  *  backs catching the sun; concrete slabs weathered by the rain. All of it fades out before it is finer than a pixel. */
 /** (the clear look) A landmark's own material, its roofs in the town's real weathered tiles in place of flat orange. */
-export function clearModel(m: THREE.MeshLambertMaterial, flood = 0): THREE.MeshLambertMaterial {   // (flood: how strongly floodlights wash its walls at night)
+export function clearModel(m: THREE.MeshLambertMaterial, flood = 0, brick = true): THREE.MeshLambertMaterial {   // (flood: how strongly floodlights wash its walls at night; brick: its brown walls are laterite, not shutters or doors)
   if (!CLEAR) return m;
   m.onBeforeCompile = sh => {
     sh.vertexShader = 'varying vec3 vWp2; varying vec3 vWn2;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp2 = (modelMatrix * vec4(transformed, 1.0)).xyz; vWn2 = normalize(mat3(modelMatrix) * objectNormal);');
-    sh.uniforms.uNightOn = nightGlow.on; sh.uniforms.uFlood = { value: flood };
-    sh.fragmentShader = 'uniform float uNightOn; uniform float uFlood; varying vec3 vWp2; varying vec3 vWn2;\n' + clearSurfaces(sh.fragmentShader).replace('#include <color_fragment>', `#include <color_fragment>
+    sh.uniforms.uNightOn = nightGlow.on; sh.uniforms.uFlood = { value: flood }; sh.uniforms.uBrick = { value: brick ? 1 : 0 };
+    sh.fragmentShader = 'uniform float uNightOn; uniform float uFlood; uniform float uBrick; varying vec3 vWp2; varying vec3 vWn2;\n' + clearSurfaces(sh.fragmentShader).replace('#include <color_fragment>', `#include <color_fragment>
         if (vWn2.y > 0.25 && vWn2.y < 0.985 && diffuseColor.r > diffuseColor.g * 1.8) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.135, 0.082), 0.8);
-        if (diffuseColor.r > diffuseColor.g * 1.5 && diffuseColor.r < diffuseColor.g * 2.7 && (vWn2.y > 0.99 || abs(vWn2.y) < 0.05)) {   // brown stone: setts underfoot, courses of laterite in a wall
+        if (uBrick > 0.5 && diffuseColor.r > diffuseColor.g * 1.5 && diffuseColor.r < diffuseColor.g * 2.7 && (vWn2.y > 0.99 || abs(vWn2.y) < 0.05)) {   // brown stone: setts underfoot, courses of laterite in a wall
           vec2 q = vWn2.y > 0.5 ? vWp2.xz / vec2(0.42, 0.34) : vec2(dot(vWp2.xz, vec2(-vWn2.z, vWn2.x)) / 0.55, vWp2.y / 0.24); q.x += 0.5 * mod(floor(q.y), 2.0) + 0.25 * cH(vec2(floor(q.y), 3.0));
           vec2 w = fwidth(q), t = fract(q); float one = cH(floor(q) + 0.5), near = 1.0 - smoothstep(0.35, 0.9, max(w.x, w.y)), big = cN(vWp2.xz * 0.3 + vWp2.y * 0.4), mid = cN(vWp2.xz * 1.3 + 9.0);
           diffuseColor.rgb *= (0.84 + 0.32 * big) * (1.0 + (one - 0.5) * 0.5 * near);

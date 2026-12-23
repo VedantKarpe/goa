@@ -35,6 +35,7 @@ import { FromAbove } from './systems/fromAbove';
 import { showStart, seenStart } from './ui/start';
 import { loadSave, writeSave, clearSave, type SaveData } from './systems/save';
 import { townProfile, townProfileSteps } from './systems/town';
+import { Jeeps } from './world/jeeps';
 import { FOODS, foodOf, sounds, festivalsOn, christmasStars, Rain, monsoon, Ferries } from './systems/goanlife';
 import { Obstacles, carCircles } from './systems/obstacles';
 import { titosAt } from './areas/titosSpot';
@@ -65,6 +66,7 @@ import { Rowboat } from './entities/rowboat';
 import { donaPaulaLand, shiftDP } from './areas/donapaulaLand';
 import { kingfisherAt, KF_R } from './areas/kingfisherSpot';
 import { oldGoaAt } from './areas/oldgoaSpot';
+import { oldGoaSites, underSite } from './areas/oldgoaSites'; import { hasOwnModel, inJungle } from './world/patch'; import { buttresses, fortSolids, missing } from './areas/siteSolids';
 import { museumsOn, underMuseum } from './areas/museumsSpot';
 import { beachesOn } from './areas/beachSpot';
 import { buildLoveSign } from './world/shops';
@@ -146,7 +148,7 @@ async function start() {
   const kf = kingfisherAt(d, roads.segs);   // the villa's grounds: its own model, not the map's plain boxes
   if (kf) d.places.push(['Kingfisher Villa', kf.x / T, kf.z / T]);
   const og = oldGoaAt(d);   // Old Goa's churches: their own models, not the map's plain boxes
-  const ogSpots = og ? [og.bomJesus, og.se, og.assisi, og.arch] : [];
+  const ogSpots = og ? [og.bomJesus, og.se, og.assisi, og.arch] : [], ogSites = oldGoaSites(d);
   if (og && !d.places.some(p => p[0] === 'Old Goa')) d.places.push(['Old Goa', og.centre.x / T, og.centre.z / T]);
   const tsm = tambdiSurlaAt(d);   // the Mahadev temple, Tambdi Surla: its own model (areas/tambdisurla.ts), not the map's plain block
   if (tsm && !d.places.some(p => p[0] === 'Tambdi Surla')) d.places.push(['Tambdi Surla', tsm.x / T, tsm.z / T]);
@@ -156,6 +158,7 @@ async function start() {
     let cx = 0, cy = 0; for (let i = 0; i < f.length; i += 2) { cx += f[i]; cy += f[i + 1]; } cx /= f.length / 2; cy /= f.length / 2;
     if (kf && Math.hypot(cx * T - kf.x, cy * T - kf.z) < KF_R + 5) return false;
     if (ogSpots.some(o => Math.hypot(cx * T - o.x, cy * T - o.z) < o.r)) return false;
+    if (underSite(ogSites, f) || hasOwnModel(d, f)) return false;
     if (tsm && Math.hypot(cx * T - tsm.x, cy * T - tsm.z) < 16) return false;
     if (mus.length && underMuseum(mus, cx * T, cy * T, area)) return false;   // a private museum: its own building (areas/museums.ts)
     { const ch = d.rows[Math.floor(cy)]?.[Math.floor(cx)]; if (ch === 'S' || ch === 'B') return false; }   // nothing built on the beach sand (the shacks are their own)
@@ -167,13 +170,15 @@ async function start() {
   // the landmarks' own outlines stay solid, though their plain blocks are not drawn
   const kept = new Set(plain.b.map(b => b[0]));
   for (const [f] of d.b) {
-    if (kept.has(f)) continue;
+    if (kept.has(f) || (g.fort && hasOwnModel(d, f))) continue;
     const p: [number, number][] = []; for (let i = 0; i < f.length; i += 2) p.push([f[i] * T, f[i + 1] * T]);
     const xs = p.map(q => q[0]), zs = p.map(q => q[1]);
     const b0 = Math.min(...p.map(([x, z]) => g.heightAt(x, z)));   // (from the ground it stands on: on Altinho the Maruti temple's outline was 0 to 30 m, inside the hill)
     blds.list.push({ p, bb: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)], base: b0, top: b0 + 30 });
   }
-  const bi = new BuildingIndex(blds.list);
+  // (the Basilica of Bom Jesus is missing from the map's buildings: its outline, so nobody walks through it)
+  for (const s of ogSites) if (s.id === 'bomjesus') { const p = s.rings[0], xs = p.map(q => q[0]), zs = p.map(q => q[1]), b0 = g.heightAt(s.front.x, s.front.z); blds.list.push({ p, bb: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)], base: b0, top: b0 + 30 }); }
+  const bi = new BuildingIndex([...blds.list, ...fortSolids(d), ...buttresses(d, g), ...missing(d, g)]);   // (Fort Aguada's walls stop you too, but are nobody's house)
   // the ground: built up wherever a street or a building stands, so nothing stands in the water; the promenade follows
   // the same drawn shoreline
   const solidGround = (X: number, Z: number) => { const s = si.at(X, Z); return (!!s && s.deck === null) || bi.solid(X, Z, 9); };   // a bank 9 m round every building, so none stands in the water
@@ -200,7 +205,7 @@ async function start() {
   // (the clear look) a compound round every house in Panjim: walls, gates, drives, yards
   const lmAt = d.lm.flatMap(l => l.at.map(([x, y]) => l.name === 'church' ? [x * T - 35, y * T, 48] : [x * T, y * T, 22]));   // (no scrub on the landmarks' own ground, nor on the church's steps)
   if (CLEAR) patchLampShader(); const lampLight = CLEAR && lampMapReady ? new LampLight(blds.list) : null; if (lampLight) scene.add(lampLight.light, lampLight.light.target);   // (the clear look's nights: every lamp lights what is round it)
-  const plots = CLEAR && STREET_DETAIL && !d.piece && !(d as { away?: string }).away ? new Plots(g, bi, blds.list, roads.segs, (x, z) => g.isWet(x, z), () => false, (x, z) => lmAt.some(([a, b, r]) => Math.hypot(a - x, b - z) < r)) : null; if (plots) { scene.add(plots.group, laneArrows(d, g)); }
+  const plots = CLEAR && STREET_DETAIL && !d.piece && !(d as { away?: string }).away ? new Plots(g, bi, blds.list, roads.segs, (x, z) => g.isWet(x, z), () => false, (x, z) => lmAt.some(([a, b, r]) => Math.hypot(a - x, b - z) < r) || !!g.fort?.bare(x, z)) : null; if (plots) { scene.add(plots.group, laneArrows(d, g)); }
   for (const l of d.lm) if (l.name === 'church') for (const [x, y] of l.at) clearTrees(treeGroup, [x * T - 80, y * T - 16, x * T + 24, y * T + 20]);   // (none on the church's terrace and steps)
   // the scenery that never moves, placed once instead of every frame (world/freeze.ts): the stutter flying over towns
   scene.matrixAutoUpdate = false; scene.updateMatrix();   // (the scene itself never moves: else it forces all of the below to update every frame)
@@ -412,13 +417,14 @@ async function start() {
     if (map.isBig) return;
     if (drive.riding) { drive.park(); }
     if (bikes.riding) bikes.park(px - ox, pz - oz);
-    if (traffic.riding) traffic.hopOff();
+    if (traffic.riding) traffic.hopOff(); jeeps.riding = null;
     walkTo = null; child.obj.visible = false;
     plane.takeOff(px, pz, move.standY(px, pz), child.heading); rig.flyView(); flyBtn.textContent = '🛬 Land'; passport.give('fly'); document.body.classList.add('flying');
     hud.whisper('Up we go! Stick left and right to turn, up to climb, down to dive; scroll or pinch to go higher or lower. Go high for the whole taluka! Land comes down anywhere.', 8, true);
   };
   bubbles.onTap = () => unlockAudio();
   const lift = () => {
+    if (jeeps.riding) { jeeps.off(); return; }
     adoptHere();   // (a lift from the next piece's traffic: it is the one you are in now)
     if (drive.riding) { drive.lights(0); const o = drive.park(); if (o && move.free(o.x, o.z)) { px = o.x; pz = o.z; } child.obj.visible = true; pets.hopOut(px - ox, pz - oz); hud.whisper('Parked. Pull the handbrake, patrao, this is Goa, everything rolls downhill.', 3); return; }
     const car = traffic.riding || bikes.riding ? null : drive.near(px, pz);
@@ -427,6 +433,7 @@ async function start() {
     const bk = traffic.riding ? null : bikes.near(px - ox, pz - oz);
     if (bk) { bikes.mount(bk); hud.whisper(bk.kind === 'scooter' ? 'Vroom! Keys were in it only. Go slow near the church, men.' : 'Tring tring! Pedal, patrao, pedal!', 3); return; }
     if (traffic.riding) { const o = traffic.hopOff(); if (o && move.free(o.x + ox, o.z + oz)) { px = o.x + ox; pz = o.z + oz; } else if (cur === W0) { px = Math.max(T * 1.5, Math.min((d.W - 1.5) * T, px)); pz = Math.max(T * 1.5, Math.min((d.H - 1.5) * T, pz)); } }
+    else if (takeJeep()) return;
     else if (!traffic.hopOn(px - ox, pz - oz)) hud.whisper('No vehicle near. Stand beside the road and wait for a pilot.', 3);
   };
   // the keys, all of them, on a card (⌨ Keys at the bottom, or K)
@@ -523,6 +530,12 @@ async function start() {
   const ferries = new Ferries(); scene.add(ferries.group); ferries.load(d, T, (x, z, not) => { let best = 'the other bank', bd = 1e9; for (const q of d.places) { if (q[0] === not || shopNames.has(q[0]) || /setu|ponte|bridge|church|temple|chapel|market|road|circle|stand|ferry/i.test(q[0])) continue; const dd = Math.hypot(q[1] * T - x, q[2] * T - z); if (dd < bd) { bd = dd; best = q[0]; } } return best; });
   ferries.onBoard = f => { if (bikes.riding) bikes.park(px - ox, pz - oz); if (drive.riding) { drive.park(); child.obj.visible = true; } passport.give('ferry'); sfx.honk(); hud.whisper(`All aboard the ${f.name}! Free for people on foot, patrao. Hold the railing.`, 6, true); };
   ferries.onLanded = (x, z) => { for (let r = 0; r < 80; r += 3) for (let a = 0; a < 6.28; a += r ? 3 / r : 7) { const qx = x + Math.cos(a) * r, qz = z + Math.sin(a) * r; if (move.free(qx, qz) && !g.isWet(qx, qz)) { px = qx; pz = qz; hud.whisper('Across the river! Mind the step, patrao.', 4, true); return; } } };
+  // the jeeps from Collem to Dudhsagar, on the real forest road and through its fords (world/jeeps.ts)
+  const jungleHere = inJungle(d);
+  const jeeps = new Jeeps((x, z) => inPiece(x, z) ? g.groundAt(x, z) : nbrs?.groundAt(x, z) ?? null); scene.add(jeeps.group); jeeps.load(d);
+  jeeps.onSay = l => hud.whisper(l, 5, true);
+  jeeps.onOff = (x, z, end) => { child.obj.visible = true; for (let r = 0; r < 60; r += 2) for (let a = 0; a < 6.28; a += r ? 2 / r : 7) { const qx = x + Math.cos(a) * r, qz = z + Math.sin(a) * r; if (move.free(qx, qz)) { px = qx; pz = qz; hud.whisper(end === 1 ? 'Dudhsagar! The falls are a short walk from here, up the river.' : end === 0 ? 'Back in Collem. Your bones will remember that road, patrao.' : 'Down you get. The jeeps pass here all day.', 6, true); return; } } };
+  const takeJeep = () => { const j = jeeps.near(px, pz); if (!j) return false; if (bikes.riding) bikes.park(px - ox, pz - oz); jeeps.board(j); rig.driveView(); child.obj.visible = false; hud.whisper('In the jeep! Ten kilometres of forest road, and four times through water. Press Lift to get down.', 7, true); return true; };
   // the monsoon: rain from June to September, or any time with ☔
   const rain = new Rain(); scene.add(rain.obj);
   // the live weather over Goa (systems/weather.ts): rain when it really rains, the clouds, the wind, the haze, storms;
@@ -629,7 +642,7 @@ async function start() {
   let lazyFar = 900;   // how far out the squares are built (set with the culling)
   const shopTag = document.createElement('div'); shopTag.id = 'shopTag'; document.body.appendChild(shopTag);
   shopTag.style.cssText = 'position:fixed;left:50%;top:14px;transform:translateX(-50%);background:#7a1e1ee6;color:#fff4d8;font:600 14px Georgia,serif;padding:4px 12px;border-radius:6px;border:2px solid #f2c230;display:none;pointer-events:none;z-index:5';
-  (window as unknown as { rk: unknown }).rk = { storm, kula, happenings, map, weather, clouds, birds, trawlers, rail, spray, disc, blist: blds.list, segs: roads.segs, farTrees, treeGroup, places2, nbrs, nbStats, plane, ferries, bubbles, guide, passport, get walkTo() { return walkTo; }, look, get rentals() { return rentals; }, get areaMgr() { return areaMgr; }, get cows() { return cows; }, THREE, d, g, si, bi, get signals() { return signals; }, scene, renderer, rig, child, day, get traffic() { return traffic; }, get people() { return people; }, get crowd() { return crowd; }, get quests() { return quests; }, lives, get cur() { return cur; }, get off() { return [ox, oz]; }, st, move, get drive() { return drive; }, carStep: (x: number, z: number, dx: number, dz: number) => carStep(x, z, dx, dz), get pos() { return [px, pz]; }, set pos(v: number[]) { px = v[0]; pz = v[1]; } };
+  (window as unknown as { rk: unknown }).rk = { jeeps, storm, kula, happenings, map, weather, clouds, birds, trawlers, rail, spray, disc, blist: blds.list, segs: roads.segs, farTrees, treeGroup, places2, nbrs, nbStats, plane, ferries, bubbles, guide, passport, get walkTo() { return walkTo; }, look, get rentals() { return rentals; }, get areaMgr() { return areaMgr; }, get cows() { return cows; }, THREE, d, g, si, bi, get signals() { return signals; }, scene, renderer, rig, child, day, get traffic() { return traffic; }, get people() { return people; }, get crowd() { return crowd; }, get quests() { return quests; }, lives, get cur() { return cur; }, get off() { return [ox, oz]; }, st, move, get drive() { return drive; }, carStep: (x: number, z: number, dx: number, dz: number) => carStep(x, z, dx, dz), get pos() { return [px, pz]; }, set pos(v: number[]) { px = v[0]; pz = v[1]; } };
   // (development only: ?audit=r0c0,r1c0,...: run the roads/buildings/ground audit on each piece in turn, results to the local receiver)
   if (import.meta.env.DEV && location.search.includes('audit=')) setTimeout(async () => {
     const list = (new URLSearchParams(location.search).get('audit') ?? '').split(',').filter(Boolean), src = localStorage.getItem('goaAuditSrc');
@@ -914,8 +927,8 @@ async function start() {
     // a night passes three times faster than a day
     day.rate = goldenWas ? 0 : night ? 3 : 2;   // (held still at golden hour while the camera is open)
     let speed = 0;
-    ferries.update(dt);
-    const ah = areaMgr.hold(), held = plane.flying ? null : ferries.hold() ?? (ah && { ...ah, x: ah.x + ox, z: ah.z + oz });   // on a ride: a ferry, or in an area (a jet ski at Dona Paula)
+    ferries.update(dt); jeeps.update(dt, px, pz, day.dark);
+    const ah = areaMgr.hold(), held = plane.flying ? null : ferries.hold() ?? jeeps.hold() ?? (ah && { ...ah, x: ah.x + ox, z: ah.z + oz });   // on a ride: a ferry, or in an area (a jet ski at Dona Paula)
     plane.lights(day.dark, performance.now() / 1000);   // the plane's lights at dusk and at night (off once it lands)
     if (plane.flying) {
       const m = input.move(), w = Math.abs(m.x) > 0.12;   // flying: the stick's sideways push banks and turns, its up and down climbs and dives
@@ -928,7 +941,7 @@ async function start() {
     } else if (held) {
       if (bikes.riding) bikes.park(px - ox, pz - oz);
       if (traffic.riding) traffic.hopOff();
-      px = held.x; pz = held.z; child.heading = held.heading;
+      px = held.x; pz = held.z; child.heading = held.heading; if (jeeps.riding) { child.obj.visible = false; rig.chase(held.heading, dt); }
     } else if (drive.riding && drive.auto) {
       // auto drive: the car takes the streets to the destination; the view is yours to turn and zoom. Any push on the
       // stick or the keys takes the wheel back.
@@ -1018,7 +1031,7 @@ async function start() {
     if (storm.flash > 0) { hemi.intensity += storm.flash * 4; hemi.color.lerp(new THREE.Color(0xe4ecff), storm.flash); }   // the lightning lights everything for a blink
     if (above.on) { hemi.intensity += 0.5 + day.dark * 1.3; hemi.color.lerp(new THREE.Color(0xfff0dc), 0.6 * day.dark); }   // from above, brighter: the streets must read at dusk and at night too
     windowsLit.value = Math.max(0, day.dark * 1.6 - 0.6);
-    waterTime.value += dt; spray.update(waterTime.value, px, pz); rail.update(dt, px, pz);
+    waterTime.value += dt; spray.update(waterTime.value, px, pz, 2500, rig.camera.position); rail.update(dt, px, pz);
     const lx = px - ox, lz = pz - oz;   // (where the child is in the current piece's own metres)
     // the other pieces' living layers round you go on living too (their people, traffic, lamps), unless far off
     for (const w of lives) if (w !== cur && w.ready) {
@@ -1194,7 +1207,7 @@ async function start() {
       for (const m of treeGroup.children) { const c = m.userData.cell as [number, number] | undefined; if (!c) continue; m.visible = hyp(c[0] - tcx, c[1] - tcz) < treeR + 170 && groundReady(c[0], c[1], 119); const lod = m.userData.lod as THREE.BufferGeometry[] | undefined; if (lod && m.visible) { const f = fine(c[0], c[1]); (m as THREE.Mesh).geometry = f ? lod[1] : farOff(c[0], c[1]) ? lod[2] ?? lod[0] : lod[0]; m.castShadow = f; } }   // (only the near trees cast shadows: the rest were half the frame's triangles again in the shadow pass)
       // far off, the simple canopies: from just inside where the full trees end, out to the haze (none above 500 m: the overview)
       const farTree = plane.flying && plane.above > 500 ? 0 : far;
-      farTrees.eye.value.set(tcx, tcz); farTrees.near.value = treeR; farTrees.band.value = LIGHT ? 90 : 130;   // the graphics card folds away the canopies nearer than this
+      farTrees.eye.value.set(tcx, tcz); farTrees.near.value = treeR; farTrees.band.value = LIGHT ? 90 : 130; farTrees.clear.value = !plane.flying && rig.span < 260 && jungleHere(px, pz) ? camP.distanceTo(new THREE.Vector3(px, g.groundAt(px, pz), pz)) : 0;   // the graphics card folds away the canopies nearer than this
       for (const m of (treeGroup.userData.far as THREE.Group).children) { const c = m.userData.cell as [number, number]; m.visible = farTree > 0 && hyp(c[0] - px, c[1] - pz) < farTree + 680; }   // (none at all over 500 m)
       nbrs?.update(px, pz, far, treeR + 170, far + 400, plane.flying && plane.above > 500 ? 0 : far, [tcx, tcz]);
       nbrs?.treeDetail(fine, farOff);
@@ -1217,6 +1230,7 @@ async function start() {
         if (performance.now() - t0 >= budget) break;
       }
       lifeStep(PACE ? 3 : 5); }   // (and a slice of the next piece's living layer, when one is being made)
+    if (horizon) { const c = rig.camera.position, over = c.y - horizon.userData.heightAt(c.x, c.z); look.farNear = 60 + 1400 * Math.max(0, Math.min(1, (260 - over) / 200)) * Math.max(0, Math.min(1, (g.groundAt(px, pz) - 40) / 60)); }   // (down in a valley of the Ghats the far land's coarse hills would hang over the camera)
     if (!(PACE && map.busy && ++mapSkip % 8)) look.render();   // (a phone: while the big map moves, the town behind it is drawn only now and then)
     // the things you can tap, a few times a second
     bubT -= dt;
@@ -1243,6 +1257,7 @@ async function start() {
         for (const e of allEv) if (e.type === 'business') add('b' + e.id, e.x, e.z, '🏪', e.title.replace(' (sample)', ''), () => evCard.show(e), 5.5);
         const ramp = ferries.riding ? null : ferries.rampNear(px, pz);
         if (ramp) add('ferry', ramp.x, ramp.z, '⛴', 'Ferry', () => go(ramp.x, ramp.z, () => { if (!ferries.wait(ramp.f, ramp.end)) hud.whisper(`Waiting for the ${ramp.f.name}. It comes and goes all day, patrao: stand by the ramp.`, 5, true); }), 2.5);
+        const jp = jeeps.near(px, pz, 45); if (jp && jp.parked !== null) add('jeep', jp.obj.position.x, jp.obj.position.z, '🚙', 'Jeep ride', () => go(jp.obj.position.x, jp.obj.position.z, () => takeJeep()), 4);
         const car = drive.near(px, pz, 14); if (car) add('car', car.x, car.z, '🚗', 'Drive', () => go(car.x, car.z, () => lift()), 2.6);
       }
       if (plane.flying && plane.phase === 'cruise' && plane.above < 220) {   // flying low: what's on below shows, tap one for its card

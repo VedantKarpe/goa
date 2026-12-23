@@ -1,5 +1,6 @@
 // Panjim's map data (written by tools/export_web.py from the canvas game) and the ground's height.
 // Map coordinates are tiles (x east, y south; one tile is 20 m). In the 3D world: X = x * T east, Z = y * T south, Y up, metres.
+import { loadPatch, patchOf, type Patch } from './patch'; import { fortOf, type FortGround } from '../areas/aguadaGround'; import { onPad, padsOf, type Pad } from './pads';
 
 export const T = 20;            // metres a tile
 export const EXAG = 1;          // heights are drawn as they are (Copernicus GLO-30)
@@ -76,7 +77,7 @@ function joinRegion(d: PanjimData, g: Region) {
 /** The map: the home piece (Panjim and around) and the pieces of Goa that join on to it, downloaded together, its
  *  heights taken down to the bare earth (bareEarth). */
 export async function loadPanjim(progress: (f: number) => void = () => {}): Promise<PanjimData> {
-  const d = await loadMap(progress); bareEarth(d); return d;
+  const d = await loadMap(progress); bareEarth(d); await loadPatch(d); return d;
 }
 async function loadMap(progress: (f: number) => void): Promise<PanjimData> {
   const base = import.meta.env.BASE_URL;
@@ -175,11 +176,19 @@ const PONDS = typeof location === 'undefined' || !location.search.includes('pond
 export class Ground {
   readonly W: number; readonly H: number;
   readonly wet: Uint8Array;            // 1 where a tile is the sea's water (the sea, the rivers and creeks it reaches), 2 a pond or stream up on the land (at its own height)
+  /** A place measured finer than the tiles (Dudhsagar Falls), if this map has it: world/patch.ts. */
+  readonly patch: Patch | null = null;
+  /** Fort Aguada's court, moat and sea walls, if this map has them: areas/aguadaGround.ts. */
+  readonly fort: FortGround | null = null;
+  /** Close to a river wall (world/promenade.ts): the ground there stays under the water, or its bank stuck out past the stones. */
+  quay?: (X: number, Z: number) => boolean;
+  /** Level ground under the Old Secretariat: world/pads.ts. */
+  pads: Pad[] = [];
   readonly corner: Float32Array;       // height at each tile corner, (W + 1) x (H + 1)
 
   /** A ground worked out elsewhere (world/groundWorker.ts, off the main thread): its water and corner heights. */
   static from(d: PanjimData, wet: Uint8Array, corner: Float32Array): Ground {
-    const g = Object.create(Ground.prototype) as Ground; Object.assign(g, { d, W: d.W, H: d.H, wet, corner }); return g;
+    const g = Object.create(Ground.prototype) as Ground; Object.assign(g, { d, W: d.W, H: d.H, wet, corner, patch: patchOf(d), fort: fortOf(d), pads: [] }); g.pads = padsOf(d, (X, Z) => g.plainAt(X, Z)); return g;
   }
 
   constructor(readonly d: PanjimData) {
@@ -279,6 +288,7 @@ export class Ground {
     for (let i = 0; i < W * H; i++) if (inland(i)) this.wet[i] = 2;
     if (d.crest) this.dam(d.crest);
     if (!RAW_GROUND) this.levelStreets(d);
+    this.patch = patchOf(d); this.fort = fortOf(d); this.pads = padsOf(d, (X, Z) => this.plainAt(X, Z));
   }
 
   /** An earth dam: the ground inside its outline (and close to its crest) is raised to a bank, level along the crest
@@ -335,11 +345,17 @@ export class Ground {
    *  valleys below the lake are really lower, so there is no floor. */
   groundAt(X: number, Z: number): number { return this.d.wl !== undefined ? this.heightAt(X, Z) : Math.max(0.6, this.heightAt(X, Z)); }
 
+  /** As groundAt, for drawing the ground itself: under Fort Aguada's models it keeps out of the way of their own floors. */
+  drawnAt(X: number, Z: number): number { return this.fort ? Math.max(this.d.wl !== undefined ? -1e9 : 0.6, this.fort.drawn(X, Z, this.plainAt(X, Z))) : this.groundAt(X, Z); }
+
   /** The ground's drawn height (metres) at world position (X, Z). */
-  heightAt(X: number, Z: number): number {
+  heightAt(X: number, Z: number): number { const h = this.plainAt(X, Z); return this.fort ? this.fort.height(X, Z, h) : h; }
+  private plainAt(X: number, Z: number): number {
     const W = this.W, x = Math.max(0, Math.min(W - 0.001, X / T)), y = Math.max(0, Math.min(this.H - 0.001, Z / T));
     const i = x | 0, j = y | 0, tx = x - i, ty = y - j, w = W + 1, k = j * w + i, c = this.corner;
-    return (c[k] * (1 - tx) + c[k + 1] * tx) * (1 - ty) + (c[k + w] * (1 - tx) + c[k + w + 1] * tx) * ty;
+    const h = (c[k] * (1 - tx) + c[k + 1] * tx) * (1 - ty) + (c[k + w] * (1 - tx) + c[k + w + 1] * tx) * ty;
+    for (const p of this.pads) if (Math.abs(X - p.x) < 60 && Math.abs(Z - p.z) < 40) return onPad(p, X, Z, h);
+    return this.patch ? this.patch.height(X, Z, h) : h;
   }
 
   /** 0 on water, 1 on land, blending smoothly between tile centres: the drawn shoreline is where this is 0.5. */
@@ -349,7 +365,7 @@ export class Ground {
     return (L(0, 0) * (1 - u) + L(1, 0) * u) * (1 - v) + (L(0, 1) * (1 - u) + L(1, 1) * u) * v;
   }
 
-  isWet(X: number, Z: number): boolean {
+  isWet(X: number, Z: number): boolean { if (this.fort?.dry(X, Z)) return false;
     const x = Math.floor(X / T), y = Math.floor(Z / T);
     return x < 0 || y < 0 || x >= this.W || y >= this.H || this.wet[y * this.W + x] !== 0;   // the sea's water or a pond
   }

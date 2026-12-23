@@ -1,5 +1,6 @@
 // Trees where the map has woods, and low dark mangroves on the creek banks: one instanced mesh each (one draw call for
 // thousands of trees).
+import { jungleOf, roadClear } from './patch'; import { openGround } from '../areas/oldgoaSites';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Ground, T, type PanjimData } from './data';
@@ -348,7 +349,7 @@ function crownTexture(): THREE.Texture {
 const farMat = new THREE.MeshLambertMaterial({ color: 0xffffff, map: typeof document === 'undefined' ? null : crownTexture(), alphaTest: 0.5, side: THREE.DoubleSide });
 /** Where the child is and how far out the full trees reach (set by main.ts): nearer than that, the far canopies fold
  *  away on the graphics card, so a big square of them can be drawn in one go without doubling the full trees. */
-export const farTrees = { eye: { value: new THREE.Vector2() }, near: { value: 0 }, band: { value: 110 } };
+export const farTrees = { eye: { value: new THREE.Vector2() }, near: { value: 0 }, band: { value: 110 }, clear: { value: 0 } };   // (clear: in the jungle, how far the camera is from you: the trees between shrink away; 0 elsewhere)
 /** The hand-over between the full trees and the far canopies: over `band` metres before `near`, each full tree shrinks
  *  away into its spot as its canopy grows in there. Sizes go by the square root of the share, so the leaf cover stays the
  *  same through the ring. (It was a pixel-by-pixel stipple until 17 Dec 2026: on phones that ring read as pixelated.)
@@ -364,8 +365,9 @@ const FADE_CULL = `
 /** The full trees' material: fades out towards the far canopies. */
 function nearTreeMaterial(m: THREE.MeshLambertMaterial) {
   m.onBeforeCompile = sh => {
-    sh.uniforms.uEye = farTrees.eye; sh.uniforms.uNear = farTrees.near; sh.uniforms.uBand = farTrees.band;
-    sh.vertexShader = FADE_V + sh.vertexShader.replace('#include <project_vertex>', fadeShare(true) + '\n    transformed *= fadeS;   // shrinks into its foot\n#include <project_vertex>' + FADE_CULL);
+    sh.uniforms.uEye = farTrees.eye; sh.uniforms.uNear = farTrees.near; sh.uniforms.uBand = farTrees.band; sh.uniforms.uClear = farTrees.clear;
+    sh.vertexShader = FADE_V + 'uniform float uClear;\n' + sh.vertexShader.replace('#include <project_vertex>', fadeShare(true) + `
+    if (uClear > 0.0) { vec3 cv = (viewMatrix * modelMatrix * instanceMatrix * vec4(0.0, 6.0, 0.0, 1.0)).xyz; float inWay = step(-uClear + 5.0, cv.z); fadeS *= 1.0 - inWay * (1.0 - smoothstep(6.0, 11.0, length(vec3(cv.xy, max(cv.z, 0.0))))); }` + '\n    transformed *= fadeS;   // shrinks into its foot\n#include <project_vertex>' + FADE_CULL);
   };
   m.customProgramCacheKey = () => 'near-trees';
   return m;
@@ -411,15 +413,20 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
   // on or as a block of a neighbouring one (a running sequence gave a different forest each way: it changed as you flew over)
   const [ox, oz] = origin, tx0 = Math.round(ox / T), tz0 = Math.round(oz / T);
   const H = (X: number, Z: number, salt: number) => hash3(Math.round((X + ox) * 10), Math.round((Z + oz) * 10), salt) / 4294967296;
+  const lawn = openGround(d);
+  if (g.fort || lawn) { const at = bi, fort = g.fort; bi = Object.create(at) as typeof bi; bi.solid = (X, Z, r) => at.solid(X, Z, r) || !!fort?.bare(X, Z) || !!lawn?.(X, Z); }   // nothing grows on Fort Aguada's walls and court, nor before Old Goa's churches
+  const jungle = jungleOf(d), onRoad = roadClear(d);
   let calls = 0; const country = hasCountry(d);
   const spots = function* (letter: string, per: number): Generator<void, [number, number][]> {
     const out: [number, number][] = [], salt = 1000 + calls++;   // (the calls come in the same order every time)
     for (let y = 0; y < d.H; y++) for (let x = 0; x < d.W; x++) {
       if (x === 0 && y % 24 === 23) yield;
-      if (d.rows[y][x] !== letter) continue;
+      const own = d.rows[y][x], wild = !!jungle && (own === 'F' || own === 'G') && jungle((x + 0.5) * T, (y + 0.5) * T) > 0.5;   // the jungle round Dudhsagar and along its jeep road: a closed canopy, no coconut palms
+      if (wild ? letter !== 'F' || per < 0.9 : own !== letter) continue;
       const rnd = stream(hash3(x + tx0, y + tz0, salt));   // this tile's own
-      for (let k = 0; k < Math.floor(per + rnd()); k++) {
+      for (let k = 0; k < Math.floor((wild ? per * 3 : per) + rnd()); k++) {
         const X = (x + rnd()) * T, Z = (y + rnd()) * T;
+        if (wild && (g.patch?.bare(X, Z) || onRoad(X, Z))) continue;
         if (!bi.solid(X, Z, 3) && !si.at(X, Z) && !(country && (saltAt(d, X, Z) || (letter === 'G' && farmAt(d, X, Z)))) && !kulaAt(X + ox, Z + oz)) out.push([X, Z]);   // (no trees out in the salt pans or the fields; the plantations have their own palms: world/kula.ts [kula hook])
       }
     }
@@ -450,7 +457,7 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
         q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), (it as number[])[2] ?? H(X, Z, 2) * Math.PI * 2);
         m.compose(p.set(X, g.heightAt(X, Z), Z), q, s.set(sc, sc, sc)); mesh.setMatrixAt(i, m);
         if (cp && H(X, Z, 4) * thin < 1 && !bi.solid(X, Z, 7) && !si.at(X, Z) && !si.at(X + 6, Z) && !si.at(X - 6, Z) && !si.at(X, Z + 6) && !si.at(X, Z - 6)) { const fk = (Math.floor((X + ox) / 960) + 2048) * 4096 + Math.floor((Z + oz) / 960) + 2048; let far = farCells.get(fk); if (!far) farCells.set(fk, far = []); const k2 = sc * Math.sqrt(thin) * 1.08; far.push([X, g.heightAt(X, Z) + cp.y * sc, Z, cp.r * k2, cp.h * sc * (1 + (Math.sqrt(thin) - 1) * 0.5), cp.col]); }   // (one in `thin` kept, each wider by its square root: together they cover the ground the full trees did, so the wood stays as thick past where they end)
-        if (NEW_LOOK && shade) mesh.setColorAt(i, new THREE.Color().setScalar(0.82 + H(X, Z, 3) * 0.32));   // no two trees quite the same shade
+        if (NEW_LOOK && shade) { const c = new THREE.Color().setScalar(0.82 + H(X, Z, 3) * 0.32), j = jungle?.(X, Z) ?? 0; if (j) c.multiply(new THREE.Color(1 - 0.52 * j, 1 - 0.42 * j, 1 - 0.3 * j)); mesh.setColorAt(i, c); }   // no two trees quite the same shade
       });
       mesh.computeBoundingSphere();
       mesh.userData.cell = [(Math.floor(k / 4096) - 2048 + 0.5) * C - ox, ((k % 4096) - 2048 + 0.5) * C - oz];   // for hiding far squares (this map's own metres)

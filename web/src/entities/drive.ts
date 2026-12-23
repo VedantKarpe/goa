@@ -11,7 +11,7 @@ interface Car { obj: THREE.Group; wheels: THREE.Object3D[]; x: number; z: number
 
 /** Headlamps, tail lights and the pool of light the lamps throw on the road ahead (all unlit materials: no real lights,
  *  which would make every material in the town recompile). Shown after dusk. */
-function headlights(car: THREE.Group): THREE.Group {
+export function headlights(car: THREE.Group): THREE.Group {
   const body = (car.children[0] as THREE.Mesh).geometry; body.computeBoundingBox();   // the body's own size (the car may be turned)
   const sz = body.boundingBox!.getSize(new THREE.Vector3()), s = car.scale.x || 1;
   const L = sz.x / 2, W = sz.z / 2, H = sz.y, g = new THREE.Group(); g.name = 'headlights';

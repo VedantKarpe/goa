@@ -4,6 +4,7 @@
 // (tools/build_piece.sh lays every piece out at the same scale, so they meet exactly). Far blocks are dropped again.
 // The download and the ground's sums run in a worker (world/groundWorker.ts); the rest is built a few milliseconds a
 // frame, so the game keeps running while the land streams in.
+import { hasOwnModel, loadPatch } from './patch'; import { oldGoaSites, underSite } from '../areas/oldgoaSites'; import { siteSolids } from '../areas/siteSolids';
 import * as THREE from 'three';
 import { Ground, T, type PanjimData } from './data';
 import { buildTerrain, buildWater, buildStreams, groundShade } from './terrain';
@@ -188,15 +189,15 @@ export class Neighbours {
     this.loading = key;
     try {
       const url = `${import.meta.env.BASE_URL}data/${p.key === 'r0c0' ? 'panjim' : 'goa/' + p.key}.json`;
-      const m = await prepare(url, i * BX, j * BY, (i + 1) * BX, (j + 1) * BY); if (m.error) throw new Error(m.error);
+      const m = await prepare(url, i * BX, j * BY, (i + 1) * BX, (j + 1) * BY); if (m.error) throw new Error(m.error); await loadPatch(m.d);
       const PW = this.W * T, PH = this.H * T, ox = (p.c - this.here.c) * PW + i * BX * T, oz = (this.here.r - p.r) * PH + j * BY * T;
       let t = performance.now();
       const d = m.d, g = Ground.from(d, m.wet, m.corner); note('ground', t);
       const budget = this.phone ? 3 : 6, roads = await run(roadSteps(d, g), budget, 'roads');
-      const si = new StreetIndex(roads.segs);
-      const plain = { ...d, b: d.b.filter(([f]) => { const ch = d.rows[Math.floor(f[1])]?.[Math.floor(f[0])]; return ch !== 'S' && ch !== 'B'; }) };
+      const si = new StreetIndex(roads.segs), og = oldGoaSites(d);
+      const plain = { ...d, b: d.b.filter(([f]) => { const ch = d.rows[Math.floor(f[1])]?.[Math.floor(f[0])]; return ch !== 'S' && ch !== 'B' && !hasOwnModel(d, f) && !underSite(og, f); }) };
       const blds = await run(buildingSteps(plain, g, roads.segs), budget, 'buildings');
-      const bi = new BuildingIndex(blds.list);
+      const bi = new BuildingIndex([...blds.list, ...siteSolids(d, g)]);
       const solid = (X: number, Z: number) => { const s = si.at(X, Z); return (!!s && s.deck === null) || bi.solid(X, Z, 9); };
       const shade = (X: number, Z: number) => bi.solid(X, Z, 3) ? 0.35 : bi.solid(X, Z, 6) ? 0.6 : bi.solid(X, Z, 10) ? 0.84 : 1;
       t = performance.now(); const prev = groundShade.at; groundShade.at = shade;

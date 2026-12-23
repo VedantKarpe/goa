@@ -57,6 +57,8 @@ export function wallUV(geo: THREE.BufferGeometry, base: number, modern = false) 
 const PALETTE = [0xd8332b, 0x7cc8ee, 0xf7cc2e, 0xe8483a, 0x52b0e0, 0xf2b42a, 0x48b878, 0xf08aa8, 0xf6edd2, 0xc8302a, 0x88dcc8, 0xf8dc48];
 const STOREY = 3.4;           // metres a storey
 export interface Building { p: [number, number][]; bb: [number, number, number, number]; base: number; top: number; quarter?: boolean; wall?: number;
+  /** A wall of its own (Fort Aguada's): it stops you, but no bank or shade is laid round it. */
+  thin?: boolean;
   /** (the street-detail pilot only) the tiled roof's shape: [cx, cz, ux, uz, a, b, kind] with kind 0 hip, 1 gable over a
    *  rectangle; [rise] for a hip roof drawn in from the outline; [rise, depth, 1] for a band of tiles round the eaves (skirtRoof) */
   roof?: number[];
@@ -617,7 +619,7 @@ export class BuildingIndex {
     const a = this.cells.get(Math.floor(X / BuildingIndex.C) * 65536 + Math.floor(Z / BuildingIndex.C));
     if (!a) return false;
     for (const b of a) {
-      if (X < b.bb[0] - r || X > b.bb[2] + r || Z < b.bb[1] - r || Z > b.bb[3] + r) continue;
+      if (X < b.bb[0] - r || X > b.bb[2] + r || Z < b.bb[1] - r || Z > b.bb[3] + r || (b.thin && r > 2.5)) continue;
       if (inPoly(b.p, X, Z)) return true;
       const p = b.p;
       for (let i = 0, j = p.length - 1; i < p.length; j = i++) {

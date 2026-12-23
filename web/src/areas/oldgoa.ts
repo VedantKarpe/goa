@@ -8,6 +8,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { AreaContext, AreaInstance } from './types';
 import type { Cast } from '../entities/cast';
 import { oldGoaAt } from './oldgoaSpot';
+import { addSite } from './oldgoaModel';
 
 function tint(geo: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
   const g = geo.index ? geo.toNonIndexed() : geo, c = new THREE.Color(hex), a = new Float32Array(g.attributes.position.count * 3);
@@ -15,7 +16,7 @@ function tint(geo: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
   g.setAttribute('color', new THREE.BufferAttribute(a, 3)); if (g.attributes.uv) g.deleteAttribute('uv'); return g;
 }
 
-const LATERITE = 0x9c4a2e, LAT_LIGHT = 0xb4633e, LIME = 0xf3efe4, LIME_SHADE = 0xdcd6c6, ROOF = 0x9a3e28, DARK = 0x2a2220, GOLD = 0xe0b040;
+const LATERITE = 0x9c4a2e, LAT_LIGHT = 0xb4633e, LIME = 0xf3efe4, ROOF = 0x9a3e28, DARK = 0x2a2220;
 
 /** The feast fair runs through the novena and the feast (24 Nov to 4 Dec). */
 export function feastOn(now = new Date()): boolean {
@@ -39,38 +40,8 @@ export function build(ctx: AreaContext): AreaInstance {
   };
   const DEEP = 4;   // walls go down into the ground, so a slope never shows a gap
 
-  // --- the Basilica of Bom Jesus: long laterite nave, the carved three-tier facade to the west, the bell tower behind
-  {
-    const { box, gable, put } = frame(og.bomJesus.x, og.bomJesus.z, Math.PI);   // facing west (-x)
-    box(54, 15 + DEEP, 17, 0, 0, -DEEP, LATERITE); gable(55, 18, 6, 0, 15, ROOF);
-    const F = 27.6;                                                     // the facade, a little proud of the nave
-    box(1.6, 25 + DEEP, 19, F, 0, -DEEP, LAT_LIGHT);
-    for (const y of [7.5, 14.5]) box(2.2, 0.7, 19.6, F + 0.3, 0, y, LATERITE);                      // the cornices between the tiers
-    for (const s of [-8.6, -4.4, 0, 4.4, 8.6]) box(2.1, 21, 0.9, F + 0.3, s, 0, LATERITE);        // pilasters
-    for (const s of [-6.5, 0, 6.5]) { box(0.3, 5.2, 2.6, F + 0.9, s, 0, DARK); put(new THREE.CylinderGeometry(1.3, 1.3, 0.3, 12, 1, false, 0, Math.PI).rotateZ(Math.PI / 2).rotateY(Math.PI / 2), F + 0.9, s, 5.2, DARK); }   // three arched doors
-    for (const s of [-6.5, 0, 6.5]) for (const y of [9.5, 16.5]) box(0.3, 3, 1.6, F + 0.9, s, y, DARK);                                   // windows
-    box(1.6, 5, 11, F, 0, 25, LAT_LIGHT); box(1.6, 3, 5, F, 0, 30, LAT_LIGHT);                     // the stepped gable
-    put(new THREE.CylinderGeometry(1.9, 1.9, 0.4, 16).rotateZ(Math.PI / 2).rotateY(Math.PI / 2), F + 1.0, 0, 27.6, GOLD);   // the IHS medallion
-    box(0.4, 2.4, 0.4, F, 0, 33, LIME); box(0.4, 0.4, 1.6, F, 0, 34.2, LIME);                   // the cross on top
-    box(7, 27 + DEEP, 7, -24, 11, -DEEP, LATERITE); box(7.6, 0.8, 7.6, -24, 11, 27, LAT_LIGHT);   // the bell tower behind
-    put(new THREE.ConeGeometry(4.6, 3.5, 4).rotateY(Math.PI / 4), -24, 11, 29.5, ROOF);
-    box(30, 9 + DEEP, 26, -8, -21, -DEEP, LAT_LIGHT); gable(31, 27, 5, -8, 9, ROOF);             // the Professed House beside it
-  }
-  // --- the Sé Cathedral: the biggest church in Asia, lime-white, one square tower (its twin fell in 1776)
-  {
-    const { box, gable, put } = frame(og.se.x, og.se.z, 0);   // facing east (+x)
-    box(76, 20 + DEEP, 34, 0, 0, -DEEP, LIME); gable(77, 35, 8, 0, 20, ROOF);
-    const F = 38.6;
-    box(1.6, 26 + DEEP, 36, F, 0, -DEEP, LIME);
-    for (const y of [9, 18]) box(2, 0.8, 36.6, F + 0.2, 0, y, LIME_SHADE);
-    for (const s of [-14, -7, 0, 7, 14]) box(1.8, 26, 1.2, F + 0.3, s, 0, LIME_SHADE);
-    for (const s of [-10.5, 0, 10.5]) { box(0.3, 6.5, 3.2, F + 0.9, s, 0, DARK); put(new THREE.CylinderGeometry(1.6, 1.6, 0.3, 12, 1, false, 0, Math.PI).rotateZ(Math.PI / 2).rotateY(Math.PI / 2), F + 0.9, s, 6.5, DARK); }
-    for (const s of [-10.5, 0, 10.5]) box(0.3, 3.4, 2, F + 0.9, s, 12, DARK);
-    box(1.6, 6, 14, F, 0, 26, LIME); box(0.4, 3, 0.4, F, 0, 32, GOLD); box(0.4, 0.4, 1.8, F, 0, 33.4, GOLD);
-    box(13, 36 + DEEP, 13, F - 6.5, -24, -DEEP, LIME); box(13.8, 1, 13.8, F - 6.5, -24, 36, LIME_SHADE);   // the one tower (the Golden Bell hangs here)
-    for (const f of [-1, 1]) box(0.3, 4.4, 3, F - 6.5 + f * 6.6, -24, 29, DARK);
-    put(new THREE.ConeGeometry(8.8, 5, 4).rotateY(Math.PI / 4), F - 6.5, -24, 39.5, ROOF);
-  }
+  // the Basilica of Bom Jesus and the Sé Cathedral: their own models, from the user's photographs (tools/blender_bomjesus.py, blender_secathedral.py)
+  addSite(ctx, group, 'bomjesus'); addSite(ctx, group, 'secathedral');
   // --- the Church of St Francis of Assisi, beside the Sé: white, its facade flanked by octagonal turrets
   {
     const { box, gable, put } = frame(og.assisi.x, og.assisi.z, Math.PI);   // facing west
@@ -123,8 +94,8 @@ export function build(ctx: AreaContext): AreaInstance {
       }
     }
     // candle stands in front of the basilica: rows of little flames
-    const F = og.bomJesus.x - 36, Z = og.bomJesus.z;
-    for (const s of [-8, 8]) {
+    const F = og.bomJesus.x - 46, Z = og.bomJesus.z - 14;
+    for (const s of [-5, 5]) {
       const y = gy(F, Z + s);
       parts.push(tint(new THREE.BoxGeometry(1.2, 1, 5).translate(F, y + 0.5, Z + s), 0x3a3030));
       for (let k = 0; k < 14; k++) { const cx = F - 0.3 + (k % 2) * 0.6, cz = Z + s - 2.2 + Math.floor(k / 2) * 0.7; parts.push(tint(new THREE.CylinderGeometry(0.06, 0.06, 0.5, 5).translate(cx, y + 1.25, cz), 0xf6f0e0)); lights.push(tint(new THREE.SphereGeometry(0.09, 5, 4).scale(1, 1.6, 1).translate(cx, y + 1.6, cz), 0xffc860)); }
@@ -139,15 +110,15 @@ export function build(ctx: AreaContext): AreaInstance {
   // Old Goa's people
   const at = (o: { x: number; z: number }, dx: number, dz: number) => ({ x: o.x + dx, z: o.z + dz });
   const cast: Cast[] = [
-    { name: 'Aunty Lourdes', job: 'candle seller at Bom Jesus', outfit: 'frock', top: 0x7a3a8a, bottom: 0x7a3a8a, hair: 'grey', skin: 1, prop: 'basket', old: true, hint: 'chatty', workAt: at(og.bomJesus, -38, 12),
+    { name: 'Aunty Lourdes', job: 'candle seller at Bom Jesus', outfit: 'frock', top: 0x7a3a8a, bottom: 0x7a3a8a, hair: 'grey', skin: 1, prop: 'basket', old: true, hint: 'chatty', workAt: at(og.bomJesus, -44, -13),
       lines: ['Candles, patrao, candles! Light one for Goencho Saib, he listens to everybody.', 'Forty years I am sitting here. Every December the whole of Goa comes walking.', 'Wax ones for your family, small ones for your exams. Which you want?'] },
-    { name: 'Sister Philomena', job: 'nun guiding pilgrims', outfit: 'cassock', top: 0xf6f4ee, bottom: 0xf6f4ee, hair: 'grey', skin: 1, prop: 'none', hint: 'kind', workAt: at(og.bomJesus, -30, -6),
+    { name: 'Sister Philomena', job: 'nun guiding pilgrims', outfit: 'cassock', top: 0xf6f4ee, bottom: 0xf6f4ee, hair: 'grey', skin: 1, prop: 'none', hint: 'kind', workAt: at(og.bomJesus, -40, -8),
       lines: ['Walk slowly, my child, and keep your voice soft inside the basilica.', 'St Francis Xavier came to Goa in 1542. His body rests here, in the silver casket.', 'The feast is on the third of December. Come early, the crowd is like a river.'] },
     { name: 'Mr. Caetano Pinto', job: 'church guide', outfit: 'shirt', top: 0xf6edd2, bottom: 0x4a4a52, hair: 'grey', skin: 1, prop: 'paper', old: true, hint: 'precise', workAt: at(og.se, 46, 8),
       lines: ['The Sé Cathedral: finished in 1619, the biggest church in Asia in its time. Look at the one tower.', 'It had two towers, you know. The second fell down in 1776 and nobody built it again.', 'The Golden Bell up there is the biggest in Goa. When it rings, they say you can hear it in Panjim.'] },
     { name: 'Babuso', job: 'kaju and sweets seller at the fair', outfit: 'shirt', top: 0xe07a30, bottom: 0x3a3a44, hair: 'black', skin: 2, prop: 'basket', hint: 'chatty', workAt: at(og.centre, 10, 4),
       lines: ['Kaju, kaju! Goa cashew, roasted fresh this morning. Taste, taste, no charge for tasting!', 'Khaje also there, the pink and orange ones. Feast without khaje is no feast, patrao.', 'Aay deva, so much crowd today. Hold your mother\'s hand, no?'] },
-    { name: 'Mallappa', job: 'pilgrim who walked from Karnataka', outfit: 'kurta', top: 0xf2f2e8, bottom: 0xf2f2e8, hair: 'black', skin: 2, prop: 'bag', hint: 'vague', workAt: at(og.bomJesus, -46, -2),
+    { name: 'Mallappa', job: 'pilgrim who walked from Karnataka', outfit: 'kurta', top: 0xf2f2e8, bottom: 0xf2f2e8, hair: 'black', skin: 2, prop: 'bag', hint: 'vague', workAt: at(og.bomJesus, -52, -10),
       lines: ['Eight days I walked from Belgaum, with my whole village. Every year we come.', 'My feet are paining, but my heart is happy, child.', 'Have you seen the saint? Go inside, go. It is a blessing.'] },
     { name: 'Arjun & Divya', job: 'tourists from Bangalore', outfit: 'tee', top: 0x3a6ac0, bottom: 0x2b2b33, hair: 'black', skin: 1, prop: 'camera', hint: 'precise', workAt: at(og.se, 50, -14),
       lines: ['Bro, can you take one photo of us? With the tower in the back. Okay, one more. One more!', 'We came for the beaches, but Old Goa is the best part, honestly.', 'Is there a good place for xacuti around here? Divya is hungry, I am hungry, everybody is hungry.'] },

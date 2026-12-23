@@ -7,6 +7,8 @@ import { miramarBox } from './miramarBox';
 import { kingfisherAt } from './kingfisherSpot';
 import { iffiAt } from './iffi';
 import { oldGoaAt } from './oldgoaSpot';
+import { oldGoaSites } from './oldgoaSites';
+import { fortOf } from './aguadaGround';
 import { beachesOn } from './beachSpot';
 import { titosAt } from './titosSpot';
 import { damAt } from './selaulimSpot';
@@ -17,6 +19,15 @@ import { museumsOn } from './museumsSpot';
 import { STREET_DETAIL } from '../world/look';
 
 /** Miramar's sand (world tile centres): the base game uses it for the place pin and the beach cows. */
+/** Fort Aguada: the fort on the hill, and the lower one at Sinquerim's beach. */
+function forts(d: PanjimData): AreaEntry[] {
+  const f = fortOf(d); if (!f) return [];
+  return (['upper', 'lower'] as const).map(w => ({ name: w === 'upper' ? 'Fort Aguada' : 'Sinquerim fort', x: w === 'upper' ? f.ux : f.lx, z: w === 'upper' ? f.uz : f.lz + 50, r: 450, load: () => import('./aguada').then(m => ({ build: (ctx: Parameters<typeof m.build>[0]) => m.build(ctx, w) })) }));
+}
+/** St Cajetan and the ruins of St Augustine, a little way from the big churches. */
+function hillSights(d: PanjimData): AreaEntry[] {
+  return oldGoaSites(d).flatMap(s => s.id === 'stcajetan' || s.id === 'staugustine' ? [{ name: s.id === 'stcajetan' ? 'St Cajetan' : 'St Augustine Tower', x: s.x, z: s.z, r: 260, load: () => import('./oldgoaModel').then(m => ({ build: (ctx: Parameters<typeof m.build>[0]) => m.build(ctx, s.id as 'stcajetan' | 'staugustine') })) }] : []);
+}
 export function beachSand(d: PanjimData): [number, number][] {
   const out: [number, number][] = [];
   if (d.piece) return out;   // Miramar is on the home map
@@ -37,7 +48,7 @@ export function areas(d: PanjimData): AreaEntry[] {
   // another piece of Goa: only the areas found from its own map (beaches, Tito's Lane, Old Goa by their real places);
   // the ones placed on Panjim's own map (Miramar, Dona Paula, IFFI) stay at home
   if (d.piece) {
-    const og2 = oldGoaAt(d); if (og2) out.push({ name: 'Old Goa', ...og2.centre, r: 450, load: () => import('./oldgoa') });
+    const og2 = oldGoaAt(d); if (og2) out.push({ name: 'Old Goa', ...og2.centre, r: 450, load: () => import('./oldgoa') }); out.push(...hillSights(d), ...forts(d));
     for (const b of beachesOn(d)) out.push({ name: b.name + ' beach', x: b.x, z: b.z, r: 1500, load: () => import('./beach').then(m => ({ build: (ctx: Parameters<typeof m.build>[0]) => m.build(ctx, b.name) })) });
     const tl2 = titosAt(d); if (tl2) out.push({ name: "Tito's Lane", ...tl2, r: 450, load: () => import('./titos') });
     for (const st of stationsOn(d)) out.push({ name: st.name + ' station', x: st.x, z: st.z, r: 600, load: () => import('./stations').then(m => ({ build: (ctx: Parameters<typeof m.build>[0]) => m.build(ctx, st.name) })) });
@@ -58,6 +69,7 @@ export function areas(d: PanjimData): AreaEntry[] {
   if (ff) out.push({ name: 'IFFI', ...ff, r: 340, load: () => import('./iffi') });
   const og = oldGoaAt(d);   // Old Goa: only on a map that reaches it
   if (og) out.push({ name: 'Old Goa', ...og.centre, r: 450, load: () => import('./oldgoa') });
+  out.push(...hillSights(d), ...forts(d));
   // the North Goa beaches and their shacks (only on a map that reaches them)
   for (const b of beachesOn(d)) out.push({ name: b.name + ' beach', x: b.x, z: b.z, r: 1500, load: () => import('./beach').then(m => ({ build: (ctx: Parameters<typeof m.build>[0]) => m.build(ctx, b.name) })) });
   const tl = titosAt(d);   // Tito's Lane, Baga: the party lane

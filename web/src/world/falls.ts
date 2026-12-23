@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Ground } from './data';
 import { T } from './data';
+import { Dudhsagar } from './dudhsagarFalls';
 
 function puffTexture(): THREE.Texture {
   const c = document.createElement('canvas'); c.width = c.height = 64;
@@ -19,12 +20,13 @@ const N = 70;
 
 export class FallSpray {
   readonly group = new THREE.Group();
-  private falls: Fall[] = [];
+  private falls: Fall[] = []; private dudh: Dudhsagar | null = null;
   private tex = puffTexture();
   constructor(private g: Ground) { this.group.name = 'waterfall spray'; }
 
   /** A fall near (x, z): its foot is the lowest river tile within reach of the point, its top the highest. */
   add(x: number, z: number, reach = 260) {
+    const own = Dudhsagar.at(this.g); if (own && Math.hypot(own.x - x, own.z - z) < 500) { if (!this.dudh) { this.dudh = new Dudhsagar(this.g); this.group.add(this.dudh.group); } return; }   // Dudhsagar is built from measurements
     const g = this.g, W = g.W, H = g.H, R = Math.ceil(reach / T);
     const tx = Math.floor(x / T), tz = Math.floor(z / T);
     let lo: [number, number, number] | null = null, hi: [number, number, number] | null = null;
@@ -180,8 +182,8 @@ float fn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   }
 
   /** Each frame: the mist rises and drifts, each puff on its own few-second loop (only the falls within `near` m drawn). */
-  update(t: number, px: number, pz: number, near = 2500) {
-    this.time.value = t;
+  update(t: number, px: number, pz: number, near = 2500, eye?: THREE.Vector3) {
+    this.time.value = t; this.dudh?.update(t, px, pz, eye);
     for (const f of this.falls) {
       f.pts.visible = Math.hypot(f.foot.x - px, f.foot.z - pz) < near;
       if (!f.pts.visible) continue;

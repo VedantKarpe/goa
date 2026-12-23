@@ -97,6 +97,8 @@ export class Look {
   /** The far land and the sky, drawn first (its own camera reaches hundreds of kilometres). */
   far: THREE.Scene | null = null;
   private farCam = new THREE.PerspectiveCamera();
+  /** How near the far land is drawn: further off deep in a valley, where its coarse hills would stand over the camera (main.ts). */
+  farNear = 60;
   private mainPass: RenderPass | null = null;
   private dome: THREE.Mesh | null = null;
   /** With the far land behind, the game is drawn only within this ring round the child (an octagon of planes): past it
@@ -319,7 +321,7 @@ export class Look {
   render() {
     if (this.far) {
       const c = this.camera, f = this.farCam;
-      f.position.copy(c.position); f.quaternion.copy(c.quaternion); this.dome?.position.copy(c.position); f.fov = c.fov; f.aspect = c.aspect; f.near = 60; f.far = 400000; f.updateProjectionMatrix(); f.updateMatrixWorld();   // (a nearer near-plane makes the far layers fight: flicker)
+      f.position.copy(c.position); f.quaternion.copy(c.quaternion); this.dome?.position.copy(c.position); f.fov = c.fov; f.aspect = c.aspect; f.near = this.farNear; f.far = 400000; f.updateProjectionMatrix(); f.updateMatrixWorld();   // (a nearer near-plane makes the far layers fight: flicker)
     }
     if (this.composer) {
       if (this.ao && this.aoFromDepth) {   // the depth the game's pass draws into this frame (the composer's buffers take turns)

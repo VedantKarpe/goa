@@ -10,7 +10,7 @@ export function buildPromenade(d: PanjimData, g: Ground, bi: BuildingIndex, onSt
   land: (x: number, z: number) => number = (x, z) => g.landAt(x, z)): THREE.Group {
   void d; void pts;
   const group = new THREE.Group(); group.name = 'promenade';
-  const walk: number[] = [], walkI: number[] = [];
+  const walk: number[] = [], walkI: number[] = [], face: number[] = [], faceI: number[] = [];
   const posts: THREE.Matrix4[] = [], balus: THREE.Matrix4[] = [], copes: THREE.Matrix4[] = [], benches: THREE.Matrix4[] = [], flags: THREE.Matrix4[] = [];
   const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
   const mat = (x: number, y: number, z: number, ang: number, s = one) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q.setFromAxisAngle(up, ang).clone(), s);
@@ -19,6 +19,15 @@ export function buildPromenade(d: PanjimData, g: Ground, bi: BuildingIndex, onSt
   const X0 = (55 + (d.ox ?? 0)) * T, X1 = (136 + (d.ox ?? 0)) * T, Z0 = (d.oy ?? 0) * T, Z1 = (32 + (d.oy ?? 0)) * T, S = 4, nx = Math.ceil((X1 - X0) / S), nz = Math.ceil((Z1 - Z0) / S);
   const v = new Float32Array((nx + 1) * (nz + 1));
   for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) v[j * (nx + 1) + i] = land(X0 + i * S, Z0 + j * S) - 0.5;
+  // where a street runs right at the river (Avenida Dom Joao Castro past the Old Secretariat) the real bank is a stone wall
+  // a footpath's width out from the road: the edge is taken out to it (it stopped there, and the ground's steps showed)
+  const OUT = 8, R = Math.ceil(OUT / S), wide = v.slice();
+  for (let j = R; j <= nz - R; j++) for (let i = R; i <= nx - R; i++) {
+    const k = j * (nx + 1) + i; if (v[k] >= 0) continue;
+    let m = 1e9; for (let b = -R; b <= R; b++) for (let a = -R; a <= R; a++) { const L = Math.hypot(a, b) * S; if (L < m && v[k + b * (nx + 1) + a] >= 0 && onStreet(X0 + (i + a) * S, Z0 + (j + b) * S)) m = L; }
+    if (m < OUT + S) wide[k] = Math.max(v[k], (OUT - m) / OUT * 0.5);
+  }
+  v.set(wide);
   const segs: [number, number, number, number][] = [];
   const at = (i: number, j: number) => v[j * (nx + 1) + i];
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
@@ -50,7 +59,7 @@ export function buildPromenade(d: PanjimData, g: Ground, bi: BuildingIndex, onSt
     if (L > 80) lines.push(line);
   }
   // 3. along each shoreline: smooth it, then lay the railing 1 m in from the water and the brick walk behind it
-  let k = 0;
+  let k = 0; const near = new Map<number, number[][]>();   // the wall's pieces by 10 m square, for the ground (g.quay)
   for (const raw of lines) {
     let line = raw;
     for (let it = 0; it < 6; it++) line = line.map((p, i) => { const a2 = line[Math.max(0, i - 1)], b2 = line[Math.min(line.length - 1, i + 1)]; return [(a2[0] + p[0] * 2 + b2[0]) / 4, (a2[1] + p[1] * 2 + b2[1]) / 4] as [number, number]; });
@@ -76,6 +85,9 @@ export function buildPromenade(d: PanjimData, g: Ground, bi: BuildingIndex, onSt
       const b0 = walk.length / 3, W = 9;
       walk.push(rx, y, rz, sx, y, sz, sx + ix * W, y, sz + iz * W, rx + ix * W, y, rz + iz * W);
       walkI.push(b0, b0 + 1, b0 + 2, b0, b0 + 2, b0 + 3);
+      // the bank's stone face, from the walk down into the water, with a ledge at its top
+      { const f0 = face.length / 3, ox = ix * 0.45, oz = iz * 0.45, y1 = -2.4; face.push(rx - ox, y + 0.02, rz - oz, sx - ox, y + 0.02, sz - oz, sx - ox * 1.7, y1, sz - oz * 1.7, rx - ox * 1.7, y1, rz - oz * 1.7, rx + ox, y + 0.02, rz + oz, sx + ox, y + 0.02, sz + oz); faceI.push(f0, f0 + 1, f0 + 2, f0, f0 + 2, f0 + 3, f0 + 4, f0 + 5, f0 + 1, f0 + 4, f0 + 1, f0); }
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const q2 = (Math.floor(mx / 10) + a) * 65536 + Math.floor(mz / 10) + b; let l = near.get(q2); if (!l) near.set(q2, l = []); l.push([mx, mz, ix, iz]); }
       copes.push(mat(mx, y + 1.05, mz, ang, new THREE.Vector3(L / 3, 1, 1)));
       for (const o of [-1, 0, 1]) balus.push(mat(mx + (bx - ax) / L * o * 0.9, y + 0.55, mz + (bz - az) / L * o * 0.9, ang));
       if (k % 3 === 0) posts.push(mat(rx, y + 0.6, rz, ang));
@@ -83,8 +95,11 @@ export function buildPromenade(d: PanjimData, g: Ground, bi: BuildingIndex, onSt
       if (k % 8 === 0 && !onStreet(mx + ix * 1.4, mz + iz * 1.4)) flags.push(mat(mx + ix * 1.4, y, mz + iz * 1.4, ang));
     }
   }
+  g.quay = (X, Z) => { for (const [mx, mz, ix, iz] of near.get(Math.floor(X / 10) * 65536 + Math.floor(Z / 10)) ?? []) { const x = X - mx, z = Z - mz, s = x * ix + z * iz; if (s > -8 && s < 5 && Math.abs(x * iz - z * ix) < 3.2) return true; } return false; };
   const brick = new THREE.BufferGeometry(); brick.setAttribute('position', new THREE.Float32BufferAttribute(walk, 3)); brick.setIndex(walkI); brick.computeVertexNormals();
   const bm = new THREE.Mesh(brick, new THREE.MeshLambertMaterial({ color: 0xa65a46, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 1 })); bm.receiveShadow = true; bm.renderOrder = 1; (bm.material as THREE.Material).depthWrite = false; group.add(bm);   // drawn before the streets' asphalt, never over it
+  const fg = new THREE.BufferGeometry(); fg.setAttribute('position', new THREE.Float32BufferAttribute(face, 3)); fg.setIndex(faceI);
+  const flat = fg.toNonIndexed(); flat.computeVertexNormals(); const fm = new THREE.Mesh(flat, new THREE.MeshLambertMaterial({ color: 0x8d8577, side: THREE.DoubleSide })); fm.receiveShadow = true; fm.name = 'river wall'; group.add(fm);
   const white = new THREE.MeshLambertMaterial({ color: 0xf2efe6 }), stone = new THREE.MeshLambertMaterial({ color: 0xb8b2a2 });
   const inst = (geo: THREE.BufferGeometry, m: THREE.Material, list: THREE.Matrix4[]) => {
     if (!list.length) return;

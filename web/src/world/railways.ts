@@ -94,7 +94,7 @@ export class Railways {
           diffuseColor.rgb *= 0.86 + 0.22 * grit; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.6, 0.56), sl); }`);
     };
     bedMat.customProgramCacheKey = () => 'rail-bed';
-    this.mats = [bedMat, new THREE.MeshLambertMaterial({ vertexColors: true }), new THREE.MeshLambertMaterial({ vertexColors: true })];
+    this.mats = [bedMat, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), new THREE.MeshLambertMaterial({ vertexColors: true })]; bedMat.side = THREE.DoubleSide;   // (the bed's top and one of its banks are wound facing down: one-sided, all Goa's ballast was invisible)
     for (const st of rd.stations) { const [x, z] = this.toLocal(st.p[0], st.p[1]); if (this.inside(x, z, PAD)) this.stationsLeft.push({ n: st.n, x, z }); }
     // the routes trains run on (the whole line, also past this map: a train out of sight keeps running)
     for (const r of rd.routes) {
@@ -155,8 +155,9 @@ export class Railways {
       const quad = (p: number[][], col: number[], uv: number[][]) => { for (const k of [0, 1, 2, 0, 2, 3]) { P.push(...p[k]); C.push(...col); U.push(...uv[k]); } };
       const w = BED / 2;
       // the top of the bed (sleepers drawn on it)
-      quad([[ax - nx * w, ya, az - nz * w], [bx - nx * w, yb, bz - nz * w], [bx + nx * w, yb, bz + nz * w], [ax + nx * w, ya, az + nz * w]], bridge ? deck : ballast, [[a0, 10 - w], [a1, 10 - w], [a1, 10 + w], [a0, 10 + w]]);   // (uv.y over 5: the bed's top, sleepers on it)
-      if (bridge) {   // the deck's edges, a parapet each side, a pier every 25 m down to the ground or the river bed
+      quad([[ax - nx * w, ya, az - nz * w], [bx - nx * w, yb, bz - nz * w], [bx + nx * w, yb, bz + nz * w], [ax + nx * w, ya, az + nz * w]], bridge && !this.ownBridge(ax, az) ? deck : ballast, [[a0, 10 - w], [a1, 10 - w], [a1, 10 + w], [a0, 10 + w]]);   // (uv.y over 5: the bed's top, sleepers on it)
+      if (bridge && this.ownBridge(ax, az)) { /* the viaduct at Dudhsagar has its own model: world/dudhsagarFalls.ts */ }
+      else if (bridge) {   // the deck's edges, a parapet each side, a pier every 25 m down to the ground or the river bed
         for (const sd of [-1, 1]) {
           const ex = nx * w * sd, ez = nz * w * sd;
           quad([[ax + ex, ya - 1.6, az + ez], [bx + ex, yb - 1.6, bz + ez], [bx + ex, yb + 0.9, bz + ez], [ax + ex, ya + 0.9, az + ez]], deck, [[0, -100], [0, -100], [0, -100], [0, -100]]);
@@ -192,6 +193,8 @@ export class Railways {
     if (P.length) { const gm = new THREE.BufferGeometry(); gm.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); gm.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); gm.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); gm.computeVertexNormals(); bed.push(gm); }
     if (R.length) { const gm = new THREE.BufferGeometry(); gm.setAttribute('position', new THREE.Float32BufferAttribute(R, 3)); gm.setAttribute('color', new THREE.Float32BufferAttribute(RC, 3)); gm.computeVertexNormals(); steel.push(gm); }
   }
+
+  private ownBridge(x: number, z: number) { const p = this.g.patch; return !!p && Math.hypot(x - p.ox - 4196, z - p.oz - 2015) < 60; }
 
   private col(g: THREE.BufferGeometry, hex: number) {
     const gm = g.index ? g.toNonIndexed() : g, c = new THREE.Color(hex), a = new Float32Array(gm.attributes.position.count * 3);

@@ -1,10 +1,11 @@
 // The land and the water: one mesh for the ground (a vertex at every tile corner, heights from the survey, coloured by
 // what the map says grows there) and one flat sheet for the river and the sea.
+import { aguadaWalls } from '../areas/aguadaSite';
 import { blurWeighted, spreadMax } from './blur';
 import * as THREE from 'three';
 import { LazyChunks } from './lazy';
 import { Ground, T, WATER_Y, pts, inPoly, type PanjimData } from './data';
-import { NEW_LOOK, HORIZON, PAINTED, CLEAR } from './look';
+import { NEW_LOOK, HORIZON, PAINTED, CLEAR } from './look'; import { jungleOf } from './patch';
 import { goaMap } from './goaPic';
 import { moonUniforms, MOON_GLINT } from './moon';
 import { COUNTRY_GLSL, COUNTRY_FRAG, BROOK_FRAG, hasCountry, saltAt, farmAt, brookAt } from './country';
@@ -92,7 +93,7 @@ export function satTexture(key: string) {
 }
 
 export function buildTerrain(d: PanjimData, g: Ground, solidAt: (X: number, Z: number) => boolean = () => false, roadAt: (X: number, Z: number) => number | null = () => null, sat: SatRef | null = null): THREE.Group {
-  const { W, H } = d, field = landField(g);
+  const { W, H } = d, field = landField(g), jungle = jungleOf(d);
   const landAt = (tx: number, ty: number) => {   // bilinear, tx/ty in tiles, sampled at tile centres
     const x = Math.max(0, Math.min(W - 1.001, tx - 0.5)), y = Math.max(0, Math.min(H - 1.001, ty - 0.5)), i = x | 0, j = y | 0, u = x - i, v = y - j;
     const F = (a: number, b: number) => field[(j + b) * W + i + a];
@@ -136,12 +137,13 @@ export function buildTerrain(d: PanjimData, g: Ground, solidAt: (X: number, Z: n
     if (v % 300 === 299) yield;
     const X = pos.getX(v), Z = pos.getZ(v), tx = X / T, ty = Z / T;
     const land = solidAt(X, Z) ? 1 : landAt(tx, ty), k = smooth(0.42, 0.58, land);   // the bank is built up under riverside streets
-    const hl = g.groundAt(X, Z);
+    const hl = g.drawnAt(X, Z);
     // under a street the ground sits a little lower than the road surface, so grass never pokes through it
     // under a street the ground lies just under its surface (it was dropped 0.35 m everywhere, and a wide road, level
     // from side to side over a slope, hung in the air at its edges: it read as a raised road with walls)
     const rs = roadAt(X, Z);
-    pos.setY(v, rs !== null ? rs - 0.04 : -2.2 + (hl + 2.2) * k - (solidAt(X, Z) ? 0.35 : 0));
+    pos.setY(v, rs !== null ? rs - 0.04 : -2.2 + (hl + 2.2) * k - (solidAt(X, Z) ? 0.35 : 0) - (g.patch ? 7 * smooth(0.12, 0.5, g.patch.rock(X, Z)) : 0));   // (bare rock has a finer mesh of its own over it: world/dudhsagarFalls.ts)
+    if (g.quay?.(X, Z)) pos.setY(v, -2.2);
     const i = Math.min(W - 1, Math.floor(tx)), j = Math.min(H - 1, Math.floor(ty));
     const c = TILE_COL[d.rows[j][i]] || TILE_COL.G;
     const hk = 1 + Math.min(0.12, g.rawHeight(tx, ty) / 400);
@@ -155,6 +157,7 @@ export function buildTerrain(d: PanjimData, g: Ground, solidAt: (X: number, Z: n
     const c00 = tc(0, 0), c10 = tc(1, 0), c01 = tc(0, 1), c11 = tc(1, 1), sm2 = (t: number) => t * t * (3 - 2 * t), u2 = sm2(bu), v2 = sm2(bv);
     const mixc = (k2: number) => (c00[k2] * (1 - u2) + c10[k2] * u2) * (1 - v2) + (c01[k2] * (1 - u2) + c11[k2] * u2) * v2;
     let r0 = mixc(0) + (0.55 - mixc(0)) * lat, g0 = mixc(1) + (0.36 - mixc(1)) * lat, b0 = mixc(2) + (0.22 - mixc(2)) * lat;
+    if (jungle) { const jg = jungle(X, Z) * 0.85; if (jg) { r0 += (0.10 - r0) * jg; g0 += (0.135 - g0) * jg; b0 += (0.05 - b0) * jg; } }   // the jungle floor at Dudhsagar: deep shade
     // a band of sand or mud along the water's edge
     const beach = (1 - smooth(0.58, 0.85, land)) * 0.85;
     // the new look: sand only where the map has a beach; elsewhere the shore is dark laterite rock
@@ -467,16 +470,20 @@ function newWater(d: PanjimData, g: Ground): THREE.MeshPhongMaterial {
   }
   const bd = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) bd[i] = Math.round(Math.min(1, bf[i]) * 255);
   const beachTex = new THREE.DataTexture(bd, W, H, THREE.RedFormat); beachTex.magFilter = beachTex.minFilter = THREE.LinearFilter; beachTex.needsUpdate = true;
-  const riverTex = riverness(g);
+  const riverTex = riverness(g), shoreTex = shoreDistance(g, soft);
+  // sea walls standing in the surf (the bastion of Fort Aguada), too narrow for the 20 m tiles: their edges, one by one
+  const aw = aguadaWalls(d), walls = Array.from({ length: WALLS }, () => new THREE.Vector4()), wallAt = new THREE.Vector3(0, 0, 0);
+  if (aw && aw.ring.length <= WALLS) { aw.ring.forEach((p, i) => { const q = aw.ring[(i + 1) % aw.ring.length]; walls[i].set(p[0], p[1], q[0], q[1]); }); const r = aw.ring.reduce((m, p) => Math.max(m, Math.hypot(p[0] - aw.x, p[1] - aw.z)), 0); wallAt.set(aw.x, aw.z, r + 60); }
   const mat = new THREE.MeshPhongMaterial({ color: 0x1f6a86, specular: 0x4a5c66, shininess: 140 });
   mat.onBeforeCompile = sh => {
-    sh.uniforms.uTime = waterTime; Object.assign(sh.uniforms, moonUniforms); sh.uniforms.uLand = { value: tex }; sh.uniforms.uSize = { value: new THREE.Vector2(d.W * T, d.H * T) }; sh.uniforms.uLake = { value: d.wl !== undefined ? 1 : 0 }; sh.uniforms.uWet = { value: wetTex }; sh.uniforms.uDry = { value: HORIZON ? 1 : 0 }; sh.uniforms.uBeach = { value: beachTex }; sh.uniforms.uRiver = { value: riverTex }; Object.assign(sh.uniforms, waterPast);
+    sh.uniforms.uTime = waterTime; Object.assign(sh.uniforms, moonUniforms); sh.uniforms.uLand = { value: tex }; sh.uniforms.uSize = { value: new THREE.Vector2(d.W * T, d.H * T) }; sh.uniforms.uLake = { value: d.wl !== undefined ? 1 : 0 }; sh.uniforms.uWet = { value: wetTex }; sh.uniforms.uDry = { value: HORIZON ? 1 : 0 }; sh.uniforms.uBeach = { value: beachTex }; sh.uniforms.uRiver = { value: riverTex }; sh.uniforms.uShore = { value: shoreTex }; sh.uniforms.uWall = { value: walls }; sh.uniforms.uWallAt = { value: wallAt }; Object.assign(sh.uniforms, waterPast);
     sh.vertexShader = 'varying vec3 vW; varying vec2 vL;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vW = (modelMatrix * vec4(position, 1.0)).xyz; vL = position.xz;');   // vL: on the map itself (a block of the rest of Goa is moved into place)
-    sh.fragmentShader = MOON_GLINT + `uniform float uTime; uniform sampler2D uLand; uniform vec2 uSize; uniform float uLake; uniform sampler2D uWet; uniform float uDry; uniform sampler2D uBeach; uniform vec4 uOpen; uniform sampler2D uRiver; uniform sampler2D uPic; uniform float uPicOn; uniform vec4 uPicXf;
+    sh.fragmentShader = MOON_GLINT + `uniform float uTime; uniform sampler2D uLand; uniform vec2 uSize; uniform float uLake; uniform sampler2D uWet; uniform float uDry; uniform sampler2D uBeach; uniform vec4 uOpen; uniform sampler2D uRiver; uniform sampler2D uPic; uniform float uPicOn; uniform vec4 uPicXf; uniform sampler2D uShore; uniform vec4 uWall[${WALLS}]; uniform vec3 uWallAt;
 varying vec3 vW; varying vec2 vL;
 float wh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float wn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(wh(i), wh(i + vec2(1, 0)), f.x), mix(wh(i + vec2(0, 1)), wh(i + vec2(1, 1)), f.x), f.y); }
+float vein(vec2 p) { return 1.0 - abs(2.0 * wn(p) - 1.0); }   // thin joined threads, as the lace of foam a wave leaves
 float waves(vec2 p) { return wn(p * 0.09 + vec2(uTime * 0.05, uTime * 0.02)) * 0.55 + wn(p * 0.23 + vec2(-uTime * 0.08, uTime * 0.06)) * 0.3 + wn(p * 0.7 + vec2(uTime * 0.2, -uTime * 0.1)) * 0.15; }
 ` + sh.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -518,9 +525,40 @@ float waves(vec2 p) { return wn(p * 0.09 + vec2(uTime * 0.05, uTime * 0.02)) * 0
         col = mix(col, vec3(0.17, 0.23, 0.15), smoothstep(0.25, 0.6, near));
         col *= 0.92 + 0.16 * wn(vW.xz * 0.003 + uTime * 0.004);   // slow drifts of silt and deeper water
         col *= 0.96 + 0.08 * step(0.55, wv);   // the waves as two flat tones
-        float e = near + (wn(vW.xz * 0.18 + uTime * 0.12) - 0.5) * 0.10;
-        float rim = smoothstep(0.66, 0.68, e);                                            // the band of foam on the shore
-        float ring = smoothstep(0.585, 0.6, e) * (1.0 - smoothstep(0.62, 0.635, e)) * step(0.35, wn(vW.xz * 0.12 + uTime * 0.05));   // a broken line just off it
+        // the surf (23 Dec 2026, the user's photographs of Fort Aguada; it was a flat white band): swells roll in one behind
+        // another, break in stretches further out and all along close in, leave a lace of foam, and wash up the sand; on
+        // rock and on a sea wall they burst white. dS: metres from the water's edge.
+        float dS = texture2D(uShore, cuv).r, onWall = 0.0;
+        if (distance(vL, uWallAt.xy) < uWallAt.z) {
+          float dw = 1e4; for (int i = 0; i < ${WALLS}; i++) { vec2 a = uWall[i].xy, b = uWall[i].zw - a, p = vL - a; dw = min(dw, length(p - b * clamp(dot(p, b) / max(dot(b, b), 1e-4), 0.0, 1.0))); }
+          onWall = 1.0 - smoothstep(-4.0, 10.0, dw - dS); dS = min(dS, dw);
+        }
+        float sea = (1.0 - smoothstep(0.0, 0.12, texture2D(uRiver, cuv).r)) * step(pastEdge, 0.0), sandy = bch * (1.0 - onWall), px = length(fwidth(vW.xz)), foamS = 0.0;
+        if (sea > 0.01 && dS < 150.0) {
+          vec2 q = vW.xz;
+          col = mix(col, vec3(0.055, 0.215, 0.205), sandy * 0.6 * (1.0 - smoothstep(60.0, 150.0, dS)));                      // off a beach: green, the light through it
+          col = mix(col, vec3(0.36, 0.36, 0.24), sandy * 0.55 * (1.0 - smoothstep(1.0, 20.0, dS)));                          // and the sand stirred up at the edge
+          float warp = (wn(q * 0.011) - 0.5) * 34.0 + (wn(q * 0.045 + 9.0) - 0.5) * 9.0;
+          float ph = (dS + warp * smoothstep(3.0, 40.0, dS)) / 30.0 + uTime * 0.12, id = floor(ph), f = ph - id;             // f: 0 at a crest, growing seaward behind it; close to 1 just before the next one arrives
+          float amt = mix(0.45, 1.0, sandy), out1 = smoothstep(12.0, 75.0, dS);
+          float brk = smoothstep(mix(0.12, 0.6, out1), mix(0.3, 0.76, out1), wn(q * 0.019 + id * vec2(7.3, 3.1))) * (1.0 - smoothstep(70.0, 115.0, dS)) * smoothstep(1.0, 8.0, dS) * amt;
+          float ragged = (wn(q * 0.33 + id) - 0.5) * 0.07 + (wn(q * 1.1) - 0.5) * 0.03;
+          float lip = smoothstep(-0.02, 0.015, f + ragged) * (1.0 - smoothstep(0.06, 0.15, f + ragged * 1.6));
+          float fine = 1.0 - smoothstep(0.7, 2.6, px);
+          vec2 qb = q + vec2(wn(q * 0.13 + 5.0), wn(q * 0.13 + 31.0)) * 9.0 + vec2(wn(q * 0.4 + uTime * 0.1), wn(q * 0.4 + 17.0 - uTime * 0.1)) * 2.4;   // bent about, so the threads never run along the noise's own squares
+          float net = mix(0.34, smoothstep(0.66, 0.92, vein(mat2(0.8, 0.6, -0.6, 0.8) * qb * 0.17 + uTime * 0.03) * 0.55 + vein(mat2(0.45, 0.893, -0.893, 0.45) * qb * 0.43 - uTime * 0.05) * 0.45), fine);
+          float trail = net * exp(-f * 2.6) * 1.15;
+          col *= 1.0 - 0.34 * smoothstep(0.80, 0.985, f) * (1.0 - smoothstep(110.0, 150.0, dS)) * mix(0.5, 1.0, brk);        // the dark face of the wave coming
+          foamS = max(lip, trail) * brk;
+          // the water's edge: each wave runs in and draws back
+          float beat = fract(uTime * 0.12 + (wn(q * 0.011) - 0.5) * 1.1 + (wn(q * 0.03 + 4.0) - 0.5) * 0.6), run = exp(-beat * 3.2) * smoothstep(0.0, 0.06, beat);
+          float edge = dS + (wn(q * 0.26 + 3.0) - 0.5) * 5.0 + (wn(q * 0.9) - 0.5) * 1.6;
+          float wash = (1.0 - smoothstep(0.5 + run * 6.0, 1.6 + run * 9.0, edge)) * mix(0.55 + 0.45 * net, 1.0, run);
+          wash = max(wash, net * 0.8 * (1.0 - smoothstep(4.0, 17.0, edge)));
+          // rock and walls: a white burst as each one hits, churned water round their foot
+          float hit = (1.0 - smoothstep(0.8, 3.5 + 15.0 * run * (0.4 + wn(q * 0.07 + 2.0)), edge)) * (0.35 + 0.65 * run) + net * (1.0 - smoothstep(6.0, 34.0, dS)) * (0.35 + 0.5 * run);
+          foamS = max(foamS, mix(hit, wash, sandy)) * sea;
+        }
         // a river or creek (the Zuari at Borim, the Mandovi up past Old Goa): muddy olive-teal, as it is in Goa, and no
         // painted surf along its mangrove banks; the open sea and the wide bays stay turquoise (17 Dec 2026)
         float riv = texture2D(uRiver, cuv).r;
@@ -528,7 +566,7 @@ float waves(vec2 p) { return wn(p * 0.09 + vec2(uTime * 0.05, uTime * 0.02)) * 0
         rc = mix(rc, vec3(0.34, 0.39, 0.25), smoothstep(0.35, 0.65, near));
         rc *= 0.95 + 0.1 * step(0.55, wv) + 0.06 * (wn(vW.xz * 0.02 + uTime * 0.01) - 0.5);   // slow silt swirls
         col = mix(col, rc, riv);
-        col = mix(col, vec3(0.97, 0.99, 1.0), max(rim, ring * 0.9) * (1.0 - riv));
+        col = mix(col, vec3(0.86, 0.91, 0.92), clamp(foamS, 0.0, 0.94));
       }` : ''}
       diffuseColor.rgb = col;`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
@@ -537,8 +575,34 @@ float waves(vec2 p) { return wn(p * 0.09 + vec2(uTime * 0.05, uTime * 0.02)) * 0
         normal = normalize((viewMatrix * vec4(wn3, 0.0)).xyz); }`)
       .replace('#include <opaque_fragment>', 'outgoingLight += moonGlint(vW);   // the moon\'s path on the water (world/moon.ts)\n#include <opaque_fragment>');
   };
-  mat.customProgramCacheKey = () => PAINTED ? 'water-painted' : 'water-new';
+  mat.customProgramCacheKey = () => PAINTED ? 'water-painted-surf' : 'water-new';
   return mat;
+}
+
+const WALLS = 56;
+/** How far each bit of water is from the water's edge as drawn, in metres (below zero on the land), up to 300 m: the
+ *  edge's own line through the smoothed shore field, and from each tile the nearest piece of it. */
+function shoreDistance(g: Ground, soft: Float32Array): THREE.DataTexture {
+  const { W, H } = g, E = 0.53, N = W * H, sx: number[] = [], near = new Int32Array(N).fill(-1), dist = new Float32Array(N).fill(1e6);   // E: where the ground comes up through the water (buildTerrain)
+  const far = (k: number, i: number, j: number) => { const o = k * 4, ax = sx[o], ay = sx[o + 1], bx = sx[o + 2] - ax, by = sx[o + 3] - ay, px = i - ax, py = j - ay, t = Math.max(0, Math.min(1, (px * bx + py * by) / (bx * bx + by * by || 1e-9))); return Math.hypot(px - bx * t, py - by * t); };
+  const cut: number[] = [];
+  for (let j = 0; j + 1 < H; j++) for (let i = 0; i + 1 < W; i++) {
+    const a = soft[j * W + i] - E, b = soft[j * W + i + 1] - E, c = soft[(j + 1) * W + i + 1] - E, e = soft[(j + 1) * W + i] - E;
+    if ((a < 0) === (b < 0) && (b < 0) === (c < 0) && (c < 0) === (e < 0)) continue;
+    cut.length = 0;
+    if ((a < 0) !== (b < 0)) cut.push(i + a / (a - b), j); if ((b < 0) !== (c < 0)) cut.push(i + 1, j + b / (b - c));
+    if ((c < 0) !== (e < 0)) cut.push(i + 1 - c / (c - e), j + 1); if ((e < 0) !== (a < 0)) cut.push(i, j + 1 - e / (e - a));
+    for (let q = 0; q + 3 < cut.length; q += 4) {
+      const k = sx.length / 4; sx.push(cut[q], cut[q + 1], cut[q + 2], cut[q + 3]);
+      for (const [u, v] of [[i, j], [i + 1, j], [i, j + 1], [i + 1, j + 1]]) { const m = far(k, u, v); if (m < dist[v * W + u]) { dist[v * W + u] = m; near[v * W + u] = k; } }
+    }
+  }
+  // each tile asks its neighbours which piece is nearest to them, once down the map and once up
+  const ask = (k: number, i: number, j: number, n: number) => { const p = near[n]; if (p < 0 || p === near[k] || dist[n] > 15) return; const m = far(p, i, j); if (m < dist[k]) { dist[k] = m; near[k] = p; } };
+  for (let j = 0; j < H; j++) { for (let i = 0; i < W; i++) { const k = j * W + i; if (i) ask(k, i, j, k - 1); if (j) { ask(k, i, j, k - W); if (i) ask(k, i, j, k - W - 1); if (i < W - 1) ask(k, i, j, k - W + 1); } } for (let i = W - 2; i >= 0; i--) ask(j * W + i, i, j, j * W + i + 1); }
+  for (let j = H - 1; j >= 0; j--) { for (let i = W - 1; i >= 0; i--) { const k = j * W + i; if (i < W - 1) ask(k, i, j, k + 1); if (j < H - 1) { ask(k, i, j, k + W); if (i < W - 1) ask(k, i, j, k + W + 1); if (i) ask(k, i, j, k + W - 1); } } for (let i = 1; i < W; i++) ask(j * W + i, i, j, j * W + i - 1); }
+  const out = new Uint16Array(N); for (let k = 0; k < N; k++) out[k] = THREE.DataUtils.toHalfFloat(Math.min(300, dist[k] * T) * (soft[k] < E ? 1 : -1));
+  const tex = new THREE.DataTexture(out, W, H, THREE.RedFormat, THREE.HalfFloatType); tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true; return tex;
 }
 
 /** How much each bit of water is a river or creek rather than the open sea (1 river, 0 sea), from how wide the water

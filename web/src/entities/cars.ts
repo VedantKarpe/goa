@@ -7,7 +7,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { CLEAR } from '../world/look';
 import { carParts, wheelParts } from './carBody';
 
-export type CarModel = 'swift' | 'alto' | 'wagonr' | 'i20' | 'creta' | 'innova' | 'ertiga' | 'thar';
+export type CarModel = 'swift' | 'alto' | 'wagonr' | 'i20' | 'creta' | 'innova' | 'ertiga' | 'thar' | 'trax';
 export interface Spec { L: number; W: number; H: number; clear: number; bonnet: number; boot: number; cabin: number; colours: number[]; boxy?: boolean; soft?: boolean; spare?: boolean; rails?: boolean; round?: boolean }
 
 export const SPECS: Record<CarModel, Spec> = {
@@ -19,6 +19,7 @@ export const SPECS: Record<CarModel, Spec> = {
   innova: { L: 4.74, W: 1.83, H: 1.80, clear: 0.18, bonnet: 0.22, boot: 0.06, cabin: 0.72, boxy: true, colours: [0xf2f0ea, 0xb8bcc2, 0xd8d4c8, 0x5a5e66] },
   ertiga: { L: 4.40, W: 1.73, H: 1.69, clear: 0.18, bonnet: 0.22, boot: 0.08, cabin: 0.70, colours: [0xb8bcc2, 0xf2f0ea, 0x6a3020, 0x2a4c8a] },
   thar: { L: 3.98, W: 1.82, H: 1.85, clear: 0.23, bonnet: 0.30, boot: 0.06, cabin: 0.62, boxy: true, soft: true, spare: true, round: true, colours: [0xb3191f, 0x1d1d22, 0xf2f0ea, 0x6a6e5a, 0x2e5a3a] },
+  trax: { L: 4.60, W: 1.78, H: 2.02, clear: 0.27, bonnet: 0.24, boot: 0.02, cabin: 0.74, boxy: true, spare: true, colours: [0xf0efea, 0xc3c6c9] },   // the long hardtop jeeps of the Dudhsagar road (world/jeeps.ts)
 };
 
 /** How common each is on Goa's roads (rentals are mostly Thars and Swifts). */
@@ -44,7 +45,7 @@ export function buildCar(model: CarModel, colour: number | null, plateKind: 'pri
     for (let i = 0; i < a.length; i += 3) { a[i] = cc.r; a[i + 1] = cc.g; a[i + 2] = cc.b; }
     g.setAttribute('color', new THREE.BufferAttribute(a, 3)); g.deleteAttribute('uv'); parts.push(g);
   };
-  const { L, W, H, clear } = S, wheelR = model === 'thar' ? 0.38 : model === 'innova' || model === 'creta' ? 0.33 : 0.29;
+  const { L, W, H, clear } = S, wheelR = model === 'thar' || model === 'trax' ? 0.38 : model === 'innova' || model === 'creta' ? 0.33 : 0.29;
   const bodyY = clear + wheelR * 0.6, bodyH = (H - clear) * (S.boxy ? 0.48 : 0.45), glass = 0x1b2430, dark = 0x1d1d22;
   if (CLEAR) return clearCar(S, wheelR, col, !!opts.spinWheels);
   // the lower body

@@ -2,6 +2,7 @@
 // per material so each copy in the world costs only a few draw calls.
 import * as THREE from 'three';
 import { clearModel } from './facade';
+import { glowMaterial } from './nightGlow';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
@@ -11,6 +12,11 @@ export type ModelName = string;
 export const PLANTS = ['casuarina', 'coconut'].flatMap(n => [2, 1, 0].map(l => `${n}_v0_l${l}`));
 export const LANDMARKS = ['church', 'secretariat', 'mahalaxmi', 'atalsetu', 'imb', 'postoffice', 'maruti', 'sebastian', 'donbosco', 'kadamba'];
 const cache = new Map<ModelName, THREE.Group>();
+/** White all over: what is brown on them is doors and shutters, never bare laterite. */
+const WHITE = new Set(['stcajetan', 'secathedral', 'secretariat']);
+const FLOOD: Record<string, number> = { church: 0.5, bomjesus: 0.4, secathedral: 0.45, stcajetan: 0.4, staugustine: 0.35, aguadaupper: 0.3, aguadalower: 0.2, secretariat: 0.35 };   // floodlit at night, how strongly
+const EARTHY: Record<string, [number, number]> = { bomjesus: [0.5, 1.35], staugustine: [0.52, 1.05], aguadaupper: [0.58, 0.92], aguadalower: [0.58, 0.92] };   // laterite: the game's strong warm light turns its brown reds orange, so they go in greyer (how much of the colour is kept, how bright)
+const PANE = 0x2b2f36;   // a window's glass (used for nothing else in a model): some of them are lit after dark
 
 /** A glTF colour attribute (RGBA, maybe stored as normalized integers) as plain RGB floats, so the parts merge. */
 function toRGB(geo: THREE.BufferGeometry) {
@@ -30,6 +36,32 @@ function cutoutMap(mat: THREE.Material): THREE.Texture | null {
   return t;
 }
 
+const isPane = (c: THREE.Color) => { const h = c.getHex(); return [16, 8, 0].every(s => Math.abs((h >> s & 255) - (PANE >> s & 255)) < 3); };
+/** Window glass that glows after dark: a third of the windows, each whole window alike. */
+function litPanes(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  const p = g.attributes.position, a = new Float32Array(p.count * 3);
+  for (let i = 0; i + 2 < p.count; i += 3) {
+    let x = 0, y = 0, z = 0; for (let k = i; k < i + 3; k++) { x += p.getX(k) / 3; y += p.getY(k) / 3; z += p.getZ(k) / 3; }
+    const h = Math.sin(Math.round(x / 3) * 12.9898 + Math.round(y / 5) * 78.233 + Math.round(z / 3) * 37.719) * 43758.5453, on = h - Math.floor(h) < 0.34 ? 1 : 0.04;
+    for (let k = i; k < i + 3; k++) { a[k * 3] = 0.95 * on; a[k * 3 + 1] = 0.62 * on; a[k * 3 + 2] = 0.26 * on; }
+  }
+  g.setAttribute('aNight', new THREE.BufferAttribute(a, 3)); return g;
+}
+// the Old Secretariat's two verandahs at dusk (the user's photograph): the wall behind them washed yellow by the lamps
+const BEHIND: [number, number][] = [[-44, 7.5], [-36, 8.7], [-28, 9.4], [-20, 10.4], [-12, 12.9], [-4, 13.9], [4, 14.9], [12, 17.2], [17, 17.6], [21, 15.8], [29, 13.2]];   // where that wall runs: metres east, north
+function verandah(g: THREE.BufferGeometry): [THREE.BufferGeometry, THREE.BufferGeometry | null] {
+  if (g.index) g = g.toNonIndexed();
+  const p = g.attributes.position, c = g.attributes.color, lit: number[] = [], rest: number[] = [], night: number[] = [];
+  for (let i = 0; i + 2 < p.count; i += 3) {
+    const x = (p.getX(i) + p.getX(i + 1) + p.getX(i + 2)) / 3, y = (p.getY(i) + p.getY(i + 1) + p.getY(i + 2)) / 3, n = -(p.getZ(i) + p.getZ(i + 1) + p.getZ(i + 2)) / 3;
+    const lamp = c.getX(i) > 0.95 && c.getZ(i) > 0.3 && c.getZ(i) < 0.42; let on = lamp;
+    if (!lamp && x > -42 && x < 29 && y > -0.2 && y < 7.8) { let k = 1; while (k < BEHIND.length - 1 && x > BEHIND[k][0]) k++; const [a, b] = [BEHIND[k - 1], BEHIND[k]], w = b[1] * (x - a[0]) / (b[0] - a[0]) + a[1] * (b[0] - x) / (b[0] - a[0]); on = Math.abs(n - w) < 1.1; }
+    for (let k = i; k < i + 3; k++) { (on ? lit : rest).push(k); if (on) { const Y = p.getY(k), up = (Y > 3.9 ? Y - 3.9 : Y) / 3.7, q = lamp ? 1.6 : 0.3 + 0.45 * Math.max(0, up); night.push((lamp ? 1 : c.getX(k)) * q, (lamp ? 0.8 : c.getY(k) * 0.72) * q, (lamp ? 0.45 : c.getZ(k) * 0.3) * q); } }
+  }
+  const pick = (at: number[]) => { const o = new THREE.BufferGeometry(); for (const k of ['position', 'normal', 'color']) { const s = g.attributes[k]; if (!s) continue; const a = new Float32Array(at.length * 3); at.forEach((v, i) => { a[i * 3] = s.getX(v); a[i * 3 + 1] = s.getY(v); a[i * 3 + 2] = s.getZ(v); }); o.setAttribute(k, new THREE.BufferAttribute(a, 3)); } return o; };
+  if (!lit.length) return [g, null];
+  const l = pick(lit); l.setAttribute('aNight', new THREE.Float32BufferAttribute(night, 3)); return [pick(rest), l];
+}
 async function loadOne(name: ModelName): Promise<THREE.Group> {
   const gltf = await new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/${name}.glb`);
   gltf.scene.updateMatrixWorld(true);
@@ -50,7 +82,7 @@ async function loadOne(name: ModelName): Promise<THREE.Group> {
     }
   });
   // every part painted with its material's colour and merged into ONE mesh: a model costs one draw call, not twenty
-  const out = new THREE.Group(), painted: THREE.BufferGeometry[] = [], glowing: THREE.BufferGeometry[] = [], cards: THREE.Mesh[] = [];
+  const out = new THREE.Group(), painted: THREE.BufferGeometry[] = [], glowing: THREE.BufferGeometry[] = [], panes: THREE.BufferGeometry[] = [], cards: THREE.Mesh[] = [];
   for (const [mat, geos] of byMat) {
     const merged = mergeGeometries(geos); if (!merged) continue;
     const map = cutoutMap(mat);
@@ -62,12 +94,16 @@ async function loadOne(name: ModelName): Promise<THREE.Group> {
     const src = mat as THREE.MeshStandardMaterial, glow = (src.emissiveIntensity ?? 0) > 0.5 && src.emissive && src.emissive.getHex() !== 0;
     const c = glow ? src.emissive : src.color, n = merged.attributes.position.count, a = new Float32Array(n * 3), own = merged.attributes.color;
     for (let i = 0; i < n; i++) { if (own && !glow) { a[i * 3] = own.getX(i); a[i * 3 + 1] = own.getY(i); a[i * 3 + 2] = own.getZ(i); } else { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; } }
+    if (EARTHY[name] && !glow) for (let i = 0; i < n * 3; i += 3) { const r = a[i], g = a[i + 1], b = a[i + 2]; if (r > g * 1.35) { const l = 0.2126 * r + 0.7152 * g + 0.0722 * b, walk = name === 'aguadalower' && r > 0.4, s = walk ? 0.78 : EARTHY[name][0], k = walk ? 0.8 : EARTHY[name][1]; a[i] = (l + (r - l) * s) * k; a[i + 1] = (l + (g - l) * s) * k; a[i + 2] = (l + (b - l) * s) * k; } }   // (the bare earth of the walks stays redder)
     merged.setAttribute('color', new THREE.BufferAttribute(a, 3));
     for (const k of Object.keys(merged.attributes)) if (!['position', 'normal', 'color'].includes(k)) merged.deleteAttribute(k);
-    (glow ? glowing : painted).push(merged);
+    (glow ? glowing : isPane(src.color) ? panes : painted).push(merged);
   }
-  if (painted.length) { const m = new THREE.Mesh(mergeGeometries(painted)!, clearModel(new THREE.MeshLambertMaterial({ vertexColors: true }), name === 'church' ? 0.5 : 0)); m.castShadow = true; out.add(m); }
+  let walls = painted.length ? mergeGeometries(painted)! : null;
+  if (walls && name === 'secretariat') { const [rest, lit] = verandah(walls); walls = rest; if (lit) { const m = new THREE.Mesh(lit, glowMaterial()); m.castShadow = true; out.add(m); } }
+  if (walls) { const m = new THREE.Mesh(walls, clearModel(new THREE.MeshLambertMaterial({ vertexColors: true }), FLOOD[name] ?? 0, !WHITE.has(name))); m.castShadow = true; out.add(m); }
   if (glowing.length) out.add(new THREE.Mesh(mergeGeometries(glowing)!, new THREE.MeshBasicMaterial({ vertexColors: true })));
+  if (panes.length) out.add(new THREE.Mesh(litPanes(mergeGeometries(panes)!), glowMaterial()));
   for (const c of cards) { c.castShadow = true; c.userData.cards = true; out.add(c); }
   return out;
 }
