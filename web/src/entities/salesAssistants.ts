@@ -13,11 +13,13 @@ const OUTFITS: Pick<Cast, 'outfit' | 'top' | 'bottom' | 'hair' | 'skin'>[] = [
   { outfit: 'sari', top: 0x3a9a5a, bottom: 0x3a9a5a, hair: 'bun', skin: 2 }, { outfit: 'tee', top: 0xd8443a, bottom: 0x2b2b33, hair: 'black', skin: 1 },
 ];
 
-function pitch(s: Shop): string[] {
-  const n = s.name, k = s.kind.toLowerCase();
+/** (no real business's name: 'our shop', 'our place') */
+function pitch(s: Shop): string[] { return calls(s).map(l => l.replace(/([.!?] )our/g, '$1Our')); }
+function calls(s: Shop): string[] {
+  const k = s.kind.toLowerCase(), was = s.was.toLowerCase(), n = /restaurant|food|cafe|bar$|pub/.test(k) ? 'our place' : 'our shop';
   if (/restaurant|fast_food|food/.test(k)) return [`Patrão, patrão! Come, come, fish thali ready at ${n}! Fresh rawa fry, today only!`, `Hungry, patrao? ${n}, best xacuti in Panjim, ask anybody!`, `Patrão! Prawn curry rice, sol kadi free! Come inside ${n}, AC also there.`];
-  if (/hair|beauty|salon|barber/.test(k + ' ' + n.toLowerCase())) return [`Haircut, patrão? Two minutes only! New Bombay style at ${n}!`, `Shave, massage, hair colour, everything at ${n}, patrão!`, `Patrão, look at your hair, men! Come, come, ${n}!`];
-  if (/sweet|mithai|pastry/.test(k + ' ' + n.toLowerCase())) return [`Patrão, fresh jalebi, hot hot! ${n}!`, `Kaju barfi, pedha, laddoo, take for the family! ${n}!`, `Sweets for the feast, patrão? ${n}, best in town!`];
+  if (/hair|beauty|salon|barber/.test(k + ' ' + was)) return [`Haircut, patrão? Two minutes only! New Bombay style at ${n}!`, `Shave, massage, hair colour, everything at ${n}, patrão!`, `Patrão, look at your hair, men! Come, come, ${n}!`];
+  if (/sweet|mithai|pastry/.test(k + ' ' + was)) return [`Patrão, fresh jalebi, hot hot! ${n}!`, `Kaju barfi, pedha, laddoo, take for the family! ${n}!`, `Sweets for the feast, patrão? ${n}, best in town!`];
   if (/cafe|bakery|confectionery/.test(k)) return [`Patrão, hot poee, hot hot! ${n}, just out of the oven!`, `Bebinca, dodol, patties! Come, come, ${n}, taste and see!`, `Chai and a bun, only twenty rupees, patrão! ${n}!`];
   if (/bar|pub|liquor|wine/.test(k)) return [`Patrão! Cold beer, cold cold! ${n}, happy hours now!`, `Feni, patrão, the real one from the village! ${n}!`, `Come, sit, patrão, cricket on the big TV at ${n}!`];
   if (/cloth|fashion|boutique|shoes|jewel/.test(k)) return [`Patrão, patrão, come inside! Today fifty percent off at ${n}!`, `Beach shirts, kaftans, everything! ${n}, best price for you, patrao.`, `Only looking, patrão? Looking is free! ${n}!`];
@@ -33,14 +35,14 @@ export class SalesAssistants {
     private offRoad: (x: number, z: number) => boolean, private ground: (x: number, z: number) => number, ads: { place?: string; pitch?: string[] }[] = []) {
     const hash = (s: string) => [...s].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 7);
     for (const s of shops) {
-      const ad = ads.find(a => a.pitch?.length && a.place?.toLowerCase() === s.name.toLowerCase());
-      if (!ad && hash(s.name) % 4 !== 0) continue;   // most shops just get on with business
+      const ad = ads.find(a => a.pitch?.length && a.place?.toLowerCase() === s.was.toLowerCase());
+      if (!ad && hash(s.was) % 4 !== 0) continue;   // most shops just get on with business
       // stand at the shop's front, on open ground off the road
       let spot: { x: number; z: number } | null = null;
       for (let r = 3; r < 16 && !spot; r += 1.5) for (let a = 0; a < 6.28 && !spot; a += 0.6) { const x = s.x + Math.cos(a) * r, z = s.z + Math.sin(a) * r; if (this.offRoad(x, z)) spot = { x, z }; }
       if (!spot) continue;
-      const h = hash(s.name), o = OUTFITS[h % OUTFITS.length];
-      const cast: Cast = { name: `Sales assistant at ${s.name}`, job: `calls people into ${s.name}`, ...o, prop: 'none', hint: 'chatty', lines: [] };
+      const h = hash(s.was), o = OUTFITS[h % OUTFITS.length];
+      const cast: Cast = { name: 'Sales assistant', job: 'calls people in from the street', ...o, prop: 'none', hint: 'chatty', lines: [] };
       this.list.push({ shop: s, ...spot, cast, obj: null, said: -99, lines: ad?.pitch ?? pitch(s) });
     }
   }

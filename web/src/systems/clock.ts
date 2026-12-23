@@ -74,7 +74,8 @@ export class Clock {
     ])!;
     const tubeGeo = mergeGeometries([
       new THREE.CylinderGeometry(0.16, 0.26, 9, 6).translate(0, 4.5, 0),                      // the concrete pole
-      new THREE.CylinderGeometry(0.07, 0.07, 2.8, 5).rotateZ(Math.PI / 2 - 0.25).translate(1.3, 9.2, 0),   // the arm, rising a little
+      new THREE.CylinderGeometry(0.2, 0.2, 0.22, 6).translate(0, 8.8, 0),                    // the clamp that holds the arm
+      new THREE.CylinderGeometry(0.06, 0.075, 2.56, 6).rotateZ(-1.308).translate(1.22, 9.13, 0),   // the arm: from the clamp out and up to the lamp (it sloped the other way, touching neither)
       new THREE.BoxGeometry(0.5, 0.18, 1.5).translate(2.5, 9.45, 0),                          // the fixture's cover
     ])!;
     const add = (geo: THREE.BufferGeometry, color: number, list: THREE.Matrix4[]) => { const im = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color }), list.length); list.forEach((m, i) => im.setMatrixAt(i, m)); im.castShadow = true; this.lamps.add(im); };

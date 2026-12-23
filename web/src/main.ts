@@ -255,8 +255,6 @@ async function start() {
   if (sand.length) d.places.push(['Miramar', sand.reduce((a, q) => a + q[0], 0) / sand.length / T, sand.reduce((a, q) => a + q[1], 0) / sand.length / T]);
   // Dona Paula lies past the map's southern edge: its land is walkable, and the pilots go there
   if (home) { shiftDP(((d.ox ?? 90) - 90) * T, (d.oy ?? 0) * T); move.extra.push(donaPaulaLand); }   // Dona Paula's jetty, out over the water (on the home map only)
-  // the famous places to eat also in the Places guide
-  for (const s of shops.list) if (s.famous) d.places.push([s.name, s.x / T, s.z / T]);
   const dangerEl = document.createElement('div'); dangerEl.id = 'danger'; dangerEl.style.display = 'none';
   dangerEl.innerHTML = '<div class="arr">➤</div><div class="txt"></div>'; document.body.appendChild(dangerEl);
   const dangerArrow = dangerEl.querySelector('.arr') as HTMLElement, dangerTxt = dangerEl.querySelector('.txt') as HTMLElement;
@@ -326,7 +324,7 @@ async function start() {
   // which town the child is in: the nearest of the towns on the map
   const TOWNS: Record<string, string> = { 'Panaji': 'Panjim', 'Church Square': 'Panjim', 'Fontainhas': 'Panjim', 'Panjim Bazaar': 'Panjim', 'Campal': 'Panjim', 'Altinho': 'Panjim', 'Patto': 'Panjim', 'Miramar': 'Miramar', 'Caranzalem': 'Caranzalem', 'Dona Paula': 'Dona Paula', 'Taleigao': 'Taleigao', 'Goa University': 'Taleigao', 'Old Goa': 'Old Goa', 'Sinquerim': 'Sinquerim', 'Fort Aguada': 'Sinquerim', 'Kingfisher Villa': 'Sinquerim', 'Ribandar': 'Ribandar', 'Betim': 'Betim', 'Porvorim': 'Porvorim', "Tito's Lane": 'Baga' };
   const townAnchors = [...d.places.filter(q => TOWNS[q[0]]).map(q => ({ t: TOWNS[q[0]], x: q[1] * T, z: q[2] * T })), ...beachesOn(d).map(b => ({ t: b.name, x: b.x, z: b.z }))];
-  const shopNamed = new Set(shops.list.map(sh => sh.name));   // never a business's name as the town
+  const shopNamed = new Set(shops.list.map(sh => sh.was));   // never a business's name as the town
   if (!home) townAnchors.push(...d.places.filter(q => !shopNamed.has(q[0])).slice(0, 40).map(q => ({ t: q[0], x: q[1] * T, z: q[2] * T })));   // a piece of Goa: its own towns and villages (the biggest first)
   const townEl = document.getElementById('town')!;
   for (const id of ['mapBtn', 'town']) document.getElementById(id)!.addEventListener('click', e => { (e.currentTarget as HTMLElement).blur(); if (!map.isBig) { map.focus(px, pz, 110); } });
@@ -403,7 +401,7 @@ async function start() {
   // the little plane: take off from anywhere, fly over Goa, land wherever there is open ground
   const plane = new Plane(); scene.add(plane.obj, plane.pool);
   const flyBtn = document.getElementById('bFly')!;
-  const shopNames = new Set(shops.list.map(sh => sh.name));   // no business names in what the game says (places and areas only)
+  const shopNames = new Set(shops.list.map(sh => sh.was));   // no business names in what the game says (places and areas only)
   const nearestPlace = (x: number, z: number) => { if (!inPiece(x, z) && nbrs) return nbrs.placeNear(x, z) || nbrs.pieceAt(x, z)?.p.name || 'here'; let best = 'here', bd = 1e9; for (const q of d.places) { if (shopNames.has(q[0])) continue; const dd = Math.hypot(q[1] * T - x, q[2] * T - z); if (dd < bd) { bd = dd; best = q[0]; } } return best; };
   plane.onLanded = (x, z) => {
     // (landed on another piece of Goa: it is all one Goa now, so you simply walk on from there)
@@ -1272,7 +1270,7 @@ async function start() {
           const k = w === W0 ? '' : w.key, ww = w.quests.waiting, gx = wx, gz = wz, at = (o: { x: number; z: number }) => ({ x: o.x + gx, z: o.z + gz });
           ww.forEach((q, i) => add(k + 'q' + i, q.at!.x, q.at!.z, '!', 'Help', () => go(q.at!.x, q.at!.z, () => talk(at(q.at!))), 3.6));
           for (const p of w.people.list) if (p.phase !== 'home' && !ww.some(q => Math.hypot(q.at!.x - p.x, q.at!.z - p.z) < 3)) add(k + 'p' + p.c.name, p.x, p.z, '💬', p.c.name.split(' ')[0].replace(/^(Mrs?\.|Mr\.|Fr\.|Dr\.)$/, p.c.name.split(' ')[1] ?? ''), () => go(p.x, p.z, () => talk(at(p))), 3.2);
-          for (const t of w.assistants.list) add(k + 't' + t.shop.name, t.x, t.z, '₹', 'Deals', () => go(t.x, t.z, () => talk(at(t))), 3.2);
+          for (const t of w.assistants.list) add(k + 't' + t.shop.was, t.x, t.z, '₹', 'Deals', () => go(t.x, t.z, () => talk(at(t))), 3.2);
           for (const a of w.pets.list) if (a !== w.pets.mine) add(k + 'a' + a.hx + ',' + a.hz, a.x, a.z, '🍪', a.kind === 'dog' ? 'Feed' : 'Cat', () => go(a.x, a.z, () => talk(at(a))), 1.3);
           for (const p of w.people.list) if (p.phase === 'work' && foodOf(p.c.job).length) add(k + 'f' + p.c.name, p.x + 0.8, p.z, '🍛', 'Eat', () => go(p.x, p.z, () => eat(p.c.job, p.c.name.split(' ')[0])), 3.9);
           for (const s of w.shops.list) if (/cafe|restaurant|fast_food|bakery/.test(s.kind)) add(k + 's' + s.x + s.z, s.x, s.z, '🍛', s.kind === 'bakery' ? 'Bakery' : 'Café', () => go(s.x, s.z, () => eat(s.kind === 'bakery' ? 'bakery' : 'cafe', '')), 4.5);
