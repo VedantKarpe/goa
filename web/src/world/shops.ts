@@ -1,17 +1,29 @@
-// Panjim's shops from OpenStreetMap: a coloured signboard over each named shop's door, turned to its street, and for
-// the famous places to eat (Ritz Classic, Viva Panjim, Venite, Cafe Bhonsle...) a big name board you can read from
-// down the street. Walk near a shop and its name shows.
+// Panjim's shops from OpenStreetMap: a coloured signboard over each shop's door, turned to its street, and for the
+// well-known places to eat a big board you can read from down the street. Walk near a shop and what it sells shows.
+// Never a real business's name: only what kind of shop it is.
 import * as THREE from 'three';
 import { T, type PanjimData, type Ground } from './data';
 import type { Seg } from './roads';
 
 const KIND: Record<string, number> = { clothes: 0x2f7fc1, jewelry: 0xd8a62a, supermarket: 0x2c9a52, general: 0x2c9a52, bakery: 0xc8642a, electronics: 0x5a4ab0, mobile_phone: 0x5a4ab0, wine: 0x8a2a4a, travel_agency: 0x18a0a0, nuts: 0xb07a3a };
 
-export interface Shop { name: string; kind: string; x: number; z: number; famous: boolean }
+/** What a shop is called in the game, by what it sells. */
+const PLAIN: Record<string, string> = { clothes: 'Cloth House', jewelry: 'Jewellers', supermarket: 'Supermarket', convenience: 'General Store', general: 'General Store', yes: 'Shop', kiosk: 'Corner Shop', electronics: 'Electronics', electrical: 'Electricals',
+  hairdresser: 'Barber', beauty: 'Beauty Parlour', cosmetics: 'Cosmetics', travel_agency: 'Travel Agent', ticket: 'Tickets', mobile_phone: 'Mobile Phones', car: 'Car Showroom', car_repair: 'Garage', car_parts: 'Motor Parts', motorcycle: 'Bikes and Scooters', motorcycle_repair: 'Bike Garage',
+  wine: 'Wine Shop', alcohol: 'Wine Shop', beverages: 'Cold Drinks', copyshop: 'Xerox', gift: 'Gift Shop', greengrocer: 'Fruit and Vegetables', confectionery: 'Sweets', pastry: 'Cake Shop', bakery: 'Bakery', nuts: 'Cashews', computer: 'Computers', tyres: 'Tyres', tailor: 'Tailor', shoes: 'Shoes', optician: 'Optician',
+  laundry: 'Laundry', butcher: 'Butcher', chemist: 'Medical Store', books: 'Bookshop', houseware: 'Household Goods', florist: 'Flowers', gas: 'Gas Agency', photo: 'Photo Studio', wholesale: 'Wholesale', dairy: 'Dairy', bag: 'Bags', toys: 'Toys', restaurant: 'Restaurant', cafe: 'Café', fast_food: 'Snacks', bar: 'Bar' };
+const EATING = ['Fish Thali', 'Family Restaurant', 'Goan Food', 'Bar & Restaurant', 'Pure Veg', 'Restaurant'];
+function plain(kind: string, i: number): string {
+  if (kind === 'restaurant') return EATING[i % EATING.length];
+  if (PLAIN[kind]) return PLAIN[kind]; const w = kind.replace(/_/g, ' ').trim(); return w ? w[0].toUpperCase() + w.slice(1) + ' Shop' : 'Shop';
+}
+
+/** `name`: what the game shows. `was`: the map's own name for it, to match listings and tell shops from places, never shown. */
+export interface Shop { name: string; was: string; kind: string; x: number; z: number; famous: boolean }
 
 export function buildShops(d: PanjimData, g: Ground, segs: Seg[]): { group: THREE.Group; list: Shop[] } {
   const group = new THREE.Group(); group.name = 'shops';
-  const list: Shop[] = (d.shops ?? []).map(([name, kind, x, y, f]) => ({ name, kind, x: x * T, z: y * T, famous: !!f }));
+  const list: Shop[] = (d.shops ?? []).map(([was, kind, x, y, f], i) => ({ name: plain(kind, i), was, kind, x: x * T, z: y * T, famous: !!f }));
   const boards: THREE.Matrix4[] = [], cols: THREE.Color[] = [];
   // the streets by squares of C metres, so each shop looks only at the streets round it (looking at every street for every
   // shop took a second in Panjim)
@@ -44,7 +56,7 @@ export function buildShops(d: PanjimData, g: Ground, segs: Seg[]): { group: THRE
     s.x = x; s.z = z;
     if (s.famous) { group.add(nameBoard(s.name, x, y, z, ang)); continue; }
     boards.push(new THREE.Matrix4().compose(new THREE.Vector3(x, y + 3.6, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), ang), new THREE.Vector3(1, 1, 1)));
-    cols.push(new THREE.Color(KIND[s.kind] ?? [0xd0342c, 0x2f7fc1, 0x2c9a52, 0xd8a62a][s.name.length % 4]));
+    cols.push(new THREE.Color(KIND[s.kind] ?? [0xd0342c, 0x2f7fc1, 0x2c9a52, 0xd8a62a][s.was.length % 4]));
   }
   const im = new THREE.InstancedMesh(new THREE.BoxGeometry(2.8, 0.9, 0.15), new THREE.MeshLambertMaterial({ color: 0xffffff }), Math.max(1, boards.length));
   im.count = boards.length;

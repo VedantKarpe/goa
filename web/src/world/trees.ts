@@ -3,15 +3,31 @@
 import { jungleOf, roadClear } from './patch'; import { openGround } from '../areas/oldgoaSites';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { LEAFY, limb } from './aaa';
 import { Ground, T, type PanjimData } from './data';
 import type { BuildingIndex, Building } from './buildings';
 import type { StreetIndex } from './roads';
 import { NEW_LOOK, REAL, CLEAR } from './look';
-import { leaves } from './leaves';
+import { leaves, shrub } from './leaves';
 import { modelGeo, modelCards } from './models';
 import { seaDistance, BEACH_WIDTH } from './beachSand';
 import { hasCountry, saltAt, farmAt, saltScenery, saltHeapGeo, saltBunds } from './country';
 import { kulaAt } from './kula';   // [kula hook]
+
+/** Merged; in the realistic pilot the leaf sprays carry texture coordinates, so everything merged with them gets some too. */
+function mg(parts: THREE.BufferGeometry[]): THREE.BufferGeometry | null {
+  const leafy = LEAFY && parts.some(p => p.userData.leafUv || p.attributes.uv);
+  if (leafy) for (const p of parts) if (!p.attributes.uv) p.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(p.attributes.position.count * 2), 2));
+  const g = mergeGeometries(parts); if (g && leafy) g.userData.leafUv = true; return g;
+}
+/** (the realistic pilot) A trunk with a flared foot, and limbs curving from its fork into each clump of the crown. */
+function wood(h: number, r0: number, r1: number, ends: [number, number, number][], hex: number): THREE.BufferGeometry[] {
+  const near = DET === 1 && !FAR, t = (g: THREE.BufferGeometry) => tinted(g, hex).toNonIndexed(), out = [t(limb([0, -0.1, 0], [r1 * 0.5, h, r1 * 0.3], r0, r1, 0, near ? 10 : 6, near ? 6 : 3))];
+  if (near) for (let k = 0; k < 5; k++) { const a = k * 1.257 + 0.3; out.push(t(limb([Math.cos(a) * r0 * 1.7, -0.12, Math.sin(a) * r0 * 1.7], [Math.cos(a) * r0 * 0.45, h * 0.24, Math.sin(a) * r0 * 0.45], r0 * 0.24, r0 * 0.3, -h * 0.05, 5, 3))); }   // the roots' buttresses
+  ends.forEach(([x, y, z], k) => { const from = h * (0.78 + 0.05 * (k % 5)); out.push(t(limb([r1 * 0.4, from, r1 * 0.2], [x * 0.92, y, z * 0.92], r1 * (0.62 - 0.05 * (k % 4)), r1 * 0.12, Math.max(0.2, (y - from) * 0.12), near ? 7 : 4, near ? 5 : 2)));
+    if (near) for (const s of [-1, 1]) out.push(t(limb([x * 0.55, from + (y - from) * 0.62, z * 0.55], [x * 0.9 - z * 0.3 * s, y + 0.5, z * 0.9 + x * 0.3 * s], r1 * 0.2, r1 * 0.05, 0.2, 5, 2))); });
+  return out;
+}
 
 function tinted(geo: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
   const c = new THREE.Color(hex), n = geo.attributes.position.count, a = new Float32Array(n * 3);
@@ -22,7 +38,7 @@ function tinted(geo: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
 function treeGeo(trunkH: number, crownR: number, crown: number): THREE.BufferGeometry {
   const trunk = tinted(new THREE.CylinderGeometry(0.35, 0.5, trunkH, 6).translate(0, trunkH / 2, 0), 0x6b4a2e);
   const top = tinted(new THREE.IcosahedronGeometry(crownR, 0).translate(0, trunkH + crownR * 0.6, 0), crown);
-  return mergeGeometries([trunk.toNonIndexed(), top.toNonIndexed()])!;
+  return mg([trunk.toNonIndexed(), top.toNonIndexed()])!;
 }
 
 /** A coconut palm: a slender trunk leaning and curving up, a crown of long drooping fronds, a few coconuts. */
@@ -41,7 +57,7 @@ function palmGeo(): THREE.BufferGeometry {
     parts.push(tinted(fr, k % 2 ? 0x4f8a3a : 0x3f7a30).toNonIndexed());
   }
   for (let k = 0; k < 3; k++) parts.push(tinted(new THREE.SphereGeometry(0.3, 5, 4).translate(x + Math.cos(k * 2.1) * 0.35, y - 0.4, Math.sin(k * 2.1) * 0.35), 0x6b5a2a).toNonIndexed());
-  return mergeGeometries(parts)!;
+  return mg(parts)!;
 }
 
 /** The new look's broadleaf tree (mango, jackfruit, the woods on the Dona Paula hill): a forked trunk under a full,
@@ -101,22 +117,22 @@ function clump(r: number, x: number, y: number, z: number, hex: number, sy = 0.9
 }
 
 function leafyGeo(crown: number): THREE.BufferGeometry {
-  const parts = [tinted(new THREE.CylinderGeometry(0.35, 0.6, 4.5, 7).translate(0, 2.25, 0), 0x5a4030).toNonIndexed()];
-  for (const a of [0.4, 2.5, 4.4]) parts.push(tinted(new THREE.CylinderGeometry(0.18, 0.3, 3, 5).rotateZ(0.55).rotateY(a).translate(Math.cos(a) * 0.7, 5, -Math.sin(a) * 0.7), 0x5a4030).toNonIndexed());
+  const parts = LEAFY ? wood(4.6, 0.42, 0.27, [[2.4, 6.8, 0.9], [-2.2, 6.9, -1.0], [0.7, 6.6, -2.4], [-0.9, 9.0, 1.1], [-1.6, 6.5, 2.0]], 0x6e5c4a) : [tinted(new THREE.CylinderGeometry(0.35, 0.6, 4.5, 7).translate(0, 2.25, 0), 0x5a4030).toNonIndexed()];
+  if (!LEAFY) for (const a of [0.4, 2.5, 4.4]) parts.push(tinted(new THREE.CylinderGeometry(0.18, 0.3, 3, 5).rotateZ(0.55).rotateY(a).translate(Math.cos(a) * 0.7, 5, -Math.sin(a) * 0.7), 0x5a4030).toNonIndexed());
   const c = new THREE.Color(crown), dark = c.clone().multiplyScalar(0.78).getHex(), light = c.clone().lerp(new THREE.Color(0x9ac060), 0.25).getHex();
   const blobs: [number, number, number, number, number][] = [[0, 7.8, 0, 3.3, crown], [2.4, 6.8, 0.9, 2.6, dark], [-2.2, 6.9, -1.0, 2.7, crown], [0.7, 6.6, -2.4, 2.5, dark], [-0.9, 9.2, 1.1, 2.4, light], [-1.6, 6.5, 2.0, 2.3, crown], [1.8, 8.8, -0.8, 2.2, light]];
   for (const [x, y, z, r, col] of blobs) parts.push(clump(r, x, y, z, col));
-  return mergeGeometries(parts)!;
+  return mg(parts)!;
 }
 
 /** A mango tree: a short, thick trunk under a dense, dark, low dome of foliage (the commonest shade tree in a Goan yard). */
 function mangoGeo(): THREE.BufferGeometry {
-  const parts = [tinted(new THREE.CylinderGeometry(0.45, 0.75, 3.2, 7).translate(0, 1.6, 0), 0x4a3426).toNonIndexed()];
-  for (const a of [0.3, 2.2, 4.1]) parts.push(tinted(new THREE.CylinderGeometry(0.2, 0.36, 2.6, 5).rotateZ(0.7).rotateY(a).translate(Math.cos(a) * 0.8, 3.6, -Math.sin(a) * 0.8), 0x4a3426).toNonIndexed());
+  const parts = LEAFY ? wood(3.0, 0.5, 0.36, [[2.9, 5.4, 0.6], [-2.7, 5.5, -0.8], [0.6, 5.3, -2.9], [-0.8, 5.4, 2.8], [0.2, 7.6, 0.2]], 0x5e4c3c) : [tinted(new THREE.CylinderGeometry(0.45, 0.75, 3.2, 7).translate(0, 1.6, 0), 0x4a3426).toNonIndexed()];
+  if (!LEAFY) for (const a of [0.3, 2.2, 4.1]) parts.push(tinted(new THREE.CylinderGeometry(0.2, 0.36, 2.6, 5).rotateZ(0.7).rotateY(a).translate(Math.cos(a) * 0.8, 3.6, -Math.sin(a) * 0.8), 0x4a3426).toNonIndexed());
   const C = 0x2f5a26, D = 0x26491f, L = 0x3d6e2e;
   const blobs: [number, number, number, number, number][] = [[0, 6.6, 0, 3.4, C], [2.9, 5.4, 0.6, 2.6, D], [-2.7, 5.5, -0.8, 2.7, C], [0.6, 5.3, -2.9, 2.6, D], [-0.8, 5.4, 2.8, 2.6, C], [2.0, 6.8, -1.9, 2.3, L], [-1.9, 7.2, 1.6, 2.3, L], [0.4, 8.3, 0.3, 2.2, L], [2.2, 4.6, 2.3, 2.0, D]];
   for (const [x, y, z, r, col] of blobs) parts.push(clump(r, x, y, z, col));
-  return mergeGeometries(parts)!;
+  return mg(parts)!;
 }
 
 /** A mangrove: a low, spreading bush of glossy dark-green clumps standing on arching stilt roots over the mud. */
@@ -127,7 +143,7 @@ function mangroveGeo(): THREE.BufferGeometry {
   const C = 0x3f6e34, D = 0x335c2c, L = 0x4f8040;
   for (const [x, y, z, r, col] of [[0, 2.6, 0, 1.5, C], [1.3, 2.3, 0.4, 1.1, D], [-1.2, 2.3, -0.5, 1.15, C], [0.3, 2.2, -1.3, 1.05, D], [-0.4, 2.2, 1.3, 1.1, L], [0.2, 3.2, 0.2, 1.0, L]] as [number, number, number, number, number][])
     parts.push(clump(r, x, y, z, col, 0.75));
-  return mergeGeometries(parts)!;
+  return mg(parts)!;
 }
 
 /** A banyan: several trunks and hanging aerial roots under a wide, flat, spreading crown (by temples, in old squares). */
@@ -138,7 +154,7 @@ function banyanGeo(): THREE.BufferGeometry {
   for (const a of [0, 1.6, 3.1, 4.7]) parts.push(tinted(new THREE.CylinderGeometry(0.3, 0.5, 6, 5).rotateZ(1.1).rotateY(a).translate(Math.cos(a) * 2.6, 6.2, -Math.sin(a) * 2.6), B).toNonIndexed());   // spreading limbs
   const C = 0x3a6a2c, D = 0x2e5624, L = 0x4c7e36;
   for (let k = 0; k < 13; k++) { const a = k * 2.399, d = k === 0 ? 0 : 2.5 + (k % 3) * 2.4; parts.push(clump(2.6 + (k % 2) * 0.6, Math.cos(a) * d, 8.2 + (k % 3) * 0.6 - d * 0.08, Math.sin(a) * d, k % 3 === 0 ? D : k % 3 === 1 ? C : L)); }
-  return mergeGeometries(parts)!;
+  return mg(parts)!;
 }
 
 /** The new look's coconut palm: a curving ringed trunk and a crown of arching fronds, each a strip of leaflets that
@@ -163,7 +179,7 @@ function palm2Geo(lv: 0 | 1 | 2 = 2): THREE.BufferGeometry {   // lv 2: up close
     }
   }
   if (lv === 2) for (let k = 0; k < 4; k++) parts.push(tinted(new THREE.SphereGeometry(0.28, 6, 5).translate(x + Math.cos(k * 1.6) * 0.32, y - 0.35, Math.sin(k * 1.6) * 0.32), 0x7a6a2a).toNonIndexed());
-  return mergeGeometries(parts)!;
+  return mg(parts)!;
 }
 
 /** The coconut palm in its three makes (as both() gives the other trees): it was a thousand faces wherever it stood. */
@@ -209,7 +225,7 @@ function casuarinaGeo(lv: 0 | 1 | 2 = 2): THREE.BufferGeometry {
   tufts(tx + 0.2, ty + 0.3, 0, lv === 0 ? 1.8 : 1.2, lv === 2 ? 5 : 3, 9);
   if (lv === 0) { const [mx, my] = at(0.78); tufts(mx + 0.4, my, 0.3, 1.5, 3, 11); }
   DET = det;
-  return mergeGeometries(parts)!;
+  return mg(parts)!;
 }
 function casuarinaLevels(): THREE.BufferGeometry { const lo = casuarinaGeo(1); lo.userData.hi = casuarinaGeo(2); lo.userData.far = casuarinaGeo(0); return lo; }
 /** The casuarina modelled in Blender (assets/plants/casuarina) at its three detail levels: one tree for the whole belt
@@ -250,38 +266,39 @@ function duneGeo(): THREE.BufferGeometry {
     }
     g.setAttribute('color', new THREE.BufferAttribute(a, 3)); g.deleteAttribute('uv'); return g;
   };
-  return mergeGeometries([mound(1.6, 0, 0, 0x55803a), mound(1.2, 1.4, 0.6, 0x5f8a40), mound(1.1, -1.2, -0.5, 0x4c7634)])!;
+  return mg([mound(1.6, 0, 0, 0x55803a), mound(1.2, 1.4, 0.6, 0x5f8a40), mound(1.1, -1.2, -0.5, 0x4c7634)])!;
 }
 
 /** A flowering bush: bougainvillea pink or hibiscus red over green. */
 function bushGeo(): THREE.BufferGeometry {
-  if (CLEAR) return mergeGeometries([leaves(1.0, 0, 0.75, 0, 0x4a7032, 70, 0.3, 3, 0.8, 0.2, 0xc83a78), leaves(0.7, 0.8, 0.55, 0.3, 0x5a7a36, 40, 0.28, 9, 0.8, 0.15, 0xc83a78)])!;
+  if (LEAFY) return shrub(1.25, 3, 130, 0.21, 0.24, 0xc83a78, 0x46662e);
+  if (CLEAR) return mg([leaves(1.0, 0, 0.75, 0, 0x4a7032, 70, 0.3, 3, 0.8, 0.2, 0xc83a78), leaves(0.7, 0.8, 0.55, 0.3, 0x5a7a36, 40, 0.28, 9, 0.8, 0.15, 0xc83a78)])!;
   const g1 = tinted(new THREE.IcosahedronGeometry(1.3, 0).scale(1.2, 0.8, 1.2).translate(0, 0.9, 0), 0x3f7030).toNonIndexed();
   const g2 = tinted(new THREE.IcosahedronGeometry(0.8, 0).translate(0.5, 1.4, 0.3), 0xd8407a).toNonIndexed();
-  return mergeGeometries([g1, g2])!;
+  return mg([g1, g2])!;
 }
 
 /** A rain tree, as on Panjim's avenues: a thick dark trunk forking into a broad, spreading, flat-topped canopy. */
 function rainTreeGeo(crown: number, bloom: number): THREE.BufferGeometry {
-  const parts = [tinted(new THREE.CylinderGeometry(0.7, 1.1, 7, 7).translate(0, 3.5, 0), 0x4a3a2c).toNonIndexed()];
-  for (const a of [0.6, 2.7, 4.6]) parts.push(tinted(new THREE.CylinderGeometry(0.35, 0.55, 5, 6).rotateZ(0.7).rotateY(a).translate(Math.cos(a) * 1.4, 8, -Math.sin(a) * 1.4), 0x4a3a2c).toNonIndexed());
+  const parts = LEAFY ? wood(5.6, 0.62, 0.42, Array.from({ length: 9 }, (_, i): [number, number, number] => { const k = i + 1, a = k * 2.399, dd = 2.4 + (k % 4) * 1.7; return [Math.cos(a) * dd, 10.4 + (k % 3) * 0.5 - dd * 0.12, Math.sin(a) * dd]; }), 0x64564a) : [tinted(new THREE.CylinderGeometry(0.7, 1.1, 7, 7).translate(0, 3.5, 0), 0x4a3a2c).toNonIndexed()];
+  if (!LEAFY) for (const a of [0.6, 2.7, 4.6]) parts.push(tinted(new THREE.CylinderGeometry(0.35, 0.55, 5, 6).rotateZ(0.7).rotateY(a).translate(Math.cos(a) * 1.4, 8, -Math.sin(a) * 1.4), 0x4a3a2c).toNonIndexed());
   if (CLEAR) {   // the same umbrella; a gulmohar's flowers scattered over all of it
     bloomShare = bloom === 0xe0482a ? 0.42 : 0; for (let k = 0; k < 14; k++) { const a = k * 2.399, d = k === 0 ? 0 : 2.4 + (k % 4) * 1.7; parts.push(clump(2.5 + (k % 2) * 0.6, Math.cos(a) * d, 10.8 + (k % 3) * 0.5 - d * 0.12, Math.sin(a) * d, new THREE.Color(crown).multiplyScalar(k % 2 ? 1 : 0.85).getHex(), 0.72)); }
-    bloomShare = 0; return mergeGeometries(parts)!;
+    bloomShare = 0; return mg(parts)!;
   }
   if (REAL) {   // the rain tree's wide umbrella, as many leafy clumps (flowering ones mixed in on a gulmohar)
     for (let k = 0; k < 12; k++) { const a = k * 2.399, d = k === 0 ? 0 : 2.6 + (k % 3) * 2.0, col = bloom !== crown && k % 3 === 0 ? bloom : k % 2 ? crown : new THREE.Color(crown).multiplyScalar(0.82).getHex();
       parts.push(clump(3.0 + (k % 2) * 0.7, Math.cos(a) * d, 10.8 + (k % 3) * 0.5 - d * 0.12, Math.sin(a) * d, col, 0.7)); }
-    return mergeGeometries(parts)!;
+    return mg(parts)!;
   }
   const blobs: [number, number, number, number][] = [[0, 11, 0, 5.5], [4, 10.2, 1, 4.2], [-3.5, 10.4, -1.8, 4.4], [1, 10, -4, 4], [-1.5, 10.2, 3.8, 4.2]];
   blobs.forEach(([x, y, z, r], i) => parts.push(tinted(new THREE.IcosahedronGeometry(r, 1).scale(1.25, 0.6, 1.25).translate(x, y, z), i === 0 && bloom !== crown ? bloom : i % 2 ? crown : bloom).toNonIndexed()));
-  return mergeGeometries(parts)!;
+  return mg(parts)!;
 }
 
 /** A tulsi vrindavan: the square plinth in a Goan front yard, whitewashed with a painted band, the holy basil on top. */
 function tulsiGeo(): THREE.BufferGeometry {
-  return mergeGeometries([
+  return mg([
     tinted(new THREE.BoxGeometry(1.1, 0.25, 1.1).translate(0, 0.12, 0), 0xb8b0a0).toNonIndexed(),
     tinted(new THREE.BoxGeometry(0.8, 0.9, 0.8).translate(0, 0.7, 0), 0xf2ece0).toNonIndexed(),
     tinted(new THREE.BoxGeometry(0.84, 0.16, 0.84).translate(0, 0.62, 0), 0xc8402a).toNonIndexed(),
@@ -293,7 +310,7 @@ function tulsiGeo(): THREE.BufferGeometry {
 /** A scooter on its stand: a coloured body, a black seat, two small wheels and the handlebar. */
 function scooterGeo(col: number): THREE.BufferGeometry {
   const w = (x: number) => tinted(new THREE.CylinderGeometry(0.28, 0.28, 0.12, 10).rotateX(Math.PI / 2).translate(x, 0.28, 0), 0x1c1c1c).toNonIndexed();
-  return mergeGeometries([
+  return mg([
     w(-0.6), w(0.65),
     tinted(new THREE.BoxGeometry(1.1, 0.35, 0.42).translate(-0.15, 0.55, 0), col).toNonIndexed(),
     tinted(new THREE.BoxGeometry(0.55, 0.12, 0.36).translate(-0.3, 0.8, 0), 0x222222).toNonIndexed(),
@@ -308,7 +325,7 @@ function canoeGeo(band: number): THREE.BufferGeometry {
   const hull = new THREE.BoxGeometry(6.4, 0.75, 1.05, 8, 1, 1), hp = hull.attributes.position;
   for (let i = 0; i < hp.count; i++) { const x = hp.getX(i), t = Math.abs(x) / 3.2; hp.setZ(i, hp.getZ(i) * (1 - Math.pow(t, 3) * 0.85)); if (hp.getY(i) > 0) hp.setY(i, hp.getY(i) + t * t * 0.35); }
   hull.computeVertexNormals(); hull.translate(0, 0.42, 0);
-  return mergeGeometries([
+  return mg([
     tinted(hull, 0x3a2c22).toNonIndexed(),
     tinted(new THREE.BoxGeometry(5.2, 0.16, 1.1).translate(0, 0.72, 0), band).toNonIndexed(),
     tinted(new THREE.BoxGeometry(4.8, 0.06, 0.8).translate(0, 0.8, 0), 0x5a4636).toNonIndexed(),
@@ -526,7 +543,7 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
   if (REAL) {   // shade trees: mangoes and other broadleaves in the yards, and now and then a great banyan
     yield* place(both(() => leafyGeo(0x5c9038)), (yield* spots('G', 0.18)), [0.6, 1.0]); yield* place(both(() => mangoGeo()), (yield* spots('G', 0.15)), [0.6, 0.95]); yield* place(both(() => banyanGeo()), (yield* spots('G', 0.012)), [0.8, 1.1]); yield;
   } else { yield* place(NEW_LOOK ? leafyGeo(0x6ea442) : treeGeo(3.2, 3.0, 0x4f8a3c), (yield* spots('G', 0.35)), [0.6, 1.0]); yield; }
-  const tuft = mergeGeometries([0, 1, 2].map(k => tinted(new THREE.ConeGeometry(0.35, 1.4, 4).rotateZ((k - 1) * 0.35).translate((k - 1) * 0.3, 0.6, 0), k === 1 ? 0x5f9a3e : 0x4a8434).toNonIndexed()))!;
+  const tuft = mg([0, 1, 2].map(k => tinted(new THREE.ConeGeometry(0.35, 1.4, 4).rotateZ((k - 1) * 0.35).translate((k - 1) * 0.3, 0.6, 0), k === 1 ? 0x5f9a3e : 0x4a8434).toNonIndexed()))!;
   // grass: no outline and no shadow (there are tens of thousands), in its own group
   const grass = new THREE.Group(); grass.name = 'grass'; group.add(grass);
   const gl: [number, number][] = [];   // grass tufts read as little pyramids: left out for now

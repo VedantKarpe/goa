@@ -1,6 +1,7 @@
 // Rakhondar in three.js: Panjim from the map data, the child, the turning view, and the game: traffic and lifts,
 // townspeople, the day and its street lights, tasks from people, the minimap with fog of war.
 import * as THREE from 'three';
+import { AAA, aaaTick } from './world/aaa'; import { aaaCull, aaaDraw } from './world/aaaCull';
 import './world/shadowDepth';   // (first: each kind of mesh its own shadow material, before anything is made)
 import { CLEAR, STREET_DETAIL, detailView } from './world/look';
 import { loadPanjim, T, pieceKey } from './world/data';
@@ -111,7 +112,7 @@ async function start() {
   const app = document.getElementById('app')!;
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   // draw at least 1.5x the screen's pixels (2x on phones) so edges come out smooth
-  const basePR = LIGHT ? Math.min(1.5, devicePixelRatio) : Math.min(2, Math.max(1.5, devicePixelRatio));   // phones: a quarter of the pixels of 2x (they were getting hot)
+  const basePR = AAA ? devicePixelRatio : LIGHT ? Math.min(1.5, devicePixelRatio) : Math.min(2, Math.max(1.5, devicePixelRatio));   // phones: a quarter of the pixels of 2x (they were getting hot)
   renderer.setPixelRatio(basePR);
   let pixelMode = location.search.includes('pixel');   // ?pixel only: the button and the saved choice are gone (17 Dec 2026)
   const pixelPR = () => Math.min(1, 360 / Math.max(1, app.clientHeight));   // about 360 pixels from top to bottom, whatever the screen
@@ -256,8 +257,6 @@ async function start() {
   if (sand.length) d.places.push(['Miramar', sand.reduce((a, q) => a + q[0], 0) / sand.length / T, sand.reduce((a, q) => a + q[1], 0) / sand.length / T]);
   // Dona Paula lies past the map's southern edge: its land is walkable, and the pilots go there
   if (home) { shiftDP(((d.ox ?? 90) - 90) * T, (d.oy ?? 0) * T); move.extra.push(donaPaulaLand); }   // Dona Paula's jetty, out over the water (on the home map only)
-  // the famous places to eat also in the Places guide
-  for (const s of shops.list) if (s.famous) d.places.push([s.name, s.x / T, s.z / T]);
   const dangerEl = document.createElement('div'); dangerEl.id = 'danger'; dangerEl.style.display = 'none';
   dangerEl.innerHTML = '<div class="arr">➤</div><div class="txt"></div>'; document.body.appendChild(dangerEl);
   const dangerArrow = dangerEl.querySelector('.arr') as HTMLElement, dangerTxt = dangerEl.querySelector('.txt') as HTMLElement;
@@ -327,7 +326,7 @@ async function start() {
   // which town the child is in: the nearest of the towns on the map
   const TOWNS: Record<string, string> = { 'Panaji': 'Panjim', 'Church Square': 'Panjim', 'Fontainhas': 'Panjim', 'Panjim Bazaar': 'Panjim', 'Campal': 'Panjim', 'Altinho': 'Panjim', 'Patto': 'Panjim', 'Miramar': 'Miramar', 'Caranzalem': 'Caranzalem', 'Dona Paula': 'Dona Paula', 'Taleigao': 'Taleigao', 'Goa University': 'Taleigao', 'Old Goa': 'Old Goa', 'Sinquerim': 'Sinquerim', 'Fort Aguada': 'Sinquerim', 'Kingfisher Villa': 'Sinquerim', 'Ribandar': 'Ribandar', 'Betim': 'Betim', 'Porvorim': 'Porvorim', "Tito's Lane": 'Baga' };
   const townAnchors = [...d.places.filter(q => TOWNS[q[0]]).map(q => ({ t: TOWNS[q[0]], x: q[1] * T, z: q[2] * T })), ...beachesOn(d).map(b => ({ t: b.name, x: b.x, z: b.z }))];
-  const shopNamed = new Set(shops.list.map(sh => sh.name));   // never a business's name as the town
+  const shopNamed = new Set(shops.list.map(sh => sh.was));   // never a business's name as the town
   if (!home) townAnchors.push(...d.places.filter(q => !shopNamed.has(q[0])).slice(0, 40).map(q => ({ t: q[0], x: q[1] * T, z: q[2] * T })));   // a piece of Goa: its own towns and villages (the biggest first)
   const townEl = document.getElementById('town')!;
   for (const id of ['mapBtn', 'town']) document.getElementById(id)!.addEventListener('click', e => { (e.currentTarget as HTMLElement).blur(); if (!map.isBig) { map.focus(px, pz, 110); } });
@@ -404,7 +403,7 @@ async function start() {
   // the little plane: take off from anywhere, fly over Goa, land wherever there is open ground
   const plane = new Plane(); scene.add(plane.obj, plane.pool);
   const flyBtn = document.getElementById('bFly')!;
-  const shopNames = new Set(shops.list.map(sh => sh.name));   // no business names in what the game says (places and areas only)
+  const shopNames = new Set(shops.list.map(sh => sh.was));   // no business names in what the game says (places and areas only)
   const nearestPlace = (x: number, z: number) => { if (!inPiece(x, z) && nbrs) return nbrs.placeNear(x, z) || nbrs.pieceAt(x, z)?.p.name || 'here'; let best = 'here', bd = 1e9; for (const q of d.places) { if (shopNames.has(q[0])) continue; const dd = Math.hypot(q[1] * T - x, q[2] * T - z); if (dd < bd) { bd = dd; best = q[0]; } } return best; };
   plane.onLanded = (x, z) => {
     // (landed on another piece of Goa: it is all one Goa now, so you simply walk on from there)
@@ -898,6 +897,7 @@ async function start() {
   };
   // (a distance without Math.hypot, which makes garbage on every call: these loops run over thousands of things a frame)
   const hyp = (a: number, b: number, c = 0) => Math.sqrt(a * a + b * b + c * c);
+  let aaaOdd = false;   // (the pilot: the shadows redrawn every other frame)
   const frame = (dt: number) => {
     if (title) rig.turn(dt * 0.07);   // the start screen: the camera circles slowly
     photo.update(dt); rain.update(dt, rig.camera.position); look.wet += ((rain.on ? 1 : 0) - look.wet) * Math.min(1, dt * 0.5); day.wet = look.wet;
@@ -1116,7 +1116,7 @@ async function start() {
     sun.position.set(px + Math.cos(sa) * 260, py + sh * 260, pz + 80); sun.target.position.set(px, py, pz);
     if (lampLight) { day.useMap(); lampLight.update(day.dark, px, pz, () => day.litLamps().map(p => new THREE.Vector3(p.x + ox, p.y, p.z + oz)), day.litKey + ox + ',' + oz); }
     if (CLEAR) { const s = goaSun(day.min); sun.position.set(px + s.x * 330, py + s.y * 330, pz + s.z * 330); { const lit = 1 - day.dark; sun.intensity *= 1 + 0.75 * lit; hemi.intensity *= 1 - 0.38 * lit; } }   // where the sun really stands over Goa: in December low in the south even at noon, long shadows all day
-    plots?.near(px, pz, plane.flying && plane.above > 350 ? 60 : PACE ? 160 : 300);
+    plots?.near(px, pz, plane.flying && plane.above > 350 ? 60 : PACE || (AAA && !detailView.high && !above.on) ? 160 : 300);
     if (STREET_DETAIL) detailView.high = rig.camera.position.y - py > 45;   // (the pilot's detail reaches out to the edge of the high view)
     if (STREET_DETAIL) { const want = rig.span < 45 ? 70 : rig.span < 130 && !detailView.high ? 110 : SHADOW_FAR, sc = sun.shadow.camera; if (CLEAR) { sun.shadow.normalBias = want / 2048 * 1.7; sun.shadow.bias = -0.0003; }   // (a texel or so: at the old 1.4 m a shadow stood clear of what cast it, and small things had none)
       if (sc.right !== want) { sc.left = sc.bottom = -want; sc.right = sc.top = want; sc.updateProjectionMatrix(); renderer.shadowMap.needsUpdate = true; } }   // the close-up pilot: close in, the shadow map spent on the nearest 70 m (twice as sharp); the high view, the nearest 110 m
@@ -1231,7 +1231,8 @@ async function start() {
       }
       lifeStep(PACE ? 3 : 5); }   // (and a slice of the next piece's living layer, when one is being made)
     if (horizon) { const c = rig.camera.position, over = c.y - horizon.userData.heightAt(c.x, c.z); look.farNear = 60 + 1400 * Math.max(0, Math.min(1, (260 - over) / 200)) * Math.max(0, Math.min(1, (g.groundAt(px, pz) - 40) / 60)); }   // (down in a valley of the Ghats the far land's coarse hills would hang over the camera)
-    if (!(PACE && map.busy && ++mapSkip % 8)) look.render();   // (a phone: while the big map moves, the town behind it is drawn only now and then)
+    if (AAA) { aaaTick(scene, dt); aaaCull(scene, rig.camera, px, pz, sun.shadow.camera.right, dt); if (!PACE && !above.on) { renderer.shadowMap.autoUpdate = false; if (aaaOdd = !aaaOdd) renderer.shadowMap.needsUpdate = true; } }   // (the realistic pilot: what has been built since, upgraded)
+    if (!(PACE && map.busy && ++mapSkip % 8)) { if (AAA) aaaDraw(treeGroup, () => look.render()); else look.render(); }   // (a phone: while the big map moves, the town behind it is drawn only now and then)
     // the things you can tap, a few times a second
     bubT -= dt;
     if (bubT <= 0) {
@@ -1248,7 +1249,7 @@ async function start() {
           const k = w === W0 ? '' : w.key, ww = w.quests.waiting, gx = wx, gz = wz, at = (o: { x: number; z: number }) => ({ x: o.x + gx, z: o.z + gz });
           ww.forEach((q, i) => add(k + 'q' + i, q.at!.x, q.at!.z, '!', 'Help', () => go(q.at!.x, q.at!.z, () => talk(at(q.at!))), 3.6));
           for (const p of w.people.list) if (p.phase !== 'home' && !ww.some(q => Math.hypot(q.at!.x - p.x, q.at!.z - p.z) < 3)) add(k + 'p' + p.c.name, p.x, p.z, '💬', p.c.name.split(' ')[0].replace(/^(Mrs?\.|Mr\.|Fr\.|Dr\.)$/, p.c.name.split(' ')[1] ?? ''), () => go(p.x, p.z, () => talk(at(p))), 3.2);
-          for (const t of w.assistants.list) add(k + 't' + t.shop.name, t.x, t.z, '₹', 'Deals', () => go(t.x, t.z, () => talk(at(t))), 3.2);
+          for (const t of w.assistants.list) add(k + 't' + t.shop.was, t.x, t.z, '₹', 'Deals', () => go(t.x, t.z, () => talk(at(t))), 3.2);
           for (const a of w.pets.list) if (a !== w.pets.mine) add(k + 'a' + a.hx + ',' + a.hz, a.x, a.z, '🍪', a.kind === 'dog' ? 'Feed' : 'Cat', () => go(a.x, a.z, () => talk(at(a))), 1.3);
           for (const p of w.people.list) if (p.phase === 'work' && foodOf(p.c.job).length) add(k + 'f' + p.c.name, p.x + 0.8, p.z, '🍛', 'Eat', () => go(p.x, p.z, () => eat(p.c.job, p.c.name.split(' ')[0])), 3.9);
           for (const s of w.shops.list) if (/cafe|restaurant|fast_food|bakery/.test(s.kind)) add(k + 's' + s.x + s.z, s.x, s.z, '🍛', s.kind === 'bakery' ? 'Bakery' : 'Café', () => go(s.x, s.z, () => eat(s.kind === 'bakery' ? 'bakery' : 'cafe', '')), 4.5);
@@ -1290,7 +1291,7 @@ async function start() {
   };
   (window as unknown as { rkFrame: (dt: number) => void }).rkFrame = frame;   // for tests: run one frame by hand
   // adaptive resolution: draw fewer pixels when frames run slow, more when there is room, so it stays smooth
-  let pr = renderer.getPixelRatio(), slow = 0, fast = 0;
+  let pr = renderer.getPixelRatio(), slow = 0, fast = 0; let paceT = 0, paceN = 0, calm = 0;
   const maxPR = LIGHT ? Math.min(1.75, devicePixelRatio) : Math.min(2, Math.max(1.5, devicePixelRatio)), minPR = LIGHT ? 1.25 : Math.min(1.25, devicePixelRatio);   // never so low it looks blurry
   // phones: 30 frames a second is smooth enough here and runs the GPU half as hard (they were getting hot)
   let fxMade = !above.on, wasUp = false, acc = 0, still = 0, shadowT = 0, lastPx = 0, lastPz = 0;
@@ -1312,6 +1313,11 @@ async function start() {
     // one bad frame must not stop the game: three.js asks for the next frame only after this one returns, so a single
     // error (a phone short of memory, a rare case somewhere) froze everything, the minimap too, for good
     try { frame(Math.min(0.05, dt)); above.drawn(); } catch (e) { frameError(e); }
+    if (AAA && !pixelMode) {   // (the pilot: judged on the average of two seconds, a paused page not counted; what is given up comes back when there is room)
+      if (above.on || dt > 0.25) return; paceT += dt; paceN++;
+      if (paceT > 2) { const ms = paceT / paceN * 1000; paceT = paceN = 0; if (ms > 35.5) { calm = 0; look.degrade(); } else if (ms < 26 && ++calm >= 3) { calm = 0; look.improve(); } }
+      return;
+    }
     if (dt > (PACE ? 1 / 22 : 1 / 28)) { slow++; fast = 0; } else if (dt < (PACE ? 1 / 29 : 1 / 57)) { fast++; slow = 0; }
     if (slow > 60 && !above.on && look.degrade()) slow = 0;   // too slow: first drop an effect, then draw fewer pixels
     if (pixelMode || above.on) { slow = fast = 0; return; }   // pixel-art mode has its own fixed resolution

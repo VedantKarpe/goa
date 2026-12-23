@@ -1,6 +1,7 @@
 // The day: a game minute passes every real second (so a day is 24 minutes). The sky, sun and moon follow it; at dusk
 // the street tubelights come on, and the few nearest the child light the ground for real.
 import * as THREE from 'three';
+import { AAA, aaaLight } from '../world/aaa';
 import { NEW_LOOK, REAL, PAINTED, CLEAR } from '../world/look';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Network } from '../world/network';
@@ -74,7 +75,8 @@ export class Clock {
     ])!;
     const tubeGeo = mergeGeometries([
       new THREE.CylinderGeometry(0.16, 0.26, 9, 6).translate(0, 4.5, 0),                      // the concrete pole
-      new THREE.CylinderGeometry(0.07, 0.07, 2.8, 5).rotateZ(Math.PI / 2 - 0.25).translate(1.3, 9.2, 0),   // the arm, rising a little
+      new THREE.CylinderGeometry(0.2, 0.2, 0.22, 6).translate(0, 8.8, 0),                    // the clamp that holds the arm
+      new THREE.CylinderGeometry(0.06, 0.075, 2.56, 6).rotateZ(-1.308).translate(1.22, 9.13, 0),   // the arm: from the clamp out and up to the lamp (it sloped the other way, touching neither)
       new THREE.BoxGeometry(0.5, 0.18, 1.5).translate(2.5, 9.45, 0),                          // the fixture's cover
     ])!;
     const add = (geo: THREE.BufferGeometry, color: number, list: THREE.Matrix4[]) => { const im = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color }), list.length); list.forEach((m, i) => im.setMatrixAt(i, m)); im.castShadow = true; this.lamps.add(im); };
@@ -140,6 +142,7 @@ export class Clock {
     sun.intensity += (this.moonLight - 0.45) * k; sun.color.lerp(new THREE.Color(0xa8bce8), 0.35 * k);   // moonlight: as strong as the moon is full and high, blue-silver
     hemi.intensity *= 1 + (this.moonLight - 0.45) * 0.35 * k;
     if (this.wet > 0) { sun.intensity *= 1 - 0.75 * this.wet; hemi.intensity *= 1 - 0.3 * this.wet; hemi.color.lerp(new THREE.Color(0xa8b4c0), 0.6 * this.wet); }   // the monsoon: grey, flat light
+    if (AAA) aaaLight(k, eve, this.wet, hemi, sun);   // (the realistic pilot's daylight)
     if (scene.fog) (scene.fog as THREE.Fog).color.copy(scene.background as THREE.Color);
     this.lampsNow(cx, cz);
   }

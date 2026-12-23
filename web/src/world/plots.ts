@@ -12,7 +12,7 @@ import type { Building, BuildingIndex } from './buildings';
 import type { Seg } from './roads';
 import { LazyChunks } from './lazy';
 import { slicer } from './slice';
-import { leaves } from './leaves';
+import { leaves, shrub } from './leaves'; import { LEAFY } from './aaa';
 import { yardTrees } from './trees';
 
 export const PLOT_CELL = 100;
@@ -26,6 +26,7 @@ const C = (hex: number) => new THREE.Color(hex);
 const WALLS: [number, number, number, number][] = [   // kind, colour, coping, height
   [LATERITE, 0x9a5c46, 0x8c5440, 1.25], [LATERITE, 0xa3664e, 0xd8d2c4, 1.35], [PLASTER, 0xe6dcc4, 0xb0563c, 1.4], [PLASTER, 0xf0ece0, 0xc9c3b4, 1.3],
   [PLASTER, 0xd9c08a, 0xf0ece0, 1.35], [PLASTER, 0xb9b5aa, 0xa5a197, 1.5], [PLASTER, 0xe9e4d6, 0xe9e4d6, 0.9], [HEDGE, 0x3f5f28, 0, 1.25]];
+const GREEN = new THREE.Color(0x4a6a2e);
 const SHRUBS = [0x3f6a2c, 0x54782f, 0xb8862a, 0xa8501f, 0x37602a, 0x6b8436, 0xc49a34, 0x466f30];
 const BLOOMS = [0xc22a78, 0xd44a92, 0xe07a2c, 0xf0ece4, 0xc8324a];
 
@@ -92,7 +93,7 @@ export class Plots {
   private plots = new Map<number, Plot[]>();
   private by = new Map<number, Building[]>();
   private groundMat = surfaces(true); private wallMat = surfaces(false); private leafMat = new THREE.MeshLambertMaterial({ vertexColors: true });
-  private shrub = leaves(0.62, 0, 0.5, 0, 0xffffff, PHONE ? 26 : 60, 0.24, 11); private low = leaves(0.36, 0, 0.26, 0, 0xffffff, PHONE ? 14 : 30, 0.17, 5);
+  private shrub = LEAFY ? shrub(0.78, 11, 84, 0.17) : leaves(0.62, 0, 0.5, 0, 0xffffff, PHONE ? 26 : 60, 0.24, 11); private low = LEAFY ? shrub(0.46, 5, 48, 0.12) : leaves(0.36, 0, 0.26, 0, 0xffffff, PHONE ? 14 : 30, 0.17, 5);
 
   constructor(private g: Ground, private bi: BuildingIndex, houses: Building[], segs: Seg[], private wet: (x: number, z: number) => boolean, skip: (h: Building) => boolean, private kept: (x: number, z: number) => boolean) {
     this.group.name = 'plots';
@@ -177,7 +178,7 @@ export class Plots {
     const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), U = new THREE.Vector3(0, 1, 0), cl = new THREE.Color();
     for (const [geo, l] of [[this.shrub, bushes], [this.low, lows]] as const) if (l.length) {
       const im = new THREE.InstancedMesh(geo, this.leafMat, l.length);
-      l.forEach(([x, z, s, hex, r], i) => { M.compose(new THREE.Vector3(x, this.g.heightAt(x, z), z), Q.setFromAxisAngle(U, r * 6.28), new THREE.Vector3(s, s * (0.8 + r * 0.4), s)); im.setMatrixAt(i, M); im.setColorAt(i, cl.set(hex)); });
+      l.forEach(([x, z, s, hex, r], i) => { M.compose(new THREE.Vector3(x, this.g.heightAt(x, z), z), Q.setFromAxisAngle(U, r * 6.28), new THREE.Vector3(s, s * (0.8 + r * 0.4), s)); im.setMatrixAt(i, M); im.setColorAt(i, LEAFY ? cl.set(hex).lerp(GREEN, BLOOMS.includes(hex) ? 0.3 : 0.62).multiplyScalar(0.42 + r * 0.2) : cl.set(hex)); });
       im.castShadow = im.receiveShadow = true; im.computeBoundingSphere(); cell.add(im);
     }
     yield;

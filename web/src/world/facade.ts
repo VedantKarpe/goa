@@ -4,6 +4,48 @@
 import { nightGlow } from './nightGlow';
 import * as THREE from 'three';
 import { CLEAR } from './look';
+import { STEP } from './aaa';
+
+/** (the realistic pilot) Windows with depth, worked out for each pixel: the opening cut into the wall, its reveals, the frame and
+ *  glass set back in it, and the wall's own shadow falling across them as the sun moves. No extra shapes to draw. */
+const DEEP = STEP >= 2;
+const DEEP_PARS = `
+struct AWin { vec3 col; float glass; };
+float aHash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
+// p: metres on the wall; b: the opening (left, foot, right, head); D: how deep; ray and sun in the wall's own directions (z: into the wall, out of it)
+// kind 0: a modern steel or timber window; 1: a Goan door-window, shuttered
+AWin aWindow(vec2 p, vec4 b, float D, vec3 ray, vec3 sun, float h, float kind, vec3 wood) {
+  AWin o; o.glass = 0.0; vec2 q = p + ray.xy * D / max(ray.z, 0.1);
+  if (q.x < b.x || q.x > b.z) { o.col = vec3(0.66, 0.64, 0.6) * (0.6 + 0.25 * smoothstep(b.w, b.y, p.y)); return o; }
+  if (q.y > b.w) { o.col = vec3(0.3, 0.29, 0.28); return o; }
+  if (q.y < b.y) { o.col = vec3(0.86, 0.84, 0.79); return o; }
+  vec2 e = q + sun.xy * D / max(sun.z, 0.08), sz = b.zw - b.xy, u = q - b.xy; float lit = sun.z > 0.0 && e.x > b.x && e.x < b.z && e.y < b.w ? 1.0 : 0.3;
+  lit *= 0.8 + 0.2 * smoothstep(0.0, 0.35, b.w - q.y);
+  float aw = fwidth(p.x) + 0.004;
+  if (kind > 0.5) {
+    float fan = sz.y - 0.62, mx = abs(u.x - sz.x * 0.5), leaf = sz.x * 0.5;
+    bool open = h > 0.62 ? true : (h > 0.3 && u.x > leaf);
+    if (u.y > fan) { // the fanlight: small panes in a white frame
+      float bar = min(min(abs(u.x - sz.x * 0.33), abs(u.x - sz.x * 0.67)), min(min(u.x, sz.x - u.x), min(u.y - fan, sz.y - u.y)));
+      if (bar < 0.035) o.col = vec3(0.86, 0.84, 0.78) * lit; else { o.col = vec3(0.07, 0.08, 0.09); o.glass = 1.0; } return o; }
+    if (!open || u.y < 0.0) { // louvred shutters in their stiles and rails
+      float lx = leaf - mx, ex = min(mx, lx), ry = min(min(u.y, fan - u.y), abs(u.y - fan * 0.42)); vec3 c = wood;
+      if (mx < 0.008) c *= 0.25; else if (ex < 0.07 || ry < 0.07) c *= 1.05 - 0.35 * step(0.062, min(ex, 1.0)) * step(ex, 0.07);
+      else { float f = fract(u.y / 0.062), far = smoothstep(0.02, 0.05, aw); c *= mix(0.42 + 0.75 * f * step(0.14, f), 0.74, far); }
+      o.col = c * lit; return o; }
+    float cx = u.x < leaf ? u.x : u.x - leaf, bar = min(min(cx, leaf - cx), min(abs(u.y - fan * 0.42), abs(u.y - fan * 0.71)));
+    if (u.y < fan * 0.42 - 0.04) { float pn = min(min(cx, leaf - cx) - 0.09, min(u.y, fan * 0.42 - u.y) - 0.09); o.col = wood * (abs(pn) < 0.014 ? 0.45 : 1.0) * lit; return o; }
+    if (bar < 0.045) { o.col = wood * 1.05 * lit; return o; }
+    o.col = mix(vec3(0.07, 0.07, 0.075), vec3(0.5, 0.45, 0.36), step(0.8, h) * step(0.55, fract(u.x * 7.0) * 0.5 + 0.35)); o.glass = 1.0; return o;
+  }
+  float n = sz.x > 1.4 ? 3.0 : 2.0, cx = mod(u.x, sz.x / n), bar = min(min(cx, sz.x / n - cx) - 0.004, min(u.y, sz.y - u.y)), tr = abs(u.y - sz.y * 0.72);
+  if (min(bar, tr) < 0.032) { o.col = (h < 0.55 ? vec3(0.8, 0.79, 0.76) : vec3(0.2, 0.15, 0.11)) * lit; return o; }
+  vec3 room = mix(vec3(0.05, 0.055, 0.06), vec3(0.13, 0.13, 0.12), smoothstep(0.0, sz.y, u.y));
+  if (h > 0.72) room = mix(room, vec3(0.62, 0.57, 0.47) * (0.75 + 0.25 * sin(u.x * 38.0)), step(abs(u.x - sz.x * 0.5), sz.x * 0.5) * step(sz.x * (0.25 + 0.3 * fract(h * 7.0)), abs(u.x - sz.x * 0.5)));   // curtains drawn to the sides
+  else if (h < 0.16) room = vec3(0.55, 0.53, 0.48) * (0.8 + 0.2 * step(0.3, fract(u.y / 0.05)));   // a blind let down
+  o.col = room; o.glass = 1.0; return o;
+}
+`;
 
 export const BAY = 4.2;      // metres across one bay, and one storey high
 
@@ -41,9 +83,16 @@ export function facadeMaterial(map: THREE.Texture, night: { value: number }): TH
   m.onBeforeCompile = sh => {
     sh.uniforms.uNight = night;
     sh.vertexShader = 'varying vec3 vWp2; varying vec3 vWn2;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp2 = (modelMatrix * vec4(transformed, 1.0)).xyz; vWn2 = normalize(mat3(modelMatrix) * objectNormal);');
-    sh.fragmentShader = 'uniform float uNight; varying vec3 vWp2; varying vec3 vWn2;\n' + (CLEAR ? clearSurfaces(sh.fragmentShader) : sh.fragmentShader)
+    sh.fragmentShader = 'uniform float uNight; varying vec3 vWp2; varying vec3 vWn2;\n' + (DEEP ? DEEP_PARS : '') + (CLEAR ? clearSurfaces(sh.fragmentShader) : sh.fragmentShader)
       .replace('#include <map_fragment>', `
         vec4 fac; float glass; vec2 cell;
+        ${DEEP ? `vec3 aRay = vec3(0.0, 0.0, 1.0), aSun = vec3(0.0, 0.0, -1.0);
+        if (abs(vWn2.y) < 0.5) { vec3 tU = normalize(vec3(-vWn2.z, 0.0, vWn2.x)), v = normalize(vWp2 - cameraPosition); float t = dot(vWp2, tU), sg = dFdx(t) * dFdx(vMapUv.x) + dFdy(t) * dFdy(vMapUv.x) < 0.0 ? -1.0 : 1.0;
+          aRay = vec3(dot(v, tU) * sg, v.y, max(0.02, -dot(v, vWn2)));
+          #if NUM_DIR_LIGHTS > 0
+          vec3 sW = (vec4(directionalLights[0].direction, 0.0) * viewMatrix).xyz; aSun = vec3(dot(sW, tU) * sg, sW.y, dot(sW, vWn2));
+          #endif
+        }` : ''}
         if (vMapUv.x > 2048.0) {
           // a modern block: windows in rows (a column every 1.9 m, a storey every 3.4 m), white frames, a pale floor slab
           // band at every floor, and a taller shopfront on the ground floor; the glass picks up the sky towards its top
@@ -58,9 +107,15 @@ export function facadeMaterial(map: THREE.Texture, night: { value: number }): TH
           gl = mix(gl, vec3(0.55, 0.5, 0.42), step(0.82, h) * 0.6);   // some with the curtains drawn
           fac = vec4(pane > 0.5 ? gl : (win > 0.5 ? vec3(0.93, 0.92, 0.89) : vec3(0.9, 0.89, 0.86)), max(win, slab * 0.75));
           glass = pane; cell = vec2(col, fl);
+          ${DEEP ? `if (win > 0.5 && abs(vWn2.y) < 0.5) { float D = 0.2 * (1.0 - smoothstep(0.1, 0.3, fwidth(m.x))); AWin a = aWindow(vec2(fx, fy), vec4(x0, g0, x1, g1), D, aRay, aSun, h, 0.0, vec3(0.2)); fac = vec4(a.col, 1.0); glass = a.glass; }
+          else if (slab > 0.5) fac.rgb *= 1.0 - 0.45 * smoothstep(0.05, 0.0, fy);` : ''}
         } else {
           fac = texture2D(map, vMapUv);
+          ${DEEP ? `vec2 dp = fract(vMapUv) * 4.2; vec4 db = vec4(1.3125, 0.394, 2.625, 3.41); bool deep = abs(vWn2.y) < 0.5 && vMapUv.y > 0.001 && dp.x > db.x && dp.x < db.z && dp.y > db.y && dp.y < db.w;` : ''}
           glass = fac.a * ${CLEAR ? '(1.0 - smoothstep(0.10, 0.34, fac.r))' : 'step(fac.r, 0.2)'} * step(0.001, vMapUv.y); cell = floor(vMapUv);
+          ${DEEP ? `if (deep) { float hw = aHash(floor(diffuseColor.rg * 40.0 + 0.5)), D = 0.24 * (1.0 - smoothstep(0.1, 0.3, fwidth(vMapUv.x) * 4.2));
+            vec3 wood = hw < 0.4 ? vec3(0.17, 0.065, 0.035) : hw < 0.65 ? vec3(0.04, 0.12, 0.075) : hw < 0.8 ? vec3(0.045, 0.1, 0.19) : vec3(0.1, 0.055, 0.035);
+            AWin a = aWindow(dp, db, D, aRay, aSun, aHash(cell + 3.7), 1.0, wood); fac = vec4(a.col, 1.0); glass = a.glass; }` : ''}
         }
         diffuseColor.rgb = mix(diffuseColor.rgb, fac.rgb, fac.a);
         // a window (dark glass) in about half the bays lights up warm at night
