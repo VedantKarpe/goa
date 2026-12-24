@@ -54,18 +54,25 @@ function look(eye: THREE.Vector3, at: THREE.Vector3, fov: number, aspect: number
   v.copy(f); return { near: n / (X * Y), hidden: meets(d - 1.5) };
 }
 
-/** The direction and tilt to open the view with at `at`: the rig's own where nothing is in the way. */
-export function openView(rig: CameraRig, at: THREE.Vector3, aspect: number, trees: THREE.Object3D, houses: Building[], ground: (x: number, z: number) => number): { yaw: number; tilt: number } {
-  const to = at.clone().setY(at.y + 2), far = rig.eyeAt(at, 0, aspect).distanceTo(at) + 20, fov = rig.camera.fov;
-  const cs = crowns(trees, at.x, at.z, far), hs = houses.filter(b => b.bb[0] < at.x + far && b.bb[2] > at.x - far && b.bb[1] < at.z + far && b.bb[3] > at.z - far);
-  const from = (yaw: number, tilt: number) => { const e = rig.eyeAt(at, yaw, aspect, tilt); e.y = Math.max(e.y, ground(e.x, e.z) + 4); return look(e, to, fov, aspect, cs, hs); };
-  let best = { yaw: rig.yaw, tilt: rig.tilt }, l = from(best.yaw, best.tilt), near = l.near, least = near + (l.hidden ? 0.3 : 0);
-  for (const up of [0, 0.25]) {   // (from higher up only where no direction is clear at the usual height)
-    if (near <= TOO_MUCH) break;
-    for (let k = up ? 0 : 1; k <= 12; k++) for (const s of k % 12 ? [1, -1] : [1]) {   // (every 15 degrees, the smallest turn first)
-      const yaw = rig.yaw + s * k * Math.PI / 12, tilt = rig.tilt + up; l = from(yaw, tilt);
-      const c = l.near + (l.hidden ? 0.3 : 0) + k * 0.012 + up * 0.4; if (c < least) { least = c; near = l.near; best = { yaw, tilt }; }
+export interface OpenView { at: THREE.Vector3; yaw: number; tilt: number }
+/** Where to open the view: at the first of `spots`, in the rig's own direction where nothing is in the way, else turned to
+ *  the nearest clear one. Walls hide you there whichever way it turns? Then the next spot, nearest first. */
+export function openView(rig: CameraRig, spots: THREE.Vector3[], aspect: number, trees: THREE.Object3D, houses: Building[], ground: (x: number, z: number) => number): OpenView {
+  const o = spots[0], far = rig.eyeAt(o, 0, aspect).distanceTo(o) + 20 + Math.max(...spots.map(s => s.distanceTo(o))), fov = rig.camera.fov;
+  const cs = crowns(trees, o.x, o.z, far), hs = houses.filter(b => b.bb[0] < o.x + far && b.bb[2] > o.x - far && b.bb[1] < o.z + far && b.bb[3] > o.z - far);
+  let first: OpenView | null = null; const t0 = performance.now();
+  for (const at of spots) {
+    const to = at.clone().setY(at.y + 2), from = (yaw: number, tilt: number) => { const e = rig.eyeAt(at, yaw, aspect, tilt); e.y = Math.max(e.y, ground(e.x, e.z) + 4); return look(e, to, fov, aspect, cs, hs); };
+    let l = from(rig.yaw, rig.tilt), best = { at, yaw: rig.yaw, tilt: rig.tilt }, was = l, least = l.near + (l.hidden ? 0.3 : 0);
+    for (const up of [0, 0.25]) {   // (from higher up only where no direction is clear at the usual height)
+      if (was.near <= TOO_MUCH) break;
+      for (let k = up ? 0 : 1; k <= 12; k++) for (const s of k % 12 ? [1, -1] : [1]) {   // (every 15 degrees, the smallest turn first)
+        const yaw = rig.yaw + s * k * Math.PI / 12, tilt = rig.tilt + up; l = from(yaw, tilt);
+        const c = l.near + (l.hidden ? 0.3 : 0) + k * 0.012 + up * 0.4; if (c < least) { least = c; was = l; best = { at, yaw, tilt }; }
+      }
     }
+    if (was.near <= TOO_MUCH && !was.hidden) return best;
+    first ??= best; if (performance.now() - t0 > 500) break;   // (never a long wait)
   }
-  return best;
+  return first!;
 }

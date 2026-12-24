@@ -4,6 +4,7 @@ import type { Building } from '../world/buildings';
 import type { Ground, PanjimData } from '../world/data';
 import { oldGoaSites } from './oldgoaSites';
 import { fortOf } from './aguadaGround';
+import { museumsOn } from './museumsSpot';
 
 const solid = (p: [number, number][], base: number, top: number): Building => { const xs = p.map(q => q[0]), zs = p.map(q => q[1]); return { p, bb: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)], base, top }; };
 /** Fort Aguada's walls: thin ones, no bank of earth is built up round them (they stand in the sea). */
@@ -15,5 +16,7 @@ export const missing = (d: PanjimData, g: Ground): Building[] => oldGoaSites(d).
   const b = g.heightAt(s.front.x, s.front.z), box = (e: number, n: number, ang: number, a0: number, a1: number, b0: number, b1: number) => { const c = Math.cos(ang), q = Math.sin(ang); return { ...solid([[a0, b0], [a1, b0], [a1, b1], [a0, b1]].map(([a, k]): [number, number] => [s.x + e + a * c - k * q, s.z - n - a * q - k * c]), b, b + 24), thin: true }; };
   return s.id === 'secathedral' ? [box(0, 0, 17.5 * Math.PI / 180, -46.9, -36, 10, 26)] : s.id === 'staugustine' ? [box(7.7, 0.5, 0.227, -14, 0, -6.8, 6.8)] : [];
 });
+/** The private museums' buildings (drawn only once you are near: until then you could stand, or arrive, inside one). */
+export const museumSolids = (d: PanjimData, g: Ground): Building[] => museumsOn(d).flatMap(m => m.blocks.map(b => { const y = Math.min(...b.p.map(([x, z]) => g.heightAt(x, z))); return solid(b.p, y, y + b.h + 3); }));
 /** All of them (a neighbouring piece of Goa, whose left out outlines are not kept). */
-export const siteSolids = (d: PanjimData, g: Ground): Building[] => [...fortSolids(d), ...buttresses(d, g), ...missing(d, g), ...oldGoaSites(d).flatMap(s => { const b = g.heightAt(s.front.x, s.front.z); return s.rings.map(r => solid(r, b, b + 30)); })];
+export const siteSolids = (d: PanjimData, g: Ground): Building[] => [...fortSolids(d), ...buttresses(d, g), ...missing(d, g), ...museumSolids(d, g), ...oldGoaSites(d).flatMap(s => { const b = g.heightAt(s.front.x, s.front.z); return s.rings.map(r => solid(r, b, b + 30)); })];

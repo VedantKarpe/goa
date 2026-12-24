@@ -22,7 +22,7 @@ function wall(u: number, v: number): boolean {
   return Math.hypot(u, v - V[2] - 1.45) < 2.6;
 }
 
-export interface ChurchSteps { base: number; at(X: number, Z: number): Seg | null }
+export interface ChurchSteps { base: number; /** Its middle, and the foot of the stairs, out in the square. */ mid: [number, number]; foot: [number, number]; at(X: number, Z: number): Seg | null }
 /** The church's terrace and stairway on this map, if the church is on it; `base` is the terrace's height. The steps the
  *  map draws there as footpaths are taken off it: the model has the real ones. */
 export function churchSteps(d: PanjimData, g: Ground): ChurchSteps | null {
@@ -31,5 +31,5 @@ export function churchSteps(d: PanjimData, g: Ground): ChurchSteps | null {
   d.p = d.p.filter(([f, flags]) => { if (!(flags & 1)) return true; for (let i = 0; i < f.length; i += 2) { const u = U(f[i + 1] * T), v = W(f[i] * T); if (Math.abs(u) > EDGE + 6 || v < 0 || v > END + 12) return true; } return false; });
   const base = g.heightAt(x0 - FRONT - END, z0 + AXIS) - FOOT;
   const seg: Seg = { ax: x0 - FRONT, az: z0 + AXIS, bx: x0 - FRONT - END, bz: z0 + AXIS, half: EDGE, deck: base, deckAt: (X, Z) => base + height(U(Z), W(X)), wallAt: (X, Z) => wall(U(Z), W(X)) };
-  return { base, at: (X, Z) => { const u = U(Z), v = W(X), a = Math.abs(u); return a < EDGE && v < END && (v > 0.35 || (v > -12 && a > (v < -3 ? 9.2 : 7.4))) ? seg : null; } };
+  return { base, mid: [x0, z0], foot: [x0 - FRONT - END - 7, z0 + AXIS], at: (X, Z) => { const u = U(Z), v = W(X), a = Math.abs(u); return a < EDGE && v < END && (v > 0.35 || (v > -12 && a > (v < -3 ? 9.2 : 7.4))) ? seg : null; } };
 }

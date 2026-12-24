@@ -65,7 +65,7 @@ import { Rowboat } from './entities/rowboat';
 import { donaPaulaLand, shiftDP } from './areas/donapaulaLand';
 import { kingfisherAt, KF_R } from './areas/kingfisherSpot';
 import { oldGoaAt } from './areas/oldgoaSpot';
-import { oldGoaSites, underSite } from './areas/oldgoaSites'; import { fallsArrival, hasOwnModel, inJungle } from './world/patch'; import { buttresses, fortSolids, missing } from './areas/siteSolids';
+import { oldGoaSites, underSite } from './areas/oldgoaSites'; import { fallsArrival, hasOwnModel, inJungle } from './world/patch'; import { buttresses, fortSolids, missing, museumSolids } from './areas/siteSolids';
 import { museumsOn, underMuseum } from './areas/museumsSpot';
 import { beachesOn } from './areas/beachSpot';
 import { buildLoveSign } from './world/shops';
@@ -177,7 +177,7 @@ async function start() {
   }
   // (the Basilica of Bom Jesus is missing from the map's buildings: its outline, so nobody walks through it)
   for (const s of ogSites) if (s.id === 'bomjesus') { const p = s.rings[0], xs = p.map(q => q[0]), zs = p.map(q => q[1]), b0 = g.heightAt(s.front.x, s.front.z); blds.list.push({ p, bb: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)], base: b0, top: b0 + 30 }); }
-  const bi = new BuildingIndex([...blds.list, ...fortSolids(d), ...buttresses(d, g), ...missing(d, g)]);   // (Fort Aguada's walls stop you too, but are nobody's house)
+  const sites = [...fortSolids(d), ...buttresses(d, g), ...missing(d, g), ...museumSolids(d, g)], bi = new BuildingIndex([...blds.list, ...sites]);   // (Fort Aguada's walls stop you too, but are nobody's house)
   // the ground: built up wherever a street or a building stands, so nothing stands in the water; the promenade follows
   // the same drawn shoreline
   const solidGround = (X: number, Z: number) => { const s = si.at(X, Z); return (!!s && s.deck === null) || bi.solid(X, Z, 9); };   // a bank 9 m round every building, so none stands in the water
@@ -772,6 +772,7 @@ async function start() {
       for (let r = 3; r < 150 && !spot; r += 3) for (let a = 0; a < 6.28 && !spot; a += 3 / r) { const x = px + Math.cos(a) * r, z = pz + Math.sin(a) * r; if (move.free(x, z) && !g.isWet(x, z)) spot = [x, z]; }
       if (spot) [px, pz] = spot;
     }
+    if (church && !arrive.fly && Math.hypot(px - church.mid[0], pz - church.mid[1]) < 45) { [px, pz] = church.foot; child.heading = 0; rig.aim(rig.wanted, null, Math.PI, true); }   // Panjim's church: from the square, looking up the stairs (its pin is behind the terrace wall)
     if (seen && !above.on) { opening = { eye: seen.eye, at: seen.at, x: px, z: pz, wait: 2.5, t: 0, was: 0 }; rig.aim(CameraRig.SPAN, CameraRig.TILT, Math.PI / 2, true); }
     if (Number.isFinite(arrive.t)) day.min = arrive.t;
     if (arrive.fly) { plane.takeOff(px, pz, move.standY(px, pz) + arrive.alt, arrive.h); plane.phase = 'cruise'; plane.above = arrive.alt; plane.speed = 65; child.obj.visible = false; rig.flyView(); flyBtn.textContent = '🛬 Land'; document.body.classList.add('flying'); }
@@ -832,8 +833,9 @@ async function start() {
   }
   void railReady.then(() => { warm(renderer, rail.group, rig.camera, scene, look.clipPlanes); warmMaterials(renderer, (rail as unknown as { mats: THREE.Material[] }).mats, rig.camera, scene, look.clipPlanes); });   // (the tracks come a little later, a stretch at a time as you near it: theirs too)
   if (!above.on && !plane.flying && !opening) {   // the first view: not from inside a tree or behind a wall
-    const at = new THREE.Vector3(px, move.standY(px, pz), pz), aspect = app.clientWidth / Math.max(1, app.clientHeight);
-    const v = openView(rig, at, aspect, treeGroup, blds.list, groundAt); rig.aim(rig.wanted, v.tilt, v.yaw, true);
+    const spots = [new THREE.Vector3(px, move.standY(px, pz), pz)], add = (x: number, z: number) => { if (move.clear(x, z) && !g.isWet(x, z)) spots.push(new THREE.Vector3(x, move.standY(x, z), z)); };
+    if (arrive) for (let r = 5; r <= 60; r += 5) for (let a = 0; a < 6.28; a += Math.max(0.4, 6 / r)) add(px + Math.cos(a) * r, pz + Math.sin(a) * r);   // (come to a place, not back to where you were: a few steps aside where its walls hide you)
+    const v = openView(rig, spots, app.clientWidth / Math.max(1, app.clientHeight), treeGroup, [...blds.list, ...sites], groundAt); px = v.at.x; pz = v.at.z; rig.aim(rig.wanted, v.tilt, v.yaw, true);
   }
   warm(renderer, scene, rig.camera, scene, look.clipPlanes);   // every shader made now, under the loader, not as each thing first comes into view
   await loaderStep(100, 'Aao, welcome to Goa!');   // (it goes once the town has been drawn: see the loop at the end)
@@ -1240,6 +1242,7 @@ async function start() {
       // the full trees: out to where the haze takes them; flying high, still in a ring below the plane, so the woods under you
       // never turn into the simple canopies (they changed shape all at once as you climbed) and the swap happens far out
       ringGoal = plane.flying && plane.above > 500 ? 0 : !high && jungleHere(px, pz) ? 360 : high ? (LIGHT ? 300 : 450) : NEW_LOOK ? Math.min(far + 170, LIGHT ? 420 : 700) : far + 170;   // (over 500 m the overview: no trees left in a little patch under the plane)
+      if (!ringFar) ringFar = ringGoal;   // (the very first look: the whole ring at once, or only the trees beside you stood until the next one)
       for (const w of lives) if (w.ready) w.traffic.group.visible = !high;
       // the full trees' ring: the same size, but centred from the camera two fifths of the way to the child (the camera trails
       // far behind the plane: centred on the child alone, the ground nearest the camera, biggest on screen, got the simple
