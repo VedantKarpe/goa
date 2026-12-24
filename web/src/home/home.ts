@@ -77,8 +77,8 @@ const timing: Record<string, number> = { start: Math.round(t0) };   // ms from t
   };
   await u.load();
   timing.spots = Math.round(performance.now());
-  // the rest of Goa, fetched behind the map once the map itself (and on a computer the town under it) has all it needs
-  const settled = (async () => { const till = performance.now() + 20000; while (performance.now() < till && !(timing.mlReady && (PHONE || !TOWN || REAL || timing.townReady))) await new Promise(r => setTimeout(r, 500)); })();
+  // the rest of Goa, fetched behind the map once the map itself has all it needs
+  const settled = (async () => { const till = performance.now() + 20000; while (performance.now() < till && !timing.mlReady) await new Promise(r => setTimeout(r, 500)); })();
   const ahead = fetchAhead({ grid, spots: u.spots, last: u.saved?.at ? u.saved.at.piece || 'r0c0' : null, settled });
   u.onPick = s => ahead.pick(s); (window as unknown as { vgHome: Record<string, unknown> }).vgHome.ahead = ahead.done;
   u.begin(); dirty = true;
