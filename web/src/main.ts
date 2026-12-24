@@ -542,6 +542,16 @@ async function start() {
   ferries.onLanded = (x, z) => { for (let r = 0; r < 80; r += 3) for (let a = 0; a < 6.28; a += r ? 3 / r : 7) { const qx = x + Math.cos(a) * r, qz = z + Math.sin(a) * r; if (move.free(qx, qz) && !g.isWet(qx, qz)) { px = qx; pz = qz; hud.whisper('Across the river! Mind the step, patrao.', 4, true); return; } } };
   // the jeeps from Collem to Dudhsagar, on the real forest road and through its fords (world/jeeps.ts)
   const jungleHere = inJungle(d);
+  // the full trees' ring: `treeFar` metres, its middle, and where the bottom of the screen meets the ground (the nearest
+  // ground in view): the ring runs from there to the child and on past it (in flight the camera trails hundreds of metres
+  // behind and above the plane, looking down at it); the far canopies start past the plane, small on screen
+  let ringFar = 0, ringGoal = 0; const foldAt = new THREE.Vector3();
+  const treeRing = (treeFar: number) => {
+    const cam = rig.camera.position; bottomRay.set(0, -0.9, 0.5).unproject(rig.camera).sub(cam).normalize();
+    const gyc = groundAt(px, pz), tb = bottomRay.y < -0.03 ? Math.min(3000, (cam.y - gyc) / -bottomRay.y) : 0;
+    const bx = cam.x + bottomRay.x * tb, bz = cam.z + bottomRay.z * tb, half = hyp(px - bx, pz - bz) / 2;
+    return { bx, bz, tcx: (bx + px) / 2, tcz: (bz + pz) / 2, treeR: treeFar ? Math.min(!plane.flying && jungleHere(px, pz) ? 700 : treeFar * (LIGHT ? 1.6 : 1.15), Math.max(treeFar, half + 220)) : 0 };
+  };
   const jeeps = new Jeeps((x, z) => inPiece(x, z) ? g.groundAt(x, z) : nbrs?.groundAt(x, z) ?? null); scene.add(jeeps.group); jeeps.load(d);
   jeeps.onSay = l => hud.whisper(l, 5, true);
   jeeps.onOff = (x, z, end) => { child.obj.visible = true; for (let r = 0; r < 60; r += 2) for (let a = 0; a < 6.28; a += r ? 2 / r : 7) { const qx = x + Math.cos(a) * r, qz = z + Math.sin(a) * r; if (move.free(qx, qz)) { px = qx; pz = qz; hud.whisper(end === 1 ? 'Dudhsagar! The falls are a short walk from here, up the river.' : end === 0 ? 'Back in Collem. Your bones will remember that road, patrao.' : 'Down you get. The jeeps pass here all day.', 6, true); return; } } };
@@ -1190,6 +1200,12 @@ async function start() {
       if (known && !known.seen) { known.seen = true; st.points += 5; passport.give('p:' + known.name); }
       hud.whisper(tg.name === 'Waypoint' ? 'Right through, patrao! You made it.' : `Welcome to ${tg.name}, patrao!${known?.note ? ' ' + known.note : ''}`, 6);
     }
+    // the full trees' ring goes with the view every frame, and the trees between the camera and you fold away softly (three
+    // times a second, with the squares below, whole rows of trees came and went in steps)
+    ringFar = !ringFar || !ringGoal ? ringGoal : ringFar + Math.max(-dt * 150, Math.min(dt * 150, ringGoal - ringFar));   // (another size of ring, in and out of the jungle, comes gently)
+    { const { tcx, tcz, treeR } = treeRing(ringFar); farTrees.eye.value.set(tcx, tcz); farTrees.near.value = treeR;
+      const fold = !plane.flying && rig.span < 260 && jungleHere(px, pz) ? 1 : 0, f = farTrees.fold; f.value += Math.max(-dt * 1.5, Math.min(dt * 1.5, fold - f.value));
+      if (f.value > 0) farTrees.clear.value = rig.camera.position.distanceTo(foldAt.set(px, g.groundAt(px, pz), pz)); }
     // performance: hide what is far away (trees by map square, and small things one by one); the haze hides the rest
     cullT -= dt;
     if (cullT <= 0) {
@@ -1209,29 +1225,24 @@ async function start() {
       const high = highUp;   // high up: the overview shows the green, and cars are specks
       // the full trees: out to where the haze takes them; flying high, still in a ring below the plane, so the woods under you
       // never turn into the simple canopies (they changed shape all at once as you climbed) and the swap happens far out
-      const treeFar = plane.flying && plane.above > 500 ? 0 : high ? (LIGHT ? 300 : 450) : NEW_LOOK ? Math.min(far + 170, LIGHT ? 420 : 700) : far + 170;   // (over 500 m the overview: no trees left in a little patch under the plane)
+      ringGoal = plane.flying && plane.above > 500 ? 0 : !high && jungleHere(px, pz) ? 360 : high ? (LIGHT ? 300 : 450) : NEW_LOOK ? Math.min(far + 170, LIGHT ? 420 : 700) : far + 170;   // (over 500 m the overview: no trees left in a little patch under the plane)
       for (const w of lives) if (w.ready) w.traffic.group.visible = !high;
       // the full trees' ring: the same size, but centred from the camera two fifths of the way to the child (the camera trails
       // far behind the plane: centred on the child alone, the ground nearest the camera, biggest on screen, got the simple
       // canopies, flat blobs up close). A wider ring took a phone's frame past eleven million triangles
-      const cam = rig.camera.position;
-      // where the bottom of the screen meets the ground (the nearest ground in view): the ring runs from there to the child
-      // and on past it (in flight the camera trails hundreds of metres behind and above the plane, looking down at it)
-      bottomRay.set(0, -0.9, 0.5).unproject(rig.camera).sub(cam).normalize();
-      const gyc = groundAt(px, pz), tb = bottomRay.y < -0.03 ? Math.min(3000, (cam.y - gyc) / -bottomRay.y) : 0;
-      const bx = cam.x + bottomRay.x * tb, bz = cam.z + bottomRay.z * tb, half = hyp(px - bx, pz - bz) / 2;
-      const tcx = (bx + px) / 2, tcz = (bz + pz) / 2, treeR = treeFar ? Math.min(treeFar * (LIGHT ? 1.6 : 1.15), Math.max(treeFar, half + 220)) : 0;   // (the far canopies start past the plane, small on screen)
+      const { bx, bz, tcx, tcz, treeR } = treeRing(ringFar);
       // (each 240 m square is drawn while any of it is inside the ring: its trees fade out tree by tree on the graphics card)
       // the squares of trees close to the camera's nearest ground or to the child in their fine make, the rest coarse
       const camP = rig.camera.position, farOff = (x: number, z: number) => hyp(x - camP.x, z - camP.z, camP.y * 0.4) > 450 + 170;   // (a square's middle; 170: half a square) past this, the trees' far kind
-      const fine = (x: number, z: number) => hyp(x - bx, z - bz) < (LIGHT ? 240 : 320) || hyp(x - px, z - pz) < (LIGHT ? 180 : 260);
+      const near1 = jungleHere(px, pz) ? 0.8 : 1;   // (a closed jungle: twice as many trees to the hectare)
+      const fine = (x: number, z: number) => hyp(x - bx, z - bz) < (LIGHT ? 240 : 320) * near1 || hyp(x - px, z - pz) < (LIGHT ? 180 : 260) * near1;
       const groundReady = terrain.userData.ready as (x: number, z: number, half: number) => boolean;   // (trees wait for their ground)
-      for (const m of treeGroup.children) { const c = m.userData.cell as [number, number] | undefined; if (!c) continue; m.visible = hyp(c[0] - tcx, c[1] - tcz) < treeR + 170 && groundReady(c[0], c[1], 119); const lod = m.userData.lod as THREE.BufferGeometry[] | undefined; if (lod && m.visible) { const f = fine(c[0], c[1]); (m as THREE.Mesh).geometry = f ? lod[1] : farOff(c[0], c[1]) ? lod[2] ?? lod[0] : lod[0]; m.castShadow = f; } }   // (only the near trees cast shadows: the rest were half the frame's triangles again in the shadow pass)
+      for (const m of treeGroup.children) { const c = m.userData.cell as [number, number] | undefined; if (!c) continue; m.visible = hyp(c[0] - tcx, c[1] - tcz) < treeR + 210 && groundReady(c[0], c[1], 119); const lod = m.userData.lod as THREE.BufferGeometry[] | undefined; if (lod && m.visible) { const f = fine(c[0], c[1]); (m as THREE.Mesh).geometry = f ? lod[1] : farOff(c[0], c[1]) ? lod[2] ?? lod[0] : lod[0]; m.castShadow = f; } }   // (only the near trees cast shadows: the rest were half the frame's triangles again in the shadow pass)
       // far off, the simple canopies: from just inside where the full trees end, out to the haze (none above 500 m: the overview)
       const farTree = plane.flying && plane.above > 500 ? 0 : far;
-      farTrees.eye.value.set(tcx, tcz); farTrees.near.value = treeR; farTrees.band.value = LIGHT ? 90 : 130; farTrees.clear.value = !plane.flying && rig.span < 260 && jungleHere(px, pz) ? camP.distanceTo(new THREE.Vector3(px, g.groundAt(px, pz), pz)) : 0;   // the graphics card folds away the canopies nearer than this
+      farTrees.band.value = LIGHT ? 90 : 130;
       for (const m of (treeGroup.userData.far as THREE.Group).children) { const c = m.userData.cell as [number, number]; m.visible = farTree > 0 && hyp(c[0] - px, c[1] - pz) < farTree + 680; }   // (none at all over 500 m)
-      nbrs?.update(px, pz, far, treeR + 170, far + 400, plane.flying && plane.above > 500 ? 0 : far, [tcx, tcz]);
+      nbrs?.update(px, pz, far, treeR + 210, far + 400, plane.flying && plane.above > 500 ? 0 : far, [tcx, tcz]);
       nbrs?.treeDetail(fine, farOff);
       sharp?.update(px, pz, plane.flying);
       crops.update(px, pz, !plane.flying);

@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { PanjimData, Ground } from './data';
 import { T } from './data';
+import { coachGeo, dieselGeo, electricGeo, vandeGeo, wagonGeo } from './coaches';
 
 interface RailData { tracks: { p: [number, number][]; b: 0 | 1; t: 0 | 1; m: 0 | 1; n: string | null; k: 0 | 1 }[]; routes: [number, number][][]; stations: { n: string; p: [number, number] }[] }
 interface Route { x: Float32Array; z: Float32Array; s: Float32Array; len: number; stops: { s: number; name: string }[] }
@@ -250,63 +251,45 @@ export class Railways {
   // ---- trains ----
 
   private shapes = new Map<string, THREE.BufferGeometry>();
-  /** One coach or engine: a box body on bogies, its livery painted on. `nose`: a streamlined front (Vande Bharat). */
-  private car(len: number, body: number, band: number, roof: number, opts: { nose?: 0 | 1 | -1; windows?: boolean; open?: boolean; loco?: boolean; stripe?: number; lorry?: number; glass?: boolean } = {}): THREE.Object3D {
-    const key = JSON.stringify([len, body, band, roof, opts]), had = this.shapes.get(key);   // (coaches of a kind share one shape)
-    if (had) { const m = new THREE.Mesh(had, this.trainMat); m.castShadow = true; return m; }
-    const W2 = 3.2, Hb = 3.9, parts: THREE.BufferGeometry[] = [];
-    const box = (g: THREE.BufferGeometry, hex: number, x: number, y: number) => parts.push(this.col(g.translate(x, y, 0), hex));
-    const bodyLen = len - 0.8;
-    if (opts.open) {   // an open wagon heaped with iron ore
-      box(new THREE.BoxGeometry(bodyLen, 2.4, W2), body, 0, 1.15 + 1.2);
-      box(new THREE.BoxGeometry(bodyLen - 0.6, 0.6, W2 - 0.4), 0x5a2e1e, 0, 3.6);
-    } else if (opts.lorry !== undefined) {   // a flat wagon carrying a lorry
-      box(new THREE.BoxGeometry(bodyLen, 0.4, W2), body, 0, 1.25);
-      box(new THREE.BoxGeometry(bodyLen * 0.62, 2.4, 2.4), opts.lorry, -bodyLen * 0.1, 3.3);
-      box(new THREE.BoxGeometry(1.9, 2.1, 2.3), band, bodyLen * 0.3, 2.95); box(new THREE.BoxGeometry(0.5, 0.8, 2.34), 0x141a24, bodyLen * 0.3 + 0.75, 3.4);
-      for (const e of [-0.33, -0.2, 0.3]) box(new THREE.BoxGeometry(1, 0.8, 2.3), 0x1c1c1c, bodyLen * e, 1.8);
-    } else {
-      box(new THREE.BoxGeometry(bodyLen, Hb, W2), body, 0, 1.1 + Hb / 2);
-      box(new THREE.BoxGeometry(bodyLen, 0.35, W2 - 0.3), roof, 0, 1.1 + Hb + 0.15);
-      box(new THREE.BoxGeometry(bodyLen + 0.02, 0.7, W2 + 0.02), band, 0, 1.1 + (opts.loco ? 1.0 : 0.9));
-      if (opts.stripe !== undefined) box(new THREE.BoxGeometry(bodyLen + 0.03, 0.22, W2 + 0.03), opts.stripe, 0, 1.1 + 3.2);
-      if (opts.windows !== false) box(new THREE.BoxGeometry(bodyLen - 2, opts.glass ? 1.5 : 0.85, W2 + 0.04), 0x1c2430, 0, 1.1 + (opts.glass ? 2.7 : 2.4));   // a dark band of windows down each side
-      if (opts.glass) for (let k = -4; k <= 4; k++) box(new THREE.BoxGeometry(1.8, 0.1, 1.9), 0x3a5a74, k * 2.4, 1.1 + Hb + 0.34);   // glass panes in the roof
-      if (opts.nose) {   // the streamlined cab: a long sloping nose, its windscreen dark
-        box(new THREE.CylinderGeometry(0.4, W2 / 2, 4.6, 12, 1).rotateZ(-Math.PI / 2 * opts.nose).scale(1, 0.82, 1), body, opts.nose * (bodyLen / 2 + 2.2), 1.1 + 1.6);
-        box(new THREE.BoxGeometry(1.6, 1.0, W2 - 0.6).rotateZ(opts.nose * 0.6), 0x141a24, opts.nose * (bodyLen / 2 + 0.6), 1.1 + 3.0);
-      }
-      if (opts.loco) box(new THREE.BoxGeometry(1.2, 1.0, W2 - 0.6), 0x141a24, bodyLen / 2 - 0.4, 1.1 + 3.0);   // the cab's front windows
-    }
-    for (const e of [-1, 1]) box(new THREE.BoxGeometry(2.6, 0.9, 2.2), 0x222222, e * (bodyLen / 2 - 3), 0.75);
-    const geo = mergeGeometries(parts)!; this.shapes.set(key, geo); const m = new THREE.Mesh(geo, this.trainMat); m.castShadow = true;
-    return m;
+  /** One coach, engine or wagon (world/coaches.ts); those of a kind share one shape. */
+  private car(key: string, make: () => THREE.BufferGeometry): THREE.Mesh {
+    let geo = this.shapes.get(key); if (!geo) this.shapes.set(key, geo = make().translate(0, 0.35, 0));   // (the cars are set down 0.35 m under the rails' tops)
+    const m = new THREE.Mesh(geo, this.trainMat); m.castShadow = m.receiveShadow = true; return m;
   }
 
+  /** (each car's length is from one coupling to the next: they touch) */
   private consist(kind: string): Car[] {
     const out: Car[] = [];
     const add = (o: THREE.Object3D, len: number) => { out.push({ obj: o, len }); this.group.add(o); };
-    if (kind === 'vande') {   // 8 cars: white with a blue skirt and window band, a streamlined cab at each end
-      for (let i = 0; i < 8; i++) add(this.car(23, 0xf4f4f2, 0x2a5aa8, 0xd8dadc, { nose: i === 0 ? 1 : i === 7 ? -1 : 0, stripe: 0x2a5aa8 }), 23);
+    const diesel = () => this.car('diesel', () => dieselGeo(0x1f4a94, 0xf2c230, 0xefe6c8));
+    if (kind === 'vande') {   // 8 cars: white with a blue skirt and a dark window band, a long nose at each end
+      for (let i = 0; i < 8; i++) { const n = i === 0 ? 1 : i === 7 ? -1 : 0; add(this.car('vande' + n, () => vandeGeo(n)), 24); }
     } else if (kind === 'lhb') {   // an express: an electric engine and red LHB coaches with a grey band
-      add(this.car(20, 0xc8302a, 0xf2f0e8, 0x3a3a3a, { loco: true, windows: false, stripe: 0xf2c230 }), 20);
-      for (let i = 0; i < 12; i++) add(this.car(24, 0xb02a2a, 0x8a8a8a, 0x9a9a9a), 24);
-    } else if (kind === 'icf') {   // a passenger: a diesel engine and the old blue coaches
-      add(this.car(19, 0x2a4a8a, 0xf2c230, 0x2a2a2a, { loco: true, windows: false, stripe: 0xf2f0e8 }), 19);
-      for (let i = 0; i < 10; i++) add(this.car(22, 0x23457a, 0xd8d6cc, 0x8a8a8a), 22);
+      add(this.car('wap', () => electricGeo(0xf1efe8, 0xc22a24)), 20.5);
+      for (let i = 0; i < 12; i++) add(this.car('lhb', () => coachGeo({ L: 23.5, body: 0xa8242a, band: 0xc4c6c8, line: 0xe8e6de, roof: 0x9a9da0, door: 0x8c1e24, kind: 'lhb' })), 24.2);
+    } else if (kind === 'icf') {   // a passenger: a diesel engine and the old blue coaches, a pale blue band along their windows
+      add(diesel(), 20.5);
+      for (let i = 0; i < 10; i++) add(this.car('icf', () => coachGeo({ L: 21.4, body: 0x20468c, band: 0x7fb0dc, line: 0xf0eee4, roof: 0x8d9092, door: 0x1a3a76, kind: 'icf' })), 22.3);
     } else if (kind === 'tejas') {   // the Tejas: orange and grey, the glass-roofed Vistadome at the back
-      add(this.car(20, 0xf0ede4, 0xd8582a, 0x3a3a3a, { loco: true, windows: false, stripe: 0xd8582a }), 20);
-      for (let i = 0; i < 9; i++) add(this.car(24, 0xe0702a, 0x5a5a5e, 0x9a9a9a, { stripe: 0xf2c230 }), 24);
-      add(this.car(24, 0xe0702a, 0x5a5a5e, 0x8a9aa4, { glass: true }), 24);
+      add(this.car('waptejas', () => electricGeo(0xf1efe8, 0xd8582a)), 20.5);
+      for (let i = 0; i < 9; i++) add(this.car('tejas', () => coachGeo({ L: 23.5, body: 0xe06a26, band: 0x55575c, line: 0xf2c230, roof: 0x9a9da0, door: 0xc4581c, kind: 'lhb' })), 24.2);
+      add(this.car('dome', () => coachGeo({ L: 23.5, body: 0xe06a26, band: 0x55575c, line: 0xf2c230, roof: 0x9aa4aa, door: 0xc4581c, kind: 'dome' })), 24.2);
     } else if (kind === 'roro') {   // the Konkan Railway's roll-on service: loaded lorries riding on flat wagons
-      add(this.car(19, 0x2a4a8a, 0xf2c230, 0x2a2a2a, { loco: true, windows: false, stripe: 0xf2f0e8 }), 19);
+      add(diesel(), 20.5);
       const cloth = [0x9a6a3a, 0x3a6a8a, 0x6a7a4a, 0xb0a890, 0x8a3a2a], cab = [0xe07a2a, 0xd8b43a, 0xc83a2a];
-      for (let i = 0; i < 16; i++) add(this.car(13.5, 0x4a4038, cab[i % 3], 0, { lorry: cloth[i % 5] }), 13.5);
+      for (let i = 0; i < 16; i++) { const a = cloth[i % 5], b = cab[i % 3]; add(this.car('roro' + (i % 15), () => mergeGeometries([wagonGeo(12.6, 0x4a4038, false), this.lorry(a, b)])!), 13.5); }
     } else {   // iron-ore goods: two engines and a long rake of open wagons
-      for (let i = 0; i < 2; i++) add(this.car(19, 0x3a4a6a, 0xf2c230, 0x2a2a2a, { loco: true, windows: false }), 19);
-      for (let i = 0; i < 24; i++) add(this.car(10.7, 0x6a3a26, 0x6a3a26, 0x6a3a26, { open: true }), 10.7);
+      for (let i = 0; i < 2; i++) add(diesel(), 20.5);
+      for (let i = 0; i < 24; i++) add(this.car('ore', () => wagonGeo(9.8, 0x6a3a26, true)), 10.7);
     }
     return out;
+  }
+  /** A loaded lorry on its wagon: the sheeted load, the cab and its windscreen, the wheels. */
+  private lorry(cloth: number, cab: number): THREE.BufferGeometry {
+    const parts: THREE.BufferGeometry[] = [], box = (l: number, h: number, w: number, hex: number, x: number, y: number) => parts.push(this.col(new THREE.BoxGeometry(l, h, w).translate(x, y, 0), hex));
+    box(7.4, 2.2, 2.4, cloth, -1.1, 3.4); box(7.5, 0.3, 2.46, new THREE.Color(cloth).multiplyScalar(0.7).getHex(), -1.1, 2.3); box(1.9, 1.9, 2.3, cab, 3.8, 2.95); box(0.08, 0.75, 2.0, 0x18222e, 4.77, 3.35); box(1.0, 0.6, 2.34, 0x18222e, 4.0, 3.4);
+    for (const x of [-3.9, -2.7, 3.6]) for (const z of [1, -1]) parts.push(this.col(new THREE.CylinderGeometry(0.5, 0.5, 0.3, 12).rotateX(Math.PI / 2).translate(x, 1.86, z), 0x1c1c1c));
+    return mergeGeometries(parts)!;
   }
 
   private makeTrains() {
@@ -318,7 +301,7 @@ export class Railways {
       ['icf', [[4, 16], [0, 16], [1, 20], [2, 20]], false], ['goods', [[3, 11], [0, 12], [4, 11]], false], ['icf', [[1, 20], [2, 20], [0, 16]], false], ['roro', [[1, 18], [2, 18]], true]];
     plan.forEach(([kind, runs, major], n) => {
       runs = runs.filter(([ri]) => this.routes[ri]); if (!runs.length) return;
-      const cars = this.consist(kind), len = cars.reduce((a, c) => a + c.len + 0.8, 0), route = this.routes[runs[0][0]];
+      const cars = this.consist(kind), len = cars.reduce((a, c) => a + c.len, 0), route = this.routes[runs[0][0]];
       this.trains.push({ kind, route, runs, s: len + Math.random() * Math.max(0, route.len - 2 * len), dir: Math.random() < 0.5 ? 1 : -1, v: runs[0][1], vmax: runs[0][1], cap: 1e9, cars, len, wait: 0, at: -1, turn: false, major, sent: false, seen: false, last: -n * Math.random() });
     });
   }
@@ -427,7 +410,7 @@ export class Railways {
           c.obj.position.set(cx, (ya + yb) / 2 - 0.35 + 0.15, cz);
           c.obj.rotation.set(0, -Math.atan2(az - bz, ax - bx), Math.atan2(ya - yb, Math.hypot(ax - bx, az - bz)));
         }
-        s -= t.dir * (c.len + 0.8);
+        s -= t.dir * c.len;
       }
     }
   }
