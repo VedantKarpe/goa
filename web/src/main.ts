@@ -832,7 +832,7 @@ async function start() {
   }
   void railReady.then(() => { warm(renderer, rail.group, rig.camera, scene, look.clipPlanes); warmMaterials(renderer, (rail as unknown as { mats: THREE.Material[] }).mats, rig.camera, scene, look.clipPlanes); });   // (the tracks come a little later, a stretch at a time as you near it: theirs too)
   warm(renderer, scene, rig.camera, scene, look.clipPlanes);   // every shader made now, under the loader, not as each thing first comes into view
-  await loaderStep(100, 'Aao, welcome to Goa!'); hideLoader();
+  await loaderStep(100, 'Aao, welcome to Goa!');   // (it goes once the town has been drawn: see the loop at the end)
   // festivals by the real calendar: Christmas stars on the houses now
   const fests = festivalsOn();
   const starGroup = fests.some(f => f.id === 'christmas') ? christmasStars(blds.list, town ? town.catholic : 0.45) : null; if (starGroup) scene.add(starGroup);
@@ -1353,8 +1353,9 @@ async function start() {
   let fxMade = !above.on, wasUp = false, acc = 0, still = 0, shadowT = 0, lastPx = 0, lastPz = 0;
   for (const ev of ['pointerdown', 'pointermove', 'keydown', 'wheel']) addEventListener(ev, () => { still = 0; }, { passive: true });
   above.open();
+  let veil = 2; const drawn = () => { if (veil && !--veil) hideLoader(); };   // (the first frame puts everything near you on the card, seconds of it on a first visit: under the loader, not after it)
   renderer.setAnimationLoop(() => {
-    if (above.asleep) { clock.getDelta(); if (!fxMade) { fxMade = true; look.rest(false); look.render(); look.rest(above.on); } return; }   // (the map has the screen)
+    if (above.asleep) { drawn(); clock.getDelta(); if (!fxMade) { fxMade = true; look.rest(false); look.render(); look.rest(above.on); } return; }   // (the map has the screen)
     if (PACE) {
       acc += clock.getDelta();
       const idle = still > 3 && !plane.flying && !drive.riding && !traffic.riding && !map.busy;   // nothing going on: 15 frames a second
@@ -1370,7 +1371,7 @@ async function start() {
     // one bad frame must not stop the game: three.js asks for the next frame only after this one returns, so a single
     // error (a phone short of memory, a rare case somewhere) froze everything, the minimap too, for good
     const t0 = performance.now(); pace?.open();
-    try { frame(Math.min(0.05, dt)); above.drawn(); } catch (e) { frameError(e); }
+    try { frame(Math.min(0.05, dt)); above.drawn(); } catch (e) { frameError(e); } drawn();
     pace?.close();
     if (pace) { if (!above.on) pace.tick(dt, performance.now() - t0); return; }   // (30 frames a second at least: world/pace.ts)
     if (dt > (PACE ? 1 / 22 : 1 / 28)) { slow++; fast = 0; } else if (dt < (PACE ? 1 / 29 : 1 / 57)) { fast++; slow = 0; }

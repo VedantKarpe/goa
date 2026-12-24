@@ -13,7 +13,7 @@ export class CameraRig {
   top = false;
   span = CameraRig.SPAN; private spanTarget = CameraRig.SPAN;   // metres of the world across the screen at the child
   tilt = CameraRig.TILT; private tiltTarget = CameraRig.TILT;   // radians above the ground
-  private target = new THREE.Vector3();
+  private target = new THREE.Vector3(); private placed = false;
   private readonly FOV = 32;
 
   constructor() { this.camera = new THREE.PerspectiveCamera(this.FOV, 1, 1, 6000); }
@@ -63,7 +63,7 @@ export class CameraRig {
     this.yaw += (this.yawTarget - this.yaw) * k;
     this.span += (this.spanTarget - this.span) * k;
     this.tilt += (this.tiltTarget - this.tilt) * k;
-    this.target.lerp(at, Math.min(1, dt * 8));
+    if (this.placed) this.target.lerp(at, Math.min(1, dt * 8)); else { this.placed = true; this.target.copy(at); }   // (the first frame starts at the player, not gliding in from the map's corner)
     const c = this.camera;
     aspect = Math.max(0.2, aspect);   // (a window shrunk to nothing for a moment: the camera went infinitely far away and drawing threw an error)
     c.aspect = aspect;
