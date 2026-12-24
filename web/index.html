@@ -4,8 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Goa · Panjim (3D)</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Mukta:wght@400;600;700&display=swap" rel="stylesheet">
+  <link href="/fonts/mukta.css" rel="stylesheet">
   <style>
     :root { --ink: #ece4cf; --night: #0a1020; --lamp: #f2b441; --spirit: #9fe8d6; --muted: #9a9484; }
     html, body { margin: 0; height: 100%; background: #0a1020; overflow: hidden; font-family: Mukta, system-ui, sans-serif; color: var(--ink); }
@@ -80,7 +79,7 @@
   <div id="app"></div>
   <!-- required by the Open Database License: the map is built from OpenStreetMap data -->
   <!-- (this short line stays on the map, with its link; every other source is named in the list behind Credits) -->
-  <div id="credit"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a><button type="button" id="creditsBtn" aria-haspopup="dialog">Credits</button>
+  <div id="credit"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a><button type="button" id="creditsBtn" aria-haspopup="dialog">Credits</button><a href="privacy/" target="_blank" rel="noopener">Privacy</a>
     <dialog id="credits" aria-labelledby="creditsH">
       <header><h2 id="creditsH">Credits</h2><button type="button" id="creditsX" aria-label="Close">✕</button></header>
       <p>Virtual Goa is built on open data. Thank you to everyone who makes it.</p>
@@ -92,13 +91,14 @@
         <li><b>Hills and valleys</b><a href="https://dataspace.copernicus.eu/" target="_blank" rel="noopener">Copernicus DEM</a><span>© DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018, provided under COPERNICUS by the European Union and ESA; also NASA SRTM</span></li>
         <li><b>Street map style</b><a href="https://protomaps.com" target="_blank" rel="noopener">Protomaps</a><span>Drawn with MapLibre</span></li>
         <li><b>3D</b><a href="https://threejs.org" target="_blank" rel="noopener">three.js</a><span></span></li>
+        <li><b>Lettering</b><a href="https://ektype.in" target="_blank" rel="noopener">Mukta, by Ek Type</a><span>SIL Open Font License</span></li>
       </ul>
       <p class="fine">The game's map files are made from this data and are shared under the ODbL too.</p>
     </dialog></div>
   <style>
   #credit { position: fixed; left: 50%; bottom: 4px; transform: translateX(-50%); z-index: 30; display: flex; align-items: center; font: 500 11px system-ui, sans-serif; color: #fff; background: rgba(0,0,0,.38); border-radius: 6px; white-space: nowrap; }
   #credit > a, #credit > button { color: inherit; font: inherit; text-decoration: none; background: none; border: 0; padding: 4px 8px; cursor: pointer; }
-  #credit > button { position: relative; border-left: 1px solid rgba(255,255,255,.3); } #credit > button::after { content: ''; position: absolute; inset: -9px -14px -4px 0; }   /* (a thumb's room) */
+  #credit > button, #credit > a + button + a { position: relative; border-left: 1px solid rgba(255,255,255,.3); } #credit > button::after, #credit > a + button + a::after { content: ''; position: absolute; inset: -9px 0 -4px 0; } #credit > a + button + a::after { inset: -3px -14px -4px 0; }   /* (a thumb's room) */
   #credit > a:hover, #credit > button:hover { text-decoration: underline; }
   #credits { color-scheme: dark; scrollbar-width: thin; box-sizing: border-box; width: min(460px, calc(100vw - 28px)); max-height: min(620px, calc(100dvh - 40px)); overflow: auto; overscroll-behavior: contain; padding: 0 20px 16px; border: 1px solid rgba(236,228,207,.3); border-radius: 14px; background: #101a30; color: #ece4cf; font: 400 14px/1.45 system-ui, sans-serif; white-space: normal; }
   #credits::backdrop { background: rgba(5,9,18,.55); }

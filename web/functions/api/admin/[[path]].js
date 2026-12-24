@@ -16,10 +16,11 @@
 //   POST   /api/admin/baked                       -> the static files are baked and deployed: clear the places' marks
 //   GET    /api/admin/reports[?status=open|fixed|dismissed]  -> players' accuracy reports, grouped by place or spot (the Fix list)
 //   PUT    /api/admin/reports/<group>  {status}   -> fixing | fixed | dismissed | new (reopen), for the group's 👎 reports
+//   GET    /api/admin/taps[?days=7]               -> how often each place was opened and tapped (db/taps.sql): { days: [[day, opens]], rows }
 // Changes need the header `x-admin: 1` (and PUT a JSON body, `content-type: application/json`) (a browser page elsewhere cannot send them).
 // Tables: themes, places, events, stories, contacts. Public data only.
 import { whoIs } from '../../_lib/auth.js';
-import { SPEC, checkRow, rowOut, reads } from '../../_lib/records.js';
+import { SPEC, checkRow, goaToday, rowOut, reads } from '../../_lib/records.js';
 import { cacheKey } from '../_public.js';
 
 const out = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
@@ -112,6 +113,21 @@ async function reportsApi(db, who, m, grp, url, request) {
   return out({ error: 'not found' }, 404);
 }
 
+// ---- which places are opened (db/taps.sql, functions/api/tap.js): totals only, there is nothing else to show ----
+async function tapsApi(db, url) {
+  const n = Math.min(366, Math.max(1, Number(url.searchParams.get('days')) || 7)), since = new Date(Date.parse(goaToday()) - (n - 1) * 864e5).toISOString().slice(0, 10);
+  try {
+    const [rows, days] = await db.batch([
+      db.prepare(`SELECT t.place, COALESCE(p.name, e.title, s.title) AS name, t.action, SUM(t.n) AS n FROM taps t LEFT JOIN places p ON p.id = t.place LEFT JOIN events e ON e.id = t.place LEFT JOIN stories s ON s.id = t.place
+        WHERE t.day >= ? AND t.place <> '*' GROUP BY t.place, t.action`).bind(since),
+      db.prepare(`SELECT day, SUM(n) AS n FROM taps WHERE day >= ? AND action = 'open' GROUP BY day ORDER BY day DESC`).bind(since),
+    ]);
+    const by = new Map();
+    for (const r of rows.results) { let g = by.get(r.place); if (!g) by.set(r.place, g = { place: r.place, name: r.name }); g[r.action] = r.n; }
+    return out({ since, days: days.results.map(d => [d.day, d.n]), rows: [...by.values()].sort((a, b) => (b.open || 0) - (a.open || 0) || (b.info || 0) - (a.info || 0)) });
+  } catch { return out({ error: 'no counts yet: the taps table is not there (db/taps.sql)' }, 503); }
+}
+
 export async function onRequest(context) {
   const { request, env } = context, url = new URL(request.url), db = env.DB;
   const who = await whoIs(request, env);
@@ -128,6 +144,7 @@ export async function onRequest(context) {
     if (a === 'talukas' && m === 'GET') return out((await talukaList(env, url)).map(t => t.name).sort());
     // baking: the static files as they should be now, then (once they are written and deployed) clear the marks
     if (a === 'export' && m === 'GET') return out({ files: markChecked(await reads.files(db), await checkedPlaces(db)), changed: (await db.prepare('SELECT COUNT(*) AS n FROM places WHERE changed = 1').first()).n });
+    if (a === 'taps' && m === 'GET') return tapsApi(db, url);
     if (a === 'reports') return reportsApi(db, who, m, b, url, request);
     if (a === 'baked' && m === 'POST') { const r = await db.prepare('UPDATE places SET changed = 0 WHERE changed = 1').run(); await log(db, who, 'bake', 'places', '*', null, null, `${r.meta.changes} places now in the static files`); await freshen(url); return out({ cleared: r.meta.changes }); }
 

@@ -10,6 +10,7 @@ import { DEV_VIEW, devSum, devView } from './dev';
 import { PIECE, TOWN } from './town';
 import { STRIP, details, warning } from '../ui/visit';
 import { loadSave } from '../systems/save';
+import { tap, tapLinks } from '../systems/taps';
 
 export const base = import.meta.env.BASE_URL, q = new URLSearchParams(location.search);
 export const REAL = q.get('look') === 'real';
@@ -69,6 +70,7 @@ export class HomeUI {
 
   constructor(private chipsEl: HTMLElement, private sheet: HTMLElement, private grid: Grid) {
     new ResizeObserver(() => { this.box = null; this.stand(); }).observe(this.sheet);
+    tapLinks(this.sheet, () => this.picked?.id);
     addEventListener('resize', () => { if (this.picked && !this.sheet.classList.contains('full')) this.pinned(true); });
     addEventListener('keydown', e => { if (e.key !== 'Escape' || !this.picked) return; if (this.reporter?.isOpen) this.reporter.close(); else if (this.sheet.classList.contains('full')) this.sheet.querySelector<HTMLElement>('[data-a="more"]')!.click(); else this.home(); });
   }
@@ -161,7 +163,8 @@ export class HomeUI {
     sheet.className = 'home'; sheet.setAttribute('aria-label', 'Start');
     sheet.innerHTML = `<p class="hsum">${DEV_VIEW ? devSum(this.spots) : on ? `<b>${on}</b> on today · ` : ''}${DEV_VIEW ? '' : `<b>${n}</b> places to find across Goa. Tap one, then walk in or fly there.`}</p>
       <div class="hbtns">${carry}<button class="hgo ${carry ? 'alt' : ''}" data-a="panjim">${carry ? 'Start in Panjim' : '▶ Start in Panjim'}</button></div>
-      <p class="going-note" hidden>Off you go, patrao…</p>`;
+      <p class="going-note" hidden>Off you go, patrao…</p>
+      <p class="hpriv">We count visits and which places are opened, so we know what to improve. No tracking cookies, and nothing that identifies you. <a href="${base}privacy/" target="_blank" rel="noopener">Privacy<span class="v-sr"> (opens in a new window)</span></a></p>`;
     sheet.querySelector('[data-a="carry"]')?.addEventListener('click', () => { const a = saved!.at!; this.go(this.gameUrl(a.piece || 'r0c0', a.x, a.z, { h: a.h, t: saved!.min })); });
     sheet.querySelector('[data-a="panjim"]')!.addEventListener('click', () => {
       const u = new URL(base, location.href); u.searchParams.set('play', ''); for (const k of ['look', 'detail', 'lite', 'api']) { const v = q.get(k); if (v !== null) u.searchParams.set(k, v); }
@@ -203,14 +206,14 @@ export class HomeUI {
     const sheet = this.sheet, btn = sheet.querySelector<HTMLButtonElement>('[data-a="more"]')!, body = sheet.querySelector<HTMLElement>('#hmore')!;
     btn.addEventListener('click', () => {
       const on = body.hidden; body.hidden = !on; sheet.classList.toggle('full', on); btn.setAttribute('aria-expanded', String(on)); btn.textContent = on ? 'Hide info' : open;
-      this.pinned(!on); if (on) body.scrollTop = 0; this.map?.redraw(); this.map?.room?.();
+      this.pinned(!on); if (on) { body.scrollTop = 0; tap(s.id, 'info'); } this.map?.redraw(); this.map?.room?.();
     });
     sheet.querySelector('[data-v="report"]')?.addEventListener('click', e => void this.report(s, at, e.currentTarget as HTMLElement));
   }
 
   /** A place's card. */
   pick(s: Spot, deep = false) {
-    this.picked = s; if (!s.listed) this.onPick?.(s); history.replaceState(null, '', this.withPlace(s.id));
+    this.picked = s; tap(s.id, 'open'); if (!s.listed) this.onPick?.(s); history.replaceState(null, '', this.withPlace(s.id));
     if (!this.shows(s) && !(s.listed && this.greys)) { this.layer = s.layer; this.chips(); }
     const at = this.grid.nearestPiece(s.lat, s.lon), sheet = this.sheet, v = s.visit; sheet.setAttribute('aria-label', s.name);
     const fmt = (d: string) => new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
@@ -253,13 +256,13 @@ export class HomeUI {
     if (!deep) sheet.querySelector<HTMLElement>('h2')!.focus({ preventScroll: true });   // (a screen reader reads the card, the keyboard goes on from it)
     sheet.querySelector('.hx')!.addEventListener('click', () => this.home());
     if (at && !s.listed) {
-      sheet.querySelector('[data-a="walk"]')!.addEventListener('click', () => this.go(this.gameUrl(at.p.key, at.x, at.z)));
+      sheet.querySelector('[data-a="walk"]')!.addEventListener('click', () => { tap(s.id, 'walk'); this.go(this.gameUrl(at.p.key, at.x, at.z)); });
       // in the air a little south of it, facing it (h: the plane's heading, -π/2 is north): you see it come up ahead
-      sheet.querySelector('[data-a="fly"]')!.addEventListener('click', () => this.go(this.gameUrl(at.p.key, at.x, Math.min(at.p.H * 20 - 200, at.z + 700), { fly: true, h: -1.57 })));
+      sheet.querySelector('[data-a="fly"]')!.addEventListener('click', () => { tap(s.id, 'fly'); this.go(this.gameUrl(at.p.key, at.x, Math.min(at.p.H * 20 - 200, at.z + 700), { fly: true, h: -1.57 })); });
     }
     const word = sheet.querySelector('[data-a="share"]')!.textContent;
     sheet.querySelector('[data-a="share"]')!.addEventListener('click', async e => {
-      const u = new URL(base, location.href); u.searchParams.set('place', s.id); const b = e.currentTarget as HTMLElement;
+      const u = new URL(base, location.href); u.searchParams.set('place', s.id); const b = e.currentTarget as HTMLElement; tap(s.id, 'share');
       try { if (navigator.share && PHONE) await navigator.share({ title: `${s.name} · Virtual Goa`, url: u.toString() }); else { await navigator.clipboard.writeText(u.toString()); b.textContent = s.gives ? '✓' : '✓ Link copied'; setTimeout(() => { b.textContent = word; }, 1500); } } catch { /* cancelled */ }
     });
   }

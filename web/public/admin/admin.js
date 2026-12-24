@@ -20,7 +20,7 @@ const FORMS = {
   themes: [['theme', 'Id', 'id'], ['title', 'Title', 'text'], ['icon', 'Icon', 'text'], ['credit', 'Credit', 'text'], ['sort', 'Order', 'num']],
 };
 const KEY = { themes: 'theme' };
-const TABS = [['places', 'Places'], ['events', 'Events'], ['stories', 'Stories'], ['contacts', 'Public contacts'], ['themes', 'Themes'], ['reports', 'Fix list'], ['changes', 'Change log']];
+const TABS = [['places', 'Places'], ['events', 'Events'], ['stories', 'Stories'], ['contacts', 'Public contacts'], ['themes', 'Themes'], ['reports', 'Fix list'], ['taps', 'Counts'], ['changes', 'Change log']];
 const REASON = { shape: 'shape', height: 'height', style: 'colour or style', name: 'name', place: 'not here', missing: 'something missing', details: 'visit details or a link', other: 'other' };
 
 let table = 'places', rows = [], cur = null, isNew = false, themes = [], talukas = [], map = null, pin = null;
@@ -43,10 +43,11 @@ function tabs() {
 
 async function open(t) {
   table = t; tabs(); status('');
-  const log = t === 'changes', fix = t === 'reports';
-  $('logPane').hidden = !log; $('fixPane').hidden = !fix; $('listPane').hidden = log || fix; $('editPane').hidden = log || fix;
+  const log = t === 'changes', fix = t === 'reports', tap = t === 'taps', other = log || fix || tap;
+  $('logPane').hidden = !log; $('fixPane').hidden = !fix; $('tapPane').hidden = !tap; $('listPane').hidden = other; $('editPane').hidden = other;
   if (log) return showLog();
   if (fix) return showFix();
+  if (tap) return showTaps();
   await load(); edit(null);
 }
 
@@ -240,13 +241,28 @@ async function showFix() {
   }
 }
 
+// Counts: how often each place was opened on the map and its buttons tapped (db/taps.sql): totals, nothing about who
+const TAPS = [['open', 'Opened'], ['info', 'Details'], ['link', 'Links'], ['call', 'Calls'], ['walk', 'Walk in'], ['fly', 'Fly there'], ['share', 'Shared']];
+let listed = null;
+async function showTaps() {
+  const tb = $('taps'); tb.replaceChildren(); $('tapStatus').textContent = '';
+  let d; try { d = await api(`/taps?days=${$('tapDays').value}`); } catch (e) { $('tapStatus').textContent = e.message; return; }
+  if (!listed) { try { listed = Object.fromEntries((await (await fetch('/data/listed.json')).json()).places.map(p => [p.id, p.name])); } catch { listed = {}; } }
+  const total = d.days.reduce((a, [, n]) => a + n, 0);
+  $('tapStatus').textContent = d.rows.length ? `${total} opened since ${d.since}${d.days.length > 1 ? ` · by day: ${d.days.slice(0, 7).map(([day, n]) => `${day.slice(5)}: ${n}`).join(', ')}` : ''}` : 'Nothing counted in these days yet.';
+  if (!d.rows.length) return;
+  const row = (tag, cells) => { const tr = document.createElement('tr'); for (const c of cells) { const el = document.createElement(tag); el.textContent = c; tr.append(el); } tb.append(tr); };
+  row('th', ['Place', ...TAPS.map(t => t[1])]);
+  for (const r of d.rows) row('td', [r.name || listed[r.place] || r.place.replace(/^example-/, 'Example pin: '), ...TAPS.map(([k]) => r[k] || '')]);
+}
+
 async function start() {
   try {
     const me = await api('/me'); $('who').textContent = `Signed in: ${me.who}`;
     [themes, talukas] = await Promise.all([api('/themes'), api('/talukas')]);
   } catch (e) { status(e.message); return; }
   $('saveBtn').onclick = save; $('hideBtn').onclick = () => hide(false); $('restoreBtn').onclick = () => hide(true);
-  $('newBtn').onclick = () => edit(null); $('fixWhich').onchange = showFix;
+  $('newBtn').onclick = () => edit(null); $('fixWhich').onchange = showFix; $('tapDays').onchange = showTaps;
   let t; $('q').oninput = () => { clearTimeout(t); t = setTimeout(load, 250); }; $('showHidden').onchange = load;
   open('places');
 }

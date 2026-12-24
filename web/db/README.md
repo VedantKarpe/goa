@@ -131,6 +131,18 @@ python ../tools/check_public_api.py http://127.0.0.1:8788 skip public/data
 
 The admin page is then at http://127.0.0.1:8788/admin/.
 
+## Which places are opened (anonymous counts)
+
+`taps.sql`: one total per place, action and day (`dudhsagar, open, 40`). No visitor id, address or time of day exists
+anywhere in it, so there is nothing to tie to a person. The map sends a few at a time (`../src/systems/taps.ts`,
+`POST /api/tap`), each place and button once per page load, and stops at the first refusal. The totals are on the
+admin page's Counts tab. They are a rough guide: anyone can post, within the limits in `../functions/api/tap.js`.
+Visits themselves are counted by Cloudflare Web Analytics (switched on in the dashboard, which adds its script at the
+next deployment: never add it by hand). What visitors are told is `../public/privacy/index.html`: keep it true.
+
+Make the table (safe to repeat, never dropped by `schema.sql`), before the deployment that sends to it:
+`npx wrangler@4 d1 execute goa-public --remote --file db/taps.sql`
+
 ## Players' accuracy reports ("Does this look right?")
 
 Players can say 👍/👎 on a place, or report a spot; it becomes the **Fix list** tab in the admin. Design, rules and
@@ -161,8 +173,8 @@ next day; it never charges. When that happens the game uses its static files.
 | | Free allowance | What this uses |
 |---|---|---|
 | Static files (the whole game) | unlimited | everything except the API |
-| Pages Functions (shared with Workers) | 100,000 requests a day | 1 per game start (`/api/bundle`, kept by the browser for 5 min), plus the admin's own requests. (The live planes, which asked every 15 seconds, were taken out on 17 Dec 2026: the bundle is now the only function the game calls.) |
-| D1 | 5 GB stored, 5 million rows read and 100,000 written a day | about 0.3 MB stored. Reads: about 25 rows per bundle, and only when the edge cache misses (about once per 5 minutes per edge location). Writes: admin edits only. |
+| Pages Functions (shared with Workers) | 100,000 requests a day | 1 per game start (`/api/bundle`, kept by the browser for 5 min), plus one or two per visit for the tap counts (`/api/tap`), plus the admin's own requests. (The live planes, which asked every 15 seconds, were taken out on 17 Dec 2026: the bundle is now the only function the game calls.) |
+| D1 | 5 GB stored, 5 million rows read and 100,000 written a day | about 0.3 MB stored. Reads: about 25 rows per bundle, and only when the edge cache misses (about once per 5 minutes per edge location). Writes: admin edits, players' reports, and the tap counts, which stop at 20,000 rows a day (`functions/api/tap.js`). |
 | Edge cache (Cache API) | free | every public answer |
 | Cloudflare Access | free up to 50 users | the owner and an agent token |
 

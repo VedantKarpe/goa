@@ -96,6 +96,7 @@ body.maphome > *:not(#home):not(#loading):not(#credit):not(#rcard.open):not(#rts
 #hsheet.at.under::after { top: auto; bottom: calc(100% - 1px); background: #0c101e; clip-path: polygon(0 100%, 100% 100%, 50% 0); }
 #hsheet.at.adrift::after { display: none; }
 #home:has(#hsheet.at) .hpin.sel { visibility: hidden; }
+#hsheet .hpriv { margin: 10px 0 0; font-size: 12.5px; line-height: 1.35; color: #b9b2a0; } #hsheet .hpriv a { color: #7fdccf; white-space: nowrap; }
 #hsheet .going-note { margin: 10px 0 0; color: #ffd27a; font-weight: 600; }
 #hsheet.going .hgo { opacity: .6; pointer-events: none; }
 
