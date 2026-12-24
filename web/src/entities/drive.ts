@@ -3,6 +3,8 @@
 // Walls and the river stop you; the camera swings round behind the car.
 import * as THREE from 'three';
 import { buildCar, type CarModel } from './cars';
+import { rolled } from './roll';
+import { ROAD, settle } from './settle';
 import type { Network } from '../world/network';
 import type { ParkedCar } from '../world/streetlife';
 
@@ -12,11 +14,16 @@ interface Car { obj: THREE.Group; wheels: THREE.Object3D[]; x: number; z: number
 /** Headlamps, tail lights and the pool of light the lamps throw on the road ahead (all unlit materials: no real lights,
  *  which would make every material in the town recompile). Shown after dusk. */
 export function headlights(car: THREE.Group): THREE.Group {
-  const body = (car.children[0] as THREE.Mesh).geometry; body.computeBoundingBox();   // the body's own size (the car may be turned)
+  let first = car.children[0]; while (!(first instanceof THREE.Mesh)) first = first.children[0];
+  const body = first.geometry as THREE.BufferGeometry; body.computeBoundingBox();   // the body's own size (the car may be turned)
   const sz = body.boundingBox!.getSize(new THREE.Vector3()), s = car.scale.x || 1;
   const L = sz.x / 2, W = sz.z / 2, H = sz.y, g = new THREE.Group(); g.name = 'headlights';
   const lamp = new THREE.MeshBasicMaterial({ color: 0xfff4d0, toneMapped: false }), tail = new THREE.MeshBasicMaterial({ color: 0xff2a1a, toneMapped: false });
-  for (const z of [-W * 0.62, W * 0.62]) {
+  const at = car.userData.lamps as number[] | undefined;   // (the old cars say where their lamps are)
+  if (at) for (const k of [1, -1]) {
+    const h = new THREE.Mesh(at[3] === at[4] ? new THREE.CylinderGeometry(at[3] / 2, at[3] / 2, 0.02, 18).rotateZ(Math.PI / 2) : new THREE.BoxGeometry(0.02, at[3], at[4]), lamp); h.position.set(at[0], at[1], at[2] * k); g.add(h);
+    const t = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.2, 0.11), tail); t.position.set(at[5], at[6], at[7] * k); g.add(t);
+  } else for (const z of [-W * 0.62, W * 0.62]) {
     const h = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.16, 0.34), lamp); h.position.set(L + 0.02, H * 0.42, z); g.add(h);
     const t = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.14, 0.3), tail); t.position.set(-L - 0.02, H * 0.45, z); g.add(t);
   }
@@ -63,7 +70,7 @@ export class Drive {
         sign.position.y = 2.05; c.obj.add(sign);
       }
       const h = Math.atan2(p.dz, p.dx) + (rnd() < 0.5 ? 0 : Math.PI);
-      c.obj.position.set(x, ground(x, z), z); c.obj.rotation.y = -h;
+      settle(c.obj, x, z, h, 2.4, 1.3, this.top);
       this.group.add(c.obj); this.list.push({ obj: c.obj, wheels: c.wheels, x, z, h, taxi });
     }
   }
@@ -80,7 +87,7 @@ export class Drive {
   private take(pc: ParkedCar): Car {
     pc.mesh!.setVisibleAt(pc.start, false); pc.mesh = null;   // its copy in the parked cars taken away
     const c = buildCar(pc.model, pc.col, 'private', { spinWheels: true }); c.obj.scale.setScalar(1.6);
-    c.obj.position.set(pc.x, this.ground(pc.x, pc.z), pc.z); c.obj.rotation.y = -pc.h; this.group.add(c.obj);
+    settle(c.obj, pc.x, pc.z, pc.h, 2.1, 1.2, this.top); this.group.add(c.obj);
     const car: Car = { obj: c.obj, wheels: c.wheels, x: pc.x, z: pc.z, h: pc.h, taxi: false }; this.list.push(car); return car;
   }
 
@@ -106,9 +113,18 @@ export class Drive {
     const p = this.net.at(A.path[A.i], A.s), w = this.net.edge(A.path[A.i]).width, off = Math.max(1.6, w * 0.27);
     const x = p.x + p.dz * off, z = p.z - p.dx * off, h = Math.atan2(p.dz, p.dx);
     c.h += Math.atan2(Math.sin(h - c.h), Math.cos(h - c.h)) * Math.min(1, dt * 8);   // ease the heading round bends
-    c.x = x; c.z = z; c.obj.position.set(x, standY(x, z), z); c.obj.rotation.y = -c.h;
-    for (const wh of c.wheels) wh.rotation.z -= this.v * dt / 0.32;
+    c.x = x; c.z = z; this.set(c, dt, standY);
+    for (const wh of c.wheels) wh.rotation.z -= rolled(this.v * dt) / (1.6 * wh.position.y);
     return false;
+  }
+
+  /** The car you drive, on what is under it: a street is drawn a little above the ground (`lift`, eased over the kerb). */
+  private lift = 1;
+  private top = (x: number, z: number) => this.ground(x, z) + ROAD;
+  private set(c: Car, dt: number, standY: (x: number, z: number) => number) {
+    const y = standY(c.x, c.z), on = Math.abs(y - this.ground(c.x, c.z)) < 1 && this.net.onStreet(c.x, c.z);   // (not up on a bridge)
+    this.lift += ((on ? 1 : 0) - this.lift) * Math.min(1, dt * 12);
+    settle(c.obj, c.x, c.z, c.h, 2.1, 1.2, (x, z) => { const s = standY(x, z); return on || this.lift > 0.02 ? s + (Math.max(-1, Math.min(1, this.top(x, z) - s))) * this.lift : s; }, dt * 2.5);
   }
 
   /** Lights on after dusk (`dark`: 0 day, 1 night), on the car being driven. */
@@ -144,7 +160,7 @@ export class Drive {
       this.v *= 0.94; this.bump = Math.min(0.25, Math.abs(this.v) / 80);
     }
     c.x = nx; c.z = nz;
-    c.obj.position.set(c.x, standY(c.x, c.z), c.z); c.obj.rotation.y = -c.h;
-    for (const w of c.wheels) w.rotation.z -= this.v * dt / 0.32;
+    this.set(c, dt, standY);
+    for (const w of c.wheels) w.rotation.z -= rolled(this.v * dt) / (1.6 * w.position.y);
   }
 }

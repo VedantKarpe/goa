@@ -25,20 +25,46 @@ function resample(line: [number, number][], step: number): [number, number][] {
   return out;
 }
 
-/** A ribbon `width` metres wide along `line`, `lift` above the ground (or at `deck` height on a bridge). */
-function ribbon(line: [number, number][], width: number, g: Ground, lift: number, deck: Deck, P: number[], I: number[], s0 = 0, U?: number[]) {
-  const pl = resample(line, 6), base = P.length / 3, h = width / 2;
-  let acc = s0;
+/** A ribbon `width` metres wide along `line`, `lift` above the ground (or at `deck` height on a bridge). It lies on the
+ *  ground: two points a row and a row every 6 m where that is flat, and more across and along only where the ground under it
+ *  bends (Dec 2026: with two points a row everywhere, the pavement and the grass came up through the road on a steep bend, a
+ *  metre at the worst). So road, pavement, paint and ground all follow one height, and what stands on them does too.
+ *  `U`: metres along at each point; `V`: where across, -1..1. */
+const BEND = 0.04;
+function ribbon(line: [number, number][], width: number, g: Ground, lift: number, deck: Deck, P: number[], I: number[], s0 = 0, U?: number[], V?: number[]) {
+  type Row = { ax: number; az: number; bx: number; bz: number; s: number; y: number[] };   // its two edges, metres along, and the heights across
+  const pl = resample(line, 6), h = width / 2, parts = width < 1 ? 1 : width < 5 ? 4 : 8;
+  let acc = s0, last: Row | null = null, base = 0;
+  const at = (r: Row, u: number) => g.groundAt(r.ax + (r.bx - r.ax) * u, r.az + (r.bz - r.az) * u);
+  const row = (ax: number, az: number, bx: number, bz: number, s: number): Row => {
+    const r: Row = { ax, az, bx, bz, s, y: [] }, dk = typeof deck === 'function' ? deck(s) : deck;
+    // a bridge's deck never dips under the ground beside it: where a ramp's profile ran into a rising bank the road went into the ground at the bridge's end
+    if (dk !== null) { r.y = [Math.max(dk, at(r, 0) + lift), Math.max(dk, at(r, 1) + lift)]; return r; }
+    const y = Array.from({ length: parts + 1 }, (_, k) => at(r, k / parts) + lift);
+    let m = 1; for (; m < parts; m *= 2) { const q = parts / m; if (y.every((v, k) => { const a = Math.min(m - 1, Math.floor(k / q)) * q; return Math.abs(v - y[a] - (y[a + q] - y[a]) * (k - a) / q) <= BEND; })) break; }
+    r.y = y.filter((_, k) => k % (parts / m) === 0); return r;
+  };
+  const put = (r: Row) => {
+    const n = r.y.length - 1, b = P.length / 3;
+    r.y.forEach((y, k) => { const u = k / n; P.push(r.ax + (r.bx - r.ax) * u, y, r.az + (r.bz - r.az) * u); U?.push(r.s); V?.push(u * 2 - 1); });
+    if (last) { const m = last.y.length - 1; for (let a = 0, c = 0; a < m || c < n;) if (a < m && (c >= n || (a + 1) * n <= (c + 1) * m)) { I.push(base + a, b + c, base + a + 1); a++; } else { I.push(base + a, b + c, b + c + 1); c++; } }
+    last = r; base = b;
+  };
+  /** Rows between p and q where the ground bends along the ribbon (or twists: its two triangles share the slanting side). */
+  const between = (p: Row, q: Row, depth: number) => {
+    if (depth <= 0) return;
+    const mid = row((p.ax + q.ax) / 2, (p.az + q.az) / 2, (p.bx + q.bx) / 2, (p.bz + q.bz) / 2, (p.s + q.s) / 2), n = parts === 1 ? 1 : Math.max(2, p.y.length - 1, q.y.length - 1);
+    const h1 = (r: Row, u: number) => { const k = u * (r.y.length - 1), a = Math.min(r.y.length - 2, Math.floor(k)); return r.y[a] + (r.y[a + 1] - r.y[a]) * (k - a); };
+    let off = 0; for (let k = 0; k <= n; k++) { const u = k / n; off = Math.max(off, Math.abs(at(mid, u) + lift - (h1(p, u) + h1(q, u)) / 2)); if (k < n) off = Math.max(off, Math.abs(at(mid, u + 0.5 / n) + lift - (h1(p, u + 1 / n) + h1(q, u)) / 2)); }
+    if (off <= BEND) return;
+    between(p, mid, depth - 1); put(mid); between(mid, q, depth - 1);
+  };
   for (let i = 0; i < pl.length; i++) {
     if (i) acc += Math.hypot(pl[i][0] - pl[i - 1][0], pl[i][1] - pl[i - 1][1]);
-    const dk = typeof deck === 'function' ? deck(acc) : deck;
     const a = pl[Math.max(0, i - 1)], b = pl[Math.min(pl.length - 1, i + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-    const nx = -(b[1] - a[1]) / L, nz = (b[0] - a[0]) / L, [x, z] = pl[i];
-    for (const s of [-1, 1]) {
-      const X = x + nx * h * s, Z = z + nz * h * s, gy = g.groundAt(X, Z) + lift, y = dk !== null ? Math.max(dk, gy) : gy;   // on the ground at each edge (Dec 2026): the ground under a street is already levelled across it (data.ts levelStreets), and two streets meeting at a junction now agree on its height instead of each holding its own middle's. A bridge's deck never dips under the ground beside it: where a ramp's profile ran into a rising bank the road went into the ground at the bridge's end
-      P.push(X, y, Z); U?.push(acc);
-    }
-    if (i) { const k = base + (i - 1) * 2; I.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); }
+    const nx = -(b[1] - a[1]) / L * h, nz = (b[0] - a[0]) / L * h, [x, z] = pl[i], r = row(x - nx, z - nz, x + nx, z + nz, acc);
+    if (last && deck === null) between(last, r, 2);
+    put(r);
   }
 }
 
@@ -369,7 +395,7 @@ export function* roadSteps(d: PanjimData, g: Ground, part: RoadPart = {}): Gener
     const line = pts(f).map(([x, y]) => [x * T, y * T] as [number, number]);
     if (line.length < 2) continue;
     // a track (highway=track) or an earth path (highway=path), off the bridges: red laterite earth (country tracks)
-    if (drawPath(fpn - 1)) { if (NEW_LOOK && (flags & 12) && !(flags & 3)) { const n0 = trk.length / 3; ribbon(line, (flags & 4) ? 4.2 : 2.0, g, 0.14, null, trk, trkI); for (let q = n0; q < trk.length / 3; q++) trkS.push(q % 2 ? 1 : -1, (flags & 4) ? 0 : 1); }
+    if (drawPath(fpn - 1)) { if (NEW_LOOK && (flags & 12) && !(flags & 3)) { const side: number[] = []; ribbon(line, (flags & 4) ? 4.2 : 2.0, g, 0.14, null, trk, trkI, 0, undefined, side); for (const v of side) trkS.push(v, (flags & 4) ? 0 : 1); }
       else ribbon(line, 2.2, g, 0.16, (flags & 2) ? Math.max(4, g.heightAt(...line[0]) + 0.3) : null, path, pathI); }
     if (wantSegs) for (let i = 1; i < line.length; i++) segs.push({ ax: line[i - 1][0], az: line[i - 1][1], bx: line[i][0], bz: line[i][1], half: 1.6, deck: null });
   }

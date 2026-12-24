@@ -7,8 +7,9 @@ const made = new WeakMap<THREE.BufferGeometry, Map<number, THREE.BufferAttribute
 /** Its triangles at `cell` metres (null: hardly fewer than its own). */
 export function rough(g: THREE.BufferGeometry, cell: number): THREE.BufferAttribute | null {
   let by = made.get(g); if (!by) made.set(g, by = new Map()); const had = by.get(cell); if (had !== undefined) return had;
-  const p = g.attributes.position, I = g.index, n = I ? I.count : p.count, rep = new Int32Array(p.count), box = new Map<number, number>();
-  for (let i = 0; i < p.count; i++) { const k = (Math.floor(p.getX(i) / cell) + 1024) * 4194304 + (Math.floor(p.getY(i) / cell) + 1024) * 2048 + Math.floor(p.getZ(i) / cell) + 1024, r = box.get(k); if (r === undefined) { box.set(k, i); rep[i] = i; } else rep[i] = r; }
+  const p = g.attributes.position, H = g.attributes.aHub, I = g.index, n = I ? I.count : p.count, rep = new Int32Array(p.count), box = new Map<number, number>();
+  for (let i = 0; i < p.count; i++) { const k = (Math.floor(p.getX(i) / cell) + 1024) * 4194304 + (Math.floor(p.getY(i) / cell) + 1024) * 2048 + Math.floor(p.getZ(i) / cell) + 1024 + (H && H.getZ(i) > 0 ? 17179869184 * (H.getX(i) > 0 ? 1 : 2) : 0), r = box.get(k);   // (a turning wheel's points stay its own: shared with the body's, it pulled the body round)
+    if (r === undefined) { box.set(k, i); rep[i] = i; } else rep[i] = r; }
   const out: number[] = [], seen = new Set<string>();
   for (let i = 0; i + 2 < n; i += 3) {
     const a = rep[I ? I.getX(i) : i], b = rep[I ? I.getX(i + 1) : i + 1], c = rep[I ? I.getX(i + 2) : i + 2]; if (a === b || b === c || a === c) continue;

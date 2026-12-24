@@ -4,37 +4,29 @@
 // The road runs over several pieces of Goa, so all of this stands in the game's own metres and asks for the ground as
 // the land streams in.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { buildCar } from '../entities/cars';
+import { roller } from '../entities/roll';
+import type { OldCar } from '../entities/oldCars';
 import { headlights } from '../entities/drive';
 import { T } from './data';
 
 type P2 = [number, number];
 interface Ford { s: number; kind: 'river' | 'stream'; line: P2[]; half: number; y: number; made: boolean }
-interface Jeep { obj: THREE.Group; s: number; dir: 1 | -1; v: number; parked: number | null; wet: number; sink: number; ph: number; wake?: THREE.Mesh }
+interface Jeep { obj: THREE.Group; roll: (metres: number) => void; s: number; dir: 1 | -1; v: number; parked: number | null; wet: number; sink: number; ph: number; wake?: THREE.Mesh }
 
 const PACE = 13, WADE = 4.5, RIDE = 20, SEE = 900;
 
-/** A long jeep, its lower half red with mud, with the yellow plates of a hired car and the sanctuary's round pass. */
-function jeep(col: number, seed: number): THREE.Group {
-  const { obj } = buildCar('trax', col, 'rental'), body = obj.children[0] as THREE.Mesh, g = body.geometry as THREE.BufferGeometry, p = g.attributes.position, c = g.attributes.color as THREE.BufferAttribute;
-  const mud = new THREE.Color(0x9a4f22);
-  for (let i = 0; i < p.count; i++) {
-    const n = Math.sin(p.getX(i) * 7.3 + seed) * Math.sin(p.getZ(i) * 5.1 + p.getX(i) * 2.2 + seed * 3) * 0.16, k = Math.max(0, Math.min(1, (0.98 + n - p.getY(i)) / 0.6)) * 0.72;
-    c.setXYZ(i, c.getX(i) + (mud.r - c.getX(i)) * k, c.getY(i) + (mud.g - c.getY(i)) * k, c.getZ(i) + (mud.b - c.getZ(i)) * k);
-  }
-  const bits: THREE.BufferGeometry[] = [], box = (l: number, h: number, w: number, x: number, y: number, z: number, hex: number) => {
-    const b = new THREE.BoxGeometry(l, h, w).translate(x, y, z).toNonIndexed(), cc = new THREE.Color(hex), a = new Float32Array(b.attributes.position.count * 3);
-    for (let i = 0; i < a.length; i += 3) { a[i] = cc.r; a[i + 1] = cc.g; a[i + 2] = cc.b; } b.setAttribute('color', new THREE.BufferAttribute(a, 3)); b.deleteAttribute('uv'); bits.push(b);
-  };
-  const L = 4.6 / 2;
-  box(0.03, 0.13, 0.5, L + 0.05, 0.62, 0, 0xf0b81a); box(0.03, 0.13, 0.5, -L - 0.03, 0.55, -0.5, 0xf0b81a);   // yellow plates
-  for (const y of [0.86, 0.95, 1.04]) box(0.03, 0.035, 0.86, L + 0.03, y, 0, 0x2a2b2e);                      // the grille's bars
-  for (const z of [-0.6, 0.6]) { box(0.03, 0.27, 0.42, L - 0.01, 1.0, z, 0x26282b); box(0.05, 0.19, 0.31, L + 0.02, 1.0, z, 0xe9ecec); }   // the lamps in their dark frames
-  box(0.02, 0.1, 0.9, L * 0.44, 1.86, 0, 0xd8641c); box(0.02, 0.13, 0.13, L * 0.46, 1.8, -0.62, 0xd9e23a);   // the banner and the round pass on the windscreen
-  box(0.12, 0.12, 1.7, L + 0.08, 0.5, 0, 0x8d9094);                                                             // the front bumper
-  for (const z of [-0.5, 0.5]) box(1.5, 0.04, 0.05, -0.5, 2.03, z, 0x9a9da0);                                   // ribs along the roof
-  const m = new THREE.Mesh(mergeGeometries(bits)!, body.material); obj.add(m);
+/** One of the old jeeps of the track (entities/oldCars.ts), its lower half red with mud, with the yellow plates of a hired
+ *  car. */
+function jeep(kind: OldCar, col: number, seed: number): THREE.Group {
+  const { obj } = buildCar(kind, col, 'rental'), mud = new THREE.Color(0x9a4f22);
+  obj.traverse(o => {
+    if (!(o instanceof THREE.Mesh)) return; const p = o.geometry.attributes.position, c = o.geometry.attributes.color as THREE.BufferAttribute;
+    for (let i = 0; i < p.count; i++) {
+      const n = Math.sin(p.getX(i) * 7.3 + seed) * Math.sin(p.getZ(i) * 5.1 + p.getX(i) * 2.2 + seed * 3) * 0.16, k = Math.max(0, Math.min(1, (0.98 + n - p.getY(i)) / 0.6)) * (c.getY(i) < 0.06 ? 0.26 : 0.5);   // (thinner on the black parts: they stay black)
+      c.setXYZ(i, c.getX(i) + (mud.r - c.getX(i)) * k, c.getY(i) + (mud.g - c.getY(i)) * k, c.getZ(i) + (mud.b - c.getZ(i)) * k);
+    }
+  });
   return obj;
 }
 
@@ -124,10 +116,11 @@ export class Jeeps {
       this.box = line.reduce((b, [x, z]) => [Math.min(b[0], x), Math.min(b[1], z), Math.max(b[2], x), Math.max(b[3], z)] as [number, number, number, number], [1e9, 1e9, -1e9, -1e9] as [number, number, number, number]);
       // where they wait: in the village beside the road, at the falls in rows on the stand
       const park = raw.park.map(to), cx = park.reduce((a, q) => a + q[0], 0) / park.length, cz = park.reduce((a, q) => a + q[1], 0) / park.length;
-      for (const [dx, dz] of [[-9, -11], [-4, -11], [1, -11], [6, -11], [-9, 6], [-4, 6]]) this.slots[1].push([cx + dx, cz + dz, Math.PI / 2 + (dz < 0 ? 0 : Math.PI)]);
+      for (const [dx, dz] of [[11, -11], [-4, -11], [1, -11], [6, -11], [-9, 6], [-4, 6]]) this.slots[1].push([cx + dx, cz + dz, Math.PI / 2 + (dz < 0 ? 0 : Math.PI)]);
       const [ax, az, ah] = this.at(22); for (let i = 0; i < 5; i++) { const nx = -Math.sin(ah), nz = Math.cos(ah), u = (i - 2) * 9; this.slots[0].push([ax + Math.cos(ah) * u + nx * 6.5, az + Math.sin(ah) * u + nz * 6.5, ah]); }
-      const COL = [0xf0efea, 0xc3c6c9, 0xf0efea, 0xb4b8bb, 0xe6e4dc, 0xcfd1d2]; let n = 0, lamps: THREE.Group | null = null;
-      const add = (s: number, dir: 1 | -1, parked: number | null) => { const obj = jeep(COL[n % COL.length], n * 1.7); obj.visible = false; if (lamps) obj.add(lamps.clone()); else lamps = headlights(obj); this.group.add(obj); this.list.push({ obj, s, dir, v: 0, parked, wet: 0, sink: 0, ph: n * 2.1 }); n++; };
+      const KIND: OldCar[] = ['qualis', 'trax', 'sumo', 'trax', 'trax'], COL: Record<OldCar, number[]> = { trax: [0xe9e6d8, 0xf0efea, 0xc3c6c9], sumo: [0xeeeeec, 0xcfd1d2], qualis: [0xa9b4bd, 0xe6e4dc] }; let n = 0;
+      const lamps: Partial<Record<OldCar, THREE.Group>> = {};
+      const add = (s: number, dir: 1 | -1, parked: number | null) => { const kind = KIND[n % KIND.length], obj = jeep(kind, COL[kind][Math.floor(n / KIND.length) % COL[kind].length], n * 1.7), lit = lamps[kind]; obj.visible = false; if (lit) obj.add(lit.clone()); else lamps[kind] = headlights(obj); this.group.add(obj); this.list.push({ obj, roll: roller(obj), s, dir, v: 0, parked, wet: 0, sink: 0, ph: n * 2.1 }); n++; };
       for (let e = 0; e < 2; e++) for (let i = 0; i < this.slots[e].length; i++) add(i, e ? -1 : 1, e);
       for (let i = 0; i < 9; i++) { const s = (i + 0.4) / 9 * k; add(s, i % 2 ? 1 : -1, null); if (i % 3 === 0) add(Math.min(k - 5, s + 16), i % 2 ? 1 : -1, null); }   // some in pairs, one behind the other
     } catch { /* no jeeps today */ }
@@ -220,7 +213,7 @@ export class Jeeps {
       else {
         let near = 1e9; for (const f of this.fords) near = Math.min(near, Math.abs(f.s - j.s) - f.half); const mine = j === this.riding, want = near < 4 ? WADE : near < 40 ? WADE + (near - 4) / 36 * ((mine ? RIDE : PACE) - WADE) : mine ? RIDE : PACE;
         let bend = 0; { const a = this.at(j.s)[2], c = this.at(j.s + j.dir * 14)[2]; bend = Math.abs(Math.atan2(Math.sin(c - a), Math.cos(c - a))); }
-        const aim = Math.min(want, Math.max(4.5, (mine ? RIDE : PACE) * (1 - bend * 0.75))); j.v += Math.max(-7 * dt, Math.min(3.2 * dt, aim - j.v)); j.s += j.dir * j.v * dt; j.wet = near < 0 ? 1 : 0; j.sink += (j.wet - j.sink) * Math.min(1, dt * 2.5);
+        const aim = Math.min(want, Math.max(4.5, (mine ? RIDE : PACE) * (1 - bend * 0.75))); j.v += Math.max(-7 * dt, Math.min(3.2 * dt, aim - j.v)); j.s += j.dir * j.v * dt; j.roll(j.v * dt); j.wet = near < 0 ? 1 : 0; j.sink += (j.wet - j.sink) * Math.min(1, dt * 2.5);
         if (j.s < 24 || j.s > k - 6) {
           const end: 0 | 1 = j.s < 24 ? 0 : 1; j.s = Math.max(24, Math.min(k - 6, j.s));
           if (mine) this.off(end); j.dir = end ? -1 : 1; j.v = 0;

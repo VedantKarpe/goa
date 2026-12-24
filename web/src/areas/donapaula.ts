@@ -8,6 +8,8 @@ import { WATER_Y } from '../world/data';
 import type { AreaContext, AreaInstance, Hold } from './types';
 import type { Cast } from '../entities/cast';
 import { buildCar, pick, ROAD_MIX } from '../entities/cars';
+import { roller } from '../entities/roll';
+import { ROAD, settle } from '../entities/settle';
 import { DP, donaPaulaLand, isletY } from './donapaulaLand';
 
 const RIDE_COST = 100;          // points: Rs 500 (a stuck car pushed out pays Rs 200, 40 points)
@@ -22,7 +24,7 @@ const vc = () => new THREE.MeshLambertMaterial({ vertexColors: true });
 const merged = (parts: THREE.BufferGeometry[]) => { const m = new THREE.Mesh(mergeGeometries(parts)!, vc()); m.castShadow = true; m.receiveShadow = true; return m; };
 
 interface Local { c: Cast; at: { x: number; z: number }; from: number; to: number; obj: THREE.Group | null; said: number; face: number }
-interface Vehicle { obj: THREE.Object3D; s: number; v: number; len: number; bus: boolean }
+interface Vehicle { obj: THREE.Object3D; s: number; v: number; len: number; bus: boolean; roll: (metres: number) => void }
 
 export function build(ctx: AreaContext): AreaInstance {
   const group = new THREE.Group(); group.name = 'donapaula';
@@ -195,7 +197,7 @@ export function build(ctx: AreaContext): AreaInstance {
     if (k === 'car') { const c = buildCar(pick(ROAD_MIX, rnd()), i % 4 === 0 ? 0x1d1d22 : null, 'private'); obj = c.obj; len = c.len + 2; }
     else if (k === 'bus') { obj = merged([box(15, 4, 4, 0, 2.4, 0, 0xf2efe6), box(15.05, 1.2, 4.05, 0, 2.8, 0, 0x1a1e26), box(15.06, 0.5, 4.06, 0, 1.2, 0, 0xd0342c)]); len = 17; }
     else { obj = merged([box(1.8, 0.7, 0.5, 0, 0.7, 0, [0xd0342c, 0x2f7fc1, 0xf2f0ea][i % 3]), box(0.5, 1.2, 0.4, 0.2, 1.4, 0, 0x2a2a3a), tint(new THREE.SphereGeometry(0.28, 8, 6).translate(0.2, 2.2, 0), 0xf2c230)]); len = 4; }
-    group.add(obj); cars.push({ obj, s: i * L / kinds.length, v: 8, len, bus: k === 'bus' });
+    group.add(obj); cars.push({ obj, s: i * L / kinds.length, v: 8, len, bus: k === 'bus', roll: roller(obj) });
   });
 
   // ---- the people of Dona Paula, each at their spot during their working hours ----
@@ -290,9 +292,8 @@ export function build(ctx: AreaContext): AreaInstance {
         if (gap < next.len + 6) want = 0; else if (gap < next.len + 14) want = Math.min(want, 2.5);
         const ahead = (px - p.x) * p.hx + (pz - p.z) * p.hz, side = Math.abs((px - p.x) * p.hz - (pz - p.z) * p.hx);
         if (ahead > 0 && ahead < c.len / 2 + 6 && side < 3.5 && ride < 0) want = 0;   // the child in the way: they stop (and honk)
-        c.v += (want - c.v) * Math.min(1, dt * 2.5); c.s = (c.s + c.v * dt) % L;
-        const q = at(c.s), y = gy(q.x, q.z);
-        c.obj.position.set(q.x, y + 0.08, q.z); c.obj.rotation.y = -Math.atan2(q.hz, q.hx);
+        c.v += (want - c.v) * Math.min(1, dt * 2.5); c.s = (c.s + c.v * dt) % L; c.roll(c.v * dt);
+        const q = at(c.s); settle(c.obj, q.x, q.z, Math.atan2(q.hz, q.hx), c.bus ? 4.8 : c.len > 5 ? 2.1 : 0.8, c.len > 5 ? 1.2 : 0, (x, z) => gy(x, z) + ROAD, dt * 1.5);
       });
       for (const bt of boats) { bt.position.y = WATER_Y - 0.15 + Math.sin(time * 1.4 + bt.userData.bob) * 0.12; bt.rotation.z = Math.sin(time * 1.1 + bt.userData.bob) * 0.05; }
       // jet skis bob; the ride

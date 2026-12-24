@@ -3,6 +3,8 @@
 import { T, pts, bridgeProfiles, type PanjimData } from './data';
 import type { Ground } from './data';
 import { slicer } from './slice';
+import { ROAD } from '../entities/settle';
+type Heights = { groundAt(x: number, z: number): number };
 
 export interface Edge { a: number; b: number; line: [number, number][]; len: number; width: number; oneWay: boolean; cls: number; deck: number | null; deckAt?: (s: number) => number; pave: number }   // pave: a divided road's half, the side its only pavement is on (0: both)
 export interface Node { x: number; z: number; out: number[] }   // out: edge ids leaving (both directions for two-way)
@@ -93,6 +95,27 @@ export class Network {
 
   /** The deck height at distance s along edge e (in its direction of travel), or null off bridges. */
   deckY(e: number, s: number): number | null { const E = this.edge(e); if (!E.deckAt) return E.deck; return E.deckAt(e < 0 ? E.len - s : s); }
+
+  /** A bridge's surface as roads.ts draws it: a strip from edge to edge, a pair of points every 6 m at most (how far along,
+   *  the height at either edge). */
+  private strips = new Map<number, [number[], number[], number[]]>();
+  private strip(i: number, g: Heights): [number[], number[], number[]] {
+    let st = this.strips.get(i); if (st) return st;
+    const E = this.edges[i], P: [number, number][] = [E.line[0]], S = [0], A: number[] = [], B: number[] = [], h = E.width / 2;
+    for (let k = 1; k < E.line.length; k++) { const [ax, az] = E.line[k - 1], [bx, bz] = E.line[k], l = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(l / 6)); for (let q = 1; q <= n; q++) { P.push([ax + (bx - ax) * q / n, az + (bz - az) * q / n]); S.push(S[S.length - 1] + l / n); } }
+    P.forEach(([x, z], k) => { const a = P[Math.max(0, k - 1)], b = P[Math.min(P.length - 1, k + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / l * h, nz = (b[0] - a[0]) / l * h, dk = this.deckY(i, S[k]) ?? -1e9; A.push(Math.max(dk, g.groundAt(x - nx, z - nz) + ROAD)); B.push(Math.max(dk, g.groundAt(x + nx, z + nz) + ROAD)); });
+    this.strips.set(i, st = [S, A, B]); return st;
+  }
+  /** The road's height for a wheel at (x, z), `s` along edge e: a street lies on the ground, a bridge has its deck. */
+  topY(e: number, s: number, x: number, z: number, g: Heights): number {
+    const i = e < 0 ? ~e : e, E = this.edges[i]; if (E.deck === null) return g.groundAt(x, z) + ROAD;
+    const c = Math.max(0, Math.min(E.len, e < 0 ? E.len - s : s)), p = this.at(i, c), [S, A, B] = this.strip(i, g);
+    const t = Math.max(0, Math.min(1, ((z - p.z) * p.dx - (x - p.x) * p.dz) / E.width + 0.5)); let k = 1; while (k < S.length - 1 && S[k] < c) k++;
+    const u = Math.max(0, Math.min(1, (c - S[k - 1]) / (S[k] - S[k - 1] || 1))), a = A[k - 1] + (A[k] - A[k - 1]) * u, b = B[k - 1] + (B[k] - B[k - 1]) * u;
+    return a + (b - a) * t;
+  }
+  /** Is (x, z) on a street (not a bridge)? */
+  onStreet(x: number, z: number): boolean { return this.onOther(x, z, -1); }
 
   edge(e: number): Edge { return this.edges[e < 0 ? ~e : e]; }
 
