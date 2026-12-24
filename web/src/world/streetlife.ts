@@ -16,7 +16,7 @@ const UP = new THREE.Vector3(0, 1, 0);
  *  colour paints the body only, not the glass, lights and tyres. */
 const MARK = 0xff00ff;
 function carTemplate(model: CarModel): THREE.BufferGeometry {
-  const geo = ((buildCar(model, MARK, 'private').obj.children[0] as THREE.Mesh).geometry as THREE.BufferGeometry).clone();
+  const geo = ((buildCar(model, MARK, 'private').obj.children[0] as THREE.Mesh).geometry as THREE.BufferGeometry).clone(); geo.deleteAttribute('aHub');
   const c = geo.attributes.color as THREE.BufferAttribute, body = new Float32Array(c.count);
   for (let i = 0; i < c.count; i++) if (c.getX(i) > 0.99 && c.getY(i) < 0.01 && c.getZ(i) > 0.99) { body[i] = 1; c.setXYZ(i, 1, 1, 1); }
   geo.setAttribute('aBody', new THREE.BufferAttribute(body, 1)); return geo;

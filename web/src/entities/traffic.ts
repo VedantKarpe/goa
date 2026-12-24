@@ -8,18 +8,31 @@ import type { Ground } from '../world/data';
 import { model } from '../world/models';
 import type { Signals } from '../systems/signals';
 import { buildCar, pick, ROAD_MIX } from './cars';
+import { findHubs, gaps, hub, roller } from './roll';
 
 type Kind = 'car' | 'pilot' | 'bus';
-interface Vehicle { kind: Kind; obj: THREE.Group; e: number; s: number; v: number; vmax: number; len: number; x: number; z: number; hx: number; hz: number; honk: number }
+interface Vehicle { kind: Kind; obj: THREE.Group; e: number; s: number; v: number; vmax: number; len: number; x: number; z: number; hx: number; hz: number; honk: number; roll: (metres: number) => void }
 
 const box = (w: number, h: number, l: number, c: number, y: number, x = 0) => {
   const m = new THREE.Mesh(new THREE.BoxGeometry(l, h, w), new THREE.MeshLambertMaterial({ color: c })); m.position.set(x, y, 0); m.castShadow = true; return m;
 };
 
+/** The bus's and the motorcycle's wheels, found in their finished models (once each); the bus's, plain discs, get the
+ *  round of holes a lorry wheel has. */
+function wheelsOf(m: THREE.Object3D, kind: Kind) {
+  m.traverse(o => {
+    const q = o as THREE.Mesh; if (!q.isMesh || q.geometry.attributes.aHub || !q.geometry.attributes.color) return;
+    const at: [number, number, number, number, number][] = kind === 'bus' ? [[-2.95, 0.52, 0.52, 0.8, 1.2], [3.05, 0.52, 0.52, 0.8, 1.2]] : [[-0.62, 0.31, 0.31, -1, 0.062], [0.66, 0.31, 0.31, -1, 0.062]];
+    if (!findHubs(q.geometry, at) || kind !== 'bus') return;
+    const holes = at.map(([x, y, r]) => { const g = hub(gaps(8, 0.17, 0.26, 1.163, 0.55).translate(x, y, 0), x, y, r); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(0.012), 3)); return g; });
+    const all = mergeGeometries([q.geometry, ...holes]); if (all) for (const k of Object.keys(all.attributes)) q.geometry.setAttribute(k, all.attributes[k]);
+  });
+}
+
 function makeVehicle(kind: Kind, rnd: () => number): THREE.Group {
   // the Blender models where there is one (drawn 1.6 x life size, as the people are)
   const m = kind === 'pilot' ? model('pilot', { length: 2.0 * 1.6 }) : kind === 'bus' ? model('bus', { length: 10.5 * 1.6 }) : null;
-  if (m) return m;
+  if (m) { wheelsOf(m, kind); return m; }
   if (kind === 'car') return buildCar(pick(ROAD_MIX, rnd()), null, 'private').obj;   // a Swift, an Innova, a Thar...
   const g = new THREE.Group();
   if (kind === 'bus') {
@@ -86,7 +99,7 @@ export class Traffic {
     const e = E.oneWay || this.rnd() < 0.5 ? m.e : ~m.e;
     const vmax = (kind === 'pilot' ? 30 : kind === 'bus' ? 13 : 18) * (E.width < 9 ? 0.75 : 1) * (0.85 + this.rnd() * 0.3);   // pilots zoom; buses lumber
     const obj = makeVehicle(kind, this.rnd); this.group.add(obj);
-    this.list.push({ kind, obj, e, s: this.rnd() * E.len, v: vmax * 0.6, vmax, len: kind === 'bus' ? 17 : kind === 'car' ? 7.5 : 3.2, x: 0, z: 0, hx: 1, hz: 0, honk: 0 });
+    this.list.push({ kind, obj, e, s: this.rnd() * E.len, v: vmax * 0.6, vmax, len: kind === 'bus' ? 17 : kind === 'car' ? 7.5 : 3.2, x: 0, z: 0, hx: 1, hz: 0, honk: 0, roll: roller(obj) });
     return true;
   }
 
@@ -150,7 +163,7 @@ export class Traffic {
       if (night) want *= 0.85;
       v.v += Math.max(-20 * dt, Math.min((v.kind === 'pilot' ? 10 : 4) * dt, want - v.v));
       v.honk -= dt;
-      v.s += v.v * dt;
+      v.s += v.v * dt; v.roll(v.v * dt);
       for (let k = 0; k < 8 && v.s > this.net.edge(v.e).len; k++) { v.s -= this.net.edge(v.e).len; v.e = this.net.next(v.e, this.rnd); }
       const p = this.net.at(v.e, v.s), w = this.net.edge(v.e).width;
       const off = w * (w >= 9 ? 0.24 : 0.2) + (v.kind === 'pilot' ? Math.sin(v.s * 0.04 + v.len * 7) * Math.min(1.4, w * 0.08) : 0);   // keep left (pilots weave about in the lane)

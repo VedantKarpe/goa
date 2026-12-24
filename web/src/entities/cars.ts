@@ -7,6 +7,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { CLEAR } from '../world/look';
 import { carParts, wheelParts } from './carBody';
 import { oldCar, type OldCar } from './oldCars';
+import { gaps, hub } from './roll';
 
 export type CarModel = 'swift' | 'alto' | 'wagonr' | 'i20' | 'creta' | 'innova' | 'ertiga' | 'thar' | OldCar;
 export interface Spec { L: number; W: number; H: number; clear: number; bonnet: number; boot: number; cabin: number; colours: number[]; boxy?: boolean; soft?: boolean; spare?: boolean; rails?: boolean; round?: boolean }
@@ -35,8 +36,11 @@ export function pick(mix: [CarModel, number][], r: number): CarModel { let a = 0
 function clearCar(S: Spec, wheelR: number, col: number, spin: boolean): { obj: THREE.Group; wheels: THREE.Object3D[]; len: number } {
   const tint = (g: THREE.BufferGeometry, hex: number) => { const c = new THREE.Color(hex), n = g.index ? g.toNonIndexed() : g, a = new Float32Array(n.attributes.position.count * 3); for (let i = 0; i < a.length; i += 3) { a[i] = c.r; a[i + 1] = c.g; a[i + 2] = c.b; } n.deleteAttribute('uv'); n.setAttribute('color', new THREE.BufferAttribute(a, 3)); return n; };
   const obj = new THREE.Group(), wheels: THREE.Object3D[] = [], mat = new THREE.MeshLambertMaterial({ vertexColors: true });
-  const body = new THREE.Mesh(mergeGeometries(carParts(S, wheelR, !spin).map(([g, c]) => tint(g, c === 'body' ? col : c)))!, mat); body.castShadow = body.receiveShadow = true; obj.add(body);
-  if (spin) { const geo = mergeGeometries(wheelParts(wheelR).map(([g, c]) => tint(g, c)))!; for (const x of [S.L * 0.33, -S.L * 0.33]) for (const s of [1, -1]) { const w = new THREE.Mesh(geo, mat); w.position.set(x, wheelR, s * (S.W / 2 - 0.06)); obj.add(w); wheels.push(w); } }
+  const turned = [...wheelParts(wheelR), [gaps(5, wheelR * 0.24, wheelR * 0.58, 0.109), 0x222326] as [THREE.BufferGeometry, number]], at = [S.L * 0.33, -S.L * 0.33].flatMap(x => [1, -1].map(s => [x, s * (S.W / 2 - 0.06)]));   // (the gaps between the spokes)
+  const parts = carParts(S, wheelR, false).map(([g, c]) => hub(tint(g, c === 'body' ? col : c)));
+  if (!spin) for (const [x, z] of at) for (const [g, c] of turned) parts.push(hub(tint(g.clone().translate(x, wheelR, z), c), x, wheelR, wheelR));   // (they turn by roll.ts)
+  const body = new THREE.Mesh(mergeGeometries(parts)!, mat); body.castShadow = body.receiveShadow = true; obj.add(body);
+  if (spin) { const geo = mergeGeometries(turned.map(([g, c]) => tint(g, c)))!; for (const [x, z] of at) { const w = new THREE.Mesh(geo, mat); w.position.set(x, wheelR, z); obj.add(w); wheels.push(w); } }
   obj.scale.setScalar(1.6); return { obj, wheels, len: S.L * 1.6 };
 }
 

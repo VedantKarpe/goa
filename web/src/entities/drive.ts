@@ -3,6 +3,7 @@
 // Walls and the river stop you; the camera swings round behind the car.
 import * as THREE from 'three';
 import { buildCar, type CarModel } from './cars';
+import { rolled } from './roll';
 import type { Network } from '../world/network';
 import type { ParkedCar } from '../world/streetlife';
 
@@ -112,7 +113,7 @@ export class Drive {
     const x = p.x + p.dz * off, z = p.z - p.dx * off, h = Math.atan2(p.dz, p.dx);
     c.h += Math.atan2(Math.sin(h - c.h), Math.cos(h - c.h)) * Math.min(1, dt * 8);   // ease the heading round bends
     c.x = x; c.z = z; c.obj.position.set(x, standY(x, z), z); c.obj.rotation.y = -c.h;
-    for (const wh of c.wheels) wh.rotation.z -= this.v * dt / 0.32;
+    for (const wh of c.wheels) wh.rotation.z -= rolled(this.v * dt) / (1.6 * wh.position.y);
     return false;
   }
 
@@ -150,6 +151,6 @@ export class Drive {
     }
     c.x = nx; c.z = nz;
     c.obj.position.set(c.x, standY(c.x, c.z), c.z); c.obj.rotation.y = -c.h;
-    for (const w of c.wheels) w.rotation.z -= this.v * dt / 0.32;
+    for (const w of c.wheels) w.rotation.z -= rolled(this.v * dt) / (1.6 * w.position.y);
   }
 }

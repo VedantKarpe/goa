@@ -5,13 +5,14 @@
 // the land streams in.
 import * as THREE from 'three';
 import { buildCar } from '../entities/cars';
+import { roller } from '../entities/roll';
 import type { OldCar } from '../entities/oldCars';
 import { headlights } from '../entities/drive';
 import { T } from './data';
 
 type P2 = [number, number];
 interface Ford { s: number; kind: 'river' | 'stream'; line: P2[]; half: number; y: number; made: boolean }
-interface Jeep { obj: THREE.Group; s: number; dir: 1 | -1; v: number; parked: number | null; wet: number; sink: number; ph: number; wake?: THREE.Mesh }
+interface Jeep { obj: THREE.Group; roll: (metres: number) => void; s: number; dir: 1 | -1; v: number; parked: number | null; wet: number; sink: number; ph: number; wake?: THREE.Mesh }
 
 const PACE = 13, WADE = 4.5, RIDE = 20, SEE = 900;
 
@@ -119,7 +120,7 @@ export class Jeeps {
       const [ax, az, ah] = this.at(22); for (let i = 0; i < 5; i++) { const nx = -Math.sin(ah), nz = Math.cos(ah), u = (i - 2) * 9; this.slots[0].push([ax + Math.cos(ah) * u + nx * 6.5, az + Math.sin(ah) * u + nz * 6.5, ah]); }
       const KIND: OldCar[] = ['qualis', 'trax', 'sumo', 'trax', 'trax'], COL: Record<OldCar, number[]> = { trax: [0xe9e6d8, 0xf0efea, 0xc3c6c9], sumo: [0xeeeeec, 0xcfd1d2], qualis: [0xa9b4bd, 0xe6e4dc] }; let n = 0;
       const lamps: Partial<Record<OldCar, THREE.Group>> = {};
-      const add = (s: number, dir: 1 | -1, parked: number | null) => { const kind = KIND[n % KIND.length], obj = jeep(kind, COL[kind][Math.floor(n / KIND.length) % COL[kind].length], n * 1.7), lit = lamps[kind]; obj.visible = false; if (lit) obj.add(lit.clone()); else lamps[kind] = headlights(obj); this.group.add(obj); this.list.push({ obj, s, dir, v: 0, parked, wet: 0, sink: 0, ph: n * 2.1 }); n++; };
+      const add = (s: number, dir: 1 | -1, parked: number | null) => { const kind = KIND[n % KIND.length], obj = jeep(kind, COL[kind][Math.floor(n / KIND.length) % COL[kind].length], n * 1.7), lit = lamps[kind]; obj.visible = false; if (lit) obj.add(lit.clone()); else lamps[kind] = headlights(obj); this.group.add(obj); this.list.push({ obj, roll: roller(obj), s, dir, v: 0, parked, wet: 0, sink: 0, ph: n * 2.1 }); n++; };
       for (let e = 0; e < 2; e++) for (let i = 0; i < this.slots[e].length; i++) add(i, e ? -1 : 1, e);
       for (let i = 0; i < 9; i++) { const s = (i + 0.4) / 9 * k; add(s, i % 2 ? 1 : -1, null); if (i % 3 === 0) add(Math.min(k - 5, s + 16), i % 2 ? 1 : -1, null); }   // some in pairs, one behind the other
     } catch { /* no jeeps today */ }
@@ -212,7 +213,7 @@ export class Jeeps {
       else {
         let near = 1e9; for (const f of this.fords) near = Math.min(near, Math.abs(f.s - j.s) - f.half); const mine = j === this.riding, want = near < 4 ? WADE : near < 40 ? WADE + (near - 4) / 36 * ((mine ? RIDE : PACE) - WADE) : mine ? RIDE : PACE;
         let bend = 0; { const a = this.at(j.s)[2], c = this.at(j.s + j.dir * 14)[2]; bend = Math.abs(Math.atan2(Math.sin(c - a), Math.cos(c - a))); }
-        const aim = Math.min(want, Math.max(4.5, (mine ? RIDE : PACE) * (1 - bend * 0.75))); j.v += Math.max(-7 * dt, Math.min(3.2 * dt, aim - j.v)); j.s += j.dir * j.v * dt; j.wet = near < 0 ? 1 : 0; j.sink += (j.wet - j.sink) * Math.min(1, dt * 2.5);
+        const aim = Math.min(want, Math.max(4.5, (mine ? RIDE : PACE) * (1 - bend * 0.75))); j.v += Math.max(-7 * dt, Math.min(3.2 * dt, aim - j.v)); j.s += j.dir * j.v * dt; j.roll(j.v * dt); j.wet = near < 0 ? 1 : 0; j.sink += (j.wet - j.sink) * Math.min(1, dt * 2.5);
         if (j.s < 24 || j.s > k - 6) {
           const end: 0 | 1 = j.s < 24 ? 0 : 1; j.s = Math.max(24, Math.min(k - 6, j.s));
           if (mine) this.off(end); j.dir = end ? -1 : 1; j.v = 0;

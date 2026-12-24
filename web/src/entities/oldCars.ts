@@ -4,6 +4,7 @@
 // the map: buildCar('trax' | 'sumo' | 'qualis', ...) in cars.ts. Metres; x runs forward, y = 0 is the road.
 import * as THREE from 'three';
 import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { hub } from './roll';
 
 export type OldCar = 'trax' | 'sumo' | 'qualis';
 type P2 = [number, number];
@@ -186,7 +187,8 @@ function wheel(r: number, w: number, rim: Rim, metal: number): THREE.BufferGeome
   s.add(turn([[R * 0.2, f - 0.004], [R * 0.4, f - 0.008], [R * 0.5, f - 0.03], [R * 0.68, f - 0.042], [R * 0.8, f - 0.062], [R * 0.86, f - 0.03], [R * 0.93, f - 0.004], [R, f + 0.012], [R + 0.014, f]].reverse() as P2[]), (x, y) => { const d = Math.hypot(x, y) / R; return d > 0.72 && d < 0.84 ? mix(metal, 0x1a1512, 0.62) : d < 0.55 && d > 0.45 ? mix(metal, 0x1a1512, 0.3) : metal; });
   const ring = (n: number, rr: number, rad: number, z: number, hex: number, k = 7) => { for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2; s.add(new THREE.CylinderGeometry(rad, rad, 0.014, k).rotateX(Math.PI / 2), hex, Math.cos(a) * rr, Math.sin(a) * rr, z); } };
   if (rim === 'star') { D(R * 0.95, f - 0.012, metal); for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2, g = new THREE.CircleGeometry(R * 0.36, 3, -0.52, 1.04).translate(R * 0.42, 0, 0).scale(1.18, 1.15, 1).rotateZ(a); s.add(g, 0x26282a, 0, 0, f + 0.0); } D(R * 0.26, f + 0.008, metal); D(R * 0.13, f + 0.016, 0x8b9092, 10); }
-  else { ring(rim === 'steel' ? 8 : 10, R * 0.69, R * 0.07, f - 0.04, 0x141415); ring(5, R * 0.36, R * 0.05, f + 0.002, rim === 'steel' ? 0x5a4232 : 0x6b6c6d, 6); s.add(new THREE.CylinderGeometry(R * 0.15, R * 0.19, 0.05, 10).rotateX(Math.PI / 2), rim === 'steel' ? 0x6e5140 : 0x9a9d9f, 0, 0, f + 0.03); }
+  else { ring(rim === 'steel' ? 8 : 10, R * 0.69, R * (rim === 'steel' ? 0.125 : 0.1), f - 0.036, 0x0c0c0d);   // (big enough that you see them go round)
+     ring(5, R * 0.36, R * 0.05, f + 0.002, rim === 'steel' ? 0x5a4232 : 0x6b6c6d, 6); s.add(new THREE.CylinderGeometry(R * 0.15, R * 0.19, 0.05, 10).rotateX(Math.PI / 2), rim === 'steel' ? 0x6e5140 : 0x9a9d9f, 0, 0, f + 0.03); }
   return s.done();
 }
 
@@ -325,8 +327,8 @@ function qualis({ paint, plate }: Look): Made {
 const MAKE: Record<OldCar, (l: Look) => Made> = { trax, sumo, qualis };
 /** All of one car's pieces: the body with its fixed wheels in it, or the wheels apart. */
 function draw(model: OldCar, look: Look, spin: boolean) {
-  const m = MAKE[model](look), one = wheel(m.r, m.wide, m.rim, m.metal), other = one.clone().rotateY(Math.PI), all = [m.s.done()], loose: [THREE.BufferGeometry, number, number][] = [];
-  for (const x of m.axles) for (const z of [m.track, -m.track]) { const g = z > 0 ? one : other; if (spin) loose.push([g, x, z]); else all.push(g.clone().translate(x, m.r, z)); }
+  const m = MAKE[model](look), one = wheel(m.r, m.wide, m.rim, m.metal), other = one.clone().rotateY(Math.PI), all = [hub(m.s.done())], loose: [THREE.BufferGeometry, number, number][] = [];
+  for (const x of m.axles) for (const z of [m.track, -m.track]) { const g = z > 0 ? one : other; if (spin) loose.push([g, x, z]); else all.push(hub(g.clone().translate(x, m.r, z), x, m.r, m.r)); }
   return { m, body: mergeGeometries(all)!, loose };
 }
 const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
