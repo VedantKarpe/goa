@@ -9,6 +9,7 @@ import type { AreaContext, AreaInstance, Hold } from './types';
 import type { Cast } from '../entities/cast';
 import { buildCar, pick, ROAD_MIX } from '../entities/cars';
 import { roller } from '../entities/roll';
+import { ROAD, settle } from '../entities/settle';
 import { DP, donaPaulaLand, isletY } from './donapaulaLand';
 
 const RIDE_COST = 100;          // points: Rs 500 (a stuck car pushed out pays Rs 200, 40 points)
@@ -292,8 +293,7 @@ export function build(ctx: AreaContext): AreaInstance {
         const ahead = (px - p.x) * p.hx + (pz - p.z) * p.hz, side = Math.abs((px - p.x) * p.hz - (pz - p.z) * p.hx);
         if (ahead > 0 && ahead < c.len / 2 + 6 && side < 3.5 && ride < 0) want = 0;   // the child in the way: they stop (and honk)
         c.v += (want - c.v) * Math.min(1, dt * 2.5); c.s = (c.s + c.v * dt) % L; c.roll(c.v * dt);
-        const q = at(c.s), y = gy(q.x, q.z);
-        c.obj.position.set(q.x, y + 0.08, q.z); c.obj.rotation.y = -Math.atan2(q.hz, q.hx);
+        const q = at(c.s); settle(c.obj, q.x, q.z, Math.atan2(q.hz, q.hx), c.bus ? 4.8 : c.len > 5 ? 2.1 : 0.8, c.len > 5 ? 1.2 : 0, (x, z) => ctx.net.topAt(x, z, ctx.g) ?? gy(x, z) + ROAD, dt * 1.5);
       });
       for (const bt of boats) { bt.position.y = WATER_Y - 0.15 + Math.sin(time * 1.4 + bt.userData.bob) * 0.12; bt.rotation.z = Math.sin(time * 1.1 + bt.userData.bob) * 0.05; }
       // jet skis bob; the ride

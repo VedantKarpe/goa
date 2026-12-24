@@ -8,6 +8,7 @@ import type { Ground } from '../world/data';
 import { model } from '../world/models';
 import type { Signals } from '../systems/signals';
 import { buildCar, pick, ROAD_MIX } from './cars';
+import { settle } from './settle';
 import { findHubs, gaps, hub, roller } from './roll';
 
 type Kind = 'car' | 'pilot' | 'bus';
@@ -169,9 +170,7 @@ export class Traffic {
       const off = w * (w >= 9 ? 0.24 : 0.2) + (v.kind === 'pilot' ? Math.sin(v.s * 0.04 + v.len * 7) * Math.min(1.4, w * 0.08) : 0);   // keep left (pilots weave about in the lane)
       const lx = p.dz, lz = -p.dx;
       v.x = p.x + lx * off; v.z = p.z + lz * off; v.hx += (p.dx - v.hx) * Math.min(1, dt * 8); v.hz += (p.dz - v.hz) * Math.min(1, dt * 8);
-      const deck = this.net.deckY(v.e, v.s);
-      v.obj.position.set(v.x, deck !== null ? deck + 0.2 : this.g.heightAt(v.x, v.z) + 0.25, v.z);
-      v.obj.rotation.y = -Math.atan2(v.hz, v.hx);
+      settle(v.obj, v.x, v.z, Math.atan2(v.hz, v.hx), v.kind === 'bus' ? 4.8 : v.kind === 'car' ? 2.1 : 1.02, v.kind === 'bus' ? 1.6 : v.kind === 'car' ? 1.2 : 0, (x, z, a) => this.net.topY(v.e, v.s + a, x, z, this.g), dt * 1.5);
     }
     return hit;
   }

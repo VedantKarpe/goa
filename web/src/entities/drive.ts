@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { buildCar, type CarModel } from './cars';
 import { rolled } from './roll';
+import { ROAD, settle } from './settle';
 import type { Network } from '../world/network';
 import type { ParkedCar } from '../world/streetlife';
 
@@ -69,7 +70,7 @@ export class Drive {
         sign.position.y = 2.05; c.obj.add(sign);
       }
       const h = Math.atan2(p.dz, p.dx) + (rnd() < 0.5 ? 0 : Math.PI);
-      c.obj.position.set(x, ground(x, z), z); c.obj.rotation.y = -h;
+      settle(c.obj, x, z, h, 2.4, 1.3, this.top);
       this.group.add(c.obj); this.list.push({ obj: c.obj, wheels: c.wheels, x, z, h, taxi });
     }
   }
@@ -86,7 +87,7 @@ export class Drive {
   private take(pc: ParkedCar): Car {
     pc.mesh!.setVisibleAt(pc.start, false); pc.mesh = null;   // its copy in the parked cars taken away
     const c = buildCar(pc.model, pc.col, 'private', { spinWheels: true }); c.obj.scale.setScalar(1.6);
-    c.obj.position.set(pc.x, this.ground(pc.x, pc.z), pc.z); c.obj.rotation.y = -pc.h; this.group.add(c.obj);
+    settle(c.obj, pc.x, pc.z, pc.h, 2.1, 1.2, this.top); this.group.add(c.obj);
     const car: Car = { obj: c.obj, wheels: c.wheels, x: pc.x, z: pc.z, h: pc.h, taxi: false }; this.list.push(car); return car;
   }
 
@@ -112,9 +113,18 @@ export class Drive {
     const p = this.net.at(A.path[A.i], A.s), w = this.net.edge(A.path[A.i]).width, off = Math.max(1.6, w * 0.27);
     const x = p.x + p.dz * off, z = p.z - p.dx * off, h = Math.atan2(p.dz, p.dx);
     c.h += Math.atan2(Math.sin(h - c.h), Math.cos(h - c.h)) * Math.min(1, dt * 8);   // ease the heading round bends
-    c.x = x; c.z = z; c.obj.position.set(x, standY(x, z), z); c.obj.rotation.y = -c.h;
+    c.x = x; c.z = z; this.set(c, dt, standY);
     for (const wh of c.wheels) wh.rotation.z -= rolled(this.v * dt) / (1.6 * wh.position.y);
     return false;
+  }
+
+  /** The car you drive, on what is under it: a street is drawn a little above the ground (`lift`, eased over the kerb). */
+  private lift = 1;
+  private top = (x: number, z: number) => this.net.topAt(x, z, { groundAt: this.ground }) ?? this.ground(x, z) + ROAD;
+  private set(c: Car, dt: number, standY: (x: number, z: number) => number) {
+    const y = standY(c.x, c.z), on = Math.abs(y - this.ground(c.x, c.z)) < 1 && this.net.topAt(c.x, c.z, { groundAt: this.ground }) !== null;   // (not up on a bridge)
+    this.lift += ((on ? 1 : 0) - this.lift) * Math.min(1, dt * 12);
+    settle(c.obj, c.x, c.z, c.h, 2.1, 1.2, (x, z) => { const s = standY(x, z); return on || this.lift > 0.02 ? s + (Math.max(-1, Math.min(1, this.top(x, z) - s))) * this.lift : s; }, dt * 2.5);
   }
 
   /** Lights on after dusk (`dark`: 0 day, 1 night), on the car being driven. */
@@ -150,7 +160,7 @@ export class Drive {
       this.v *= 0.94; this.bump = Math.min(0.25, Math.abs(this.v) / 80);
     }
     c.x = nx; c.z = nz;
-    c.obj.position.set(c.x, standY(c.x, c.z), c.z); c.obj.rotation.y = -c.h;
+    this.set(c, dt, standY);
     for (const w of c.wheels) w.rotation.z -= rolled(this.v * dt) / (1.6 * w.position.y);
   }
 }

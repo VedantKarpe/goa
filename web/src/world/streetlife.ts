@@ -8,9 +8,10 @@ import type { CarModel } from '../entities/cars';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Network } from './network';
 import type { Ground } from './data';
+import { ROAD, settle } from '../entities/settle';
 import { slicer } from './slice';
 
-const UP = new THREE.Vector3(0, 1, 0);
+const SET = new THREE.Object3D();
 
 /** A car model's body as one geometry to copy, with its paintwork marked (aBody = 1) and left white, so each copy's own
  *  colour paints the body only, not the glass, lights and tyres. */
@@ -78,12 +79,12 @@ export function* streetLifeSteps(net: Network, g: Ground, free: (x: number, z: n
       // never on the river side: that kerb is the promenade (or the bank)
       let wet = false; for (let k = 2; k <= 30 && !wet; k += 4) if (g.landAt(x + p.dz * sd * k, z - p.dx * sd * k) < 0.5) wet = true;
       if (wet || !free(x, z)) continue;   // and never somewhere taken (a building, a flyover ramp over the kerb)
-      const c = CAR_COLS[Math.floor(rnd() * CAR_COLS.length)], ang = -Math.atan2(p.dz, p.dx), y = Math.max(0.6, at(x, z)) + 0.2;
+      const c = CAR_COLS[Math.floor(rnd() * CAR_COLS.length)], ang = -Math.atan2(p.dz, p.dx);
       // a real Goan car (Swift, Alto, Innova, Thar...), parked
       const model = pick(ROAD_MIX, rnd()), cs = SPECS[model].colours, col = Math.random() < 0.5 ? c : cs[Math.floor(Math.random() * cs.length)];   // a common colour, or one the model comes in
       if (!templates.has(model)) templates.set(model, carTemplate(model));
       const pc: ParkedCar = { x, z, h: -ang, model, col, mesh: null, start: 0, count: 1 }; parked.push(pc);   // (its colour kept: driven away, it is the same car)
-      cars.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(UP, ang), new THREE.Vector3(1.6, 1.6, 1.6)), col, pc });
+      settle(SET, x, z, -ang, 2.1, 1.2, (X, Z) => net.topAt(X, Z, g) ?? Math.max(0.6, at(X, Z)) + ROAD); SET.scale.setScalar(1.6); SET.updateMatrix(); cars.push({ m: SET.matrix.clone(), col, pc });
     }
   }
   // zebra crossings where three or more streets meet, a few metres into each street
