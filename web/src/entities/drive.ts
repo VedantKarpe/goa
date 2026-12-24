@@ -12,11 +12,16 @@ interface Car { obj: THREE.Group; wheels: THREE.Object3D[]; x: number; z: number
 /** Headlamps, tail lights and the pool of light the lamps throw on the road ahead (all unlit materials: no real lights,
  *  which would make every material in the town recompile). Shown after dusk. */
 export function headlights(car: THREE.Group): THREE.Group {
-  const body = (car.children[0] as THREE.Mesh).geometry; body.computeBoundingBox();   // the body's own size (the car may be turned)
+  let first = car.children[0]; while (!(first instanceof THREE.Mesh)) first = first.children[0];
+  const body = first.geometry as THREE.BufferGeometry; body.computeBoundingBox();   // the body's own size (the car may be turned)
   const sz = body.boundingBox!.getSize(new THREE.Vector3()), s = car.scale.x || 1;
   const L = sz.x / 2, W = sz.z / 2, H = sz.y, g = new THREE.Group(); g.name = 'headlights';
   const lamp = new THREE.MeshBasicMaterial({ color: 0xfff4d0, toneMapped: false }), tail = new THREE.MeshBasicMaterial({ color: 0xff2a1a, toneMapped: false });
-  for (const z of [-W * 0.62, W * 0.62]) {
+  const at = car.userData.lamps as number[] | undefined;   // (the old cars say where their lamps are)
+  if (at) for (const k of [1, -1]) {
+    const h = new THREE.Mesh(at[3] === at[4] ? new THREE.CylinderGeometry(at[3] / 2, at[3] / 2, 0.02, 18).rotateZ(Math.PI / 2) : new THREE.BoxGeometry(0.02, at[3], at[4]), lamp); h.position.set(at[0], at[1], at[2] * k); g.add(h);
+    const t = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.2, 0.11), tail); t.position.set(at[5], at[6], at[7] * k); g.add(t);
+  } else for (const z of [-W * 0.62, W * 0.62]) {
     const h = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.16, 0.34), lamp); h.position.set(L + 0.02, H * 0.42, z); g.add(h);
     const t = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.14, 0.3), tail); t.position.set(-L - 0.02, H * 0.45, z); g.add(t);
   }
