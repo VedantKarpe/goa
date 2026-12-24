@@ -26,6 +26,8 @@ export class CameraRig {
     this.maxSpan = Math.max(this.maxSpan, span); this.spanTarget = span; if (tilt !== null) this.tiltTarget = tilt; if (yaw !== null) this.yawTarget = yaw;
     if (now) { this.span = this.spanTarget; this.tilt = this.tiltTarget; this.yaw = this.yawTarget; }
   }
+  /** Where the camera would stand to look at `at` from the direction `yaw`, at this zoom. */
+  eyeAt(at: THREE.Vector3, yaw: number, aspect: number, tilt = this.tilt) { const d = (this.span / 2) / (Math.tan(THREE.MathUtils.degToRad(this.FOV) / 2) * Math.max(0.2, aspect)), c = Math.cos(tilt) * d; return new THREE.Vector3(at.x + Math.cos(yaw) * c, at.y + Math.sin(tilt) * d, at.z + Math.sin(yaw) * c); }
   /** Look at a spot at once. */
   jump(at: THREE.Vector3) { this.target.copy(at); }
   /** Driving: a chase view, close behind and a little above the car. */

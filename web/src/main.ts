@@ -16,7 +16,7 @@ import { buildTrees, farTrees } from './world/trees';
 import { canopyAmount } from './world/canopy';
 import { Child } from './entities/child';
 import { Input } from './systems/input';
-import { CameraRig } from './systems/cameraRig';
+import { CameraRig } from './systems/cameraRig'; import { openView } from './systems/openView';
 import { Movement } from './systems/movement';
 import { Hud } from './ui/hud';
 import { Minimap } from './ui/minimap';
@@ -831,6 +831,10 @@ async function start() {
     move.obs = obs; move.alive = c => !(c.tag && typeof c.tag === 'object' && 'start' in (c.tag as object)) || (c.tag as { mesh: unknown }).mesh !== null;   // a kerb car driven away is gone
   }
   void railReady.then(() => { warm(renderer, rail.group, rig.camera, scene, look.clipPlanes); warmMaterials(renderer, (rail as unknown as { mats: THREE.Material[] }).mats, rig.camera, scene, look.clipPlanes); });   // (the tracks come a little later, a stretch at a time as you near it: theirs too)
+  if (!above.on && !plane.flying && !opening) {   // the first view: not from inside a tree or behind a wall
+    const at = new THREE.Vector3(px, move.standY(px, pz), pz), aspect = app.clientWidth / Math.max(1, app.clientHeight);
+    const v = openView(rig, at, aspect, treeGroup, blds.list, groundAt); rig.aim(rig.wanted, v.tilt, v.yaw, true);
+  }
   warm(renderer, scene, rig.camera, scene, look.clipPlanes);   // every shader made now, under the loader, not as each thing first comes into view
   await loaderStep(100, 'Aao, welcome to Goa!');   // (it goes once the town has been drawn: see the loop at the end)
   // festivals by the real calendar: Christmas stars on the houses now
