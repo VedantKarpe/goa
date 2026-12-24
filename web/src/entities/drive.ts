@@ -120,9 +120,9 @@ export class Drive {
 
   /** The car you drive, on what is under it: a street is drawn a little above the ground (`lift`, eased over the kerb). */
   private lift = 1;
-  private top = (x: number, z: number) => this.net.topAt(x, z, { groundAt: this.ground }) ?? this.ground(x, z) + ROAD;
+  private top = (x: number, z: number) => this.ground(x, z) + ROAD;
   private set(c: Car, dt: number, standY: (x: number, z: number) => number) {
-    const y = standY(c.x, c.z), on = Math.abs(y - this.ground(c.x, c.z)) < 1 && this.net.topAt(c.x, c.z, { groundAt: this.ground }) !== null;   // (not up on a bridge)
+    const y = standY(c.x, c.z), on = Math.abs(y - this.ground(c.x, c.z)) < 1 && this.net.onStreet(c.x, c.z);   // (not up on a bridge)
     this.lift += ((on ? 1 : 0) - this.lift) * Math.min(1, dt * 12);
     settle(c.obj, c.x, c.z, c.h, 2.1, 1.2, (x, z) => { const s = standY(x, z); return on || this.lift > 0.02 ? s + (Math.max(-1, Math.min(1, this.top(x, z) - s))) * this.lift : s; }, dt * 2.5);
   }

@@ -102,6 +102,9 @@ export function buildTerrain(d: PanjimData, g: Ground, solidAt: (X: number, Z: n
   const smooth = (e0: number, e1: number, x: number) => { const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
   // the ground in squares of C tiles (300 m), one mesh each, so the camera skips the squares it cannot see
   const C = 15, group = new THREE.Group(); group.name = 'terrain';
+  // beside a street: how far the slanting sides of the ground's triangles would stand over the ground they are drawn for (a
+  // twisting slope), and so come up through the road
+  const D = T / SUB, sag = (x: number, z: number) => { const h = g.groundAt(x, z), f = (d: number) => (h + g.groundAt(x + d, z - d)) / 2 - g.groundAt(x + d / 2, z - d / 2); return Math.max(0, f(D) - 0.02, f(-D) - 0.02); };
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
   if (NEW_LOOK) groundDetail(mat, sat, g.patch ? [g.patch.ox + 4200, g.patch.oz + 1950] : null);
   const lazy = new LazyChunks();
@@ -142,7 +145,7 @@ export function buildTerrain(d: PanjimData, g: Ground, solidAt: (X: number, Z: n
     // under a street the ground lies just under its surface (it was dropped 0.35 m everywhere, and a wide road, level
     // from side to side over a slope, hung in the air at its edges: it read as a raised road with walls)
     const rs = roadAt(X, Z);
-    pos.setY(v, rs !== null ? rs - 0.04 : -2.2 + (hl + 2.2) * k - (solidAt(X, Z) ? 0.35 : 0) - (g.patch ? 7 * smooth(0.12, 0.5, g.patch.rock(X, Z)) + 9 * smooth(0.9, 0.99, g.patch.rock(X, Z)) : 0));   // (bare rock has a finer mesh of its own over it: world/dudhsagarFalls.ts)
+    pos.setY(v, rs !== null ? rs - 0.04 - sag(X, Z) : -2.2 + (hl + 2.2) * k - (solidAt(X, Z) ? 0.35 : 0) - (g.patch ? 7 * smooth(0.12, 0.5, g.patch.rock(X, Z)) + 9 * smooth(0.9, 0.99, g.patch.rock(X, Z)) : 0));   // (bare rock has a finer mesh of its own over it: world/dudhsagarFalls.ts)
     if (g.quay?.(X, Z)) pos.setY(v, -2.2);
     const i = Math.min(W - 1, Math.floor(tx)), j = Math.min(H - 1, Math.floor(ty));
     const c = TILE_COL[d.rows[j][i]] || TILE_COL.G;

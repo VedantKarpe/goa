@@ -11,7 +11,7 @@ import type { Ground } from './data';
 import { ROAD, settle } from '../entities/settle';
 import { slicer } from './slice';
 
-const SET = new THREE.Object3D();
+const SET = new THREE.Object3D(), WHEEL = new THREE.Vector3();
 
 /** A car model's body as one geometry to copy, with its paintwork marked (aBody = 1) and left white, so each copy's own
  *  colour paints the body only, not the glass, lights and tyres. */
@@ -83,8 +83,11 @@ export function* streetLifeSteps(net: Network, g: Ground, free: (x: number, z: n
       // a real Goan car (Swift, Alto, Innova, Thar...), parked
       const model = pick(ROAD_MIX, rnd()), cs = SPECS[model].colours, col = Math.random() < 0.5 ? c : cs[Math.floor(Math.random() * cs.length)];   // a common colour, or one the model comes in
       if (!templates.has(model)) templates.set(model, carTemplate(model));
+      const top = (X: number, Z: number) => Math.max(0.6, at(X, Z)) + ROAD;
+      settle(SET, x, z, -ang, 2.1, 1.2, top); SET.scale.setScalar(1.6); SET.updateMatrix();
+      if ([[1, 1], [1, -1], [-1, 1], [-1, -1]].some(([k, q]) => { WHEEL.set(k * 2.1 / 1.6, 0, q * 1.2 / 1.6).applyMatrix4(SET.matrix); return Math.abs(WHEEL.y - top(WHEEL.x, WHEEL.z)) > 0.2; })) continue;   // nobody parks across a sharp crease in the road, a wheel in the air
       const pc: ParkedCar = { x, z, h: -ang, model, col, mesh: null, start: 0, count: 1 }; parked.push(pc);   // (its colour kept: driven away, it is the same car)
-      settle(SET, x, z, -ang, 2.1, 1.2, (X, Z) => net.topAt(X, Z, g) ?? Math.max(0.6, at(X, Z)) + ROAD); SET.scale.setScalar(1.6); SET.updateMatrix(); cars.push({ m: SET.matrix.clone(), col, pc });
+      cars.push({ m: SET.matrix.clone(), col, pc });
     }
   }
   // zebra crossings where three or more streets meet, a few metres into each street

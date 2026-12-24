@@ -96,8 +96,8 @@ export class Network {
   /** The deck height at distance s along edge e (in its direction of travel), or null off bridges. */
   deckY(e: number, s: number): number | null { const E = this.edge(e); if (!E.deckAt) return E.deck; return E.deckAt(e < 0 ? E.len - s : s); }
 
-  /** A street's surface as roads.ts draws it: a strip from edge to edge, a pair of points every 6 m at most (how far along,
-   *  the height at either edge). The ground under it is bumpier than that. */
+  /** A bridge's surface as roads.ts draws it: a strip from edge to edge, a pair of points every 6 m at most (how far along,
+   *  the height at either edge). */
   private strips = new Map<number, [number[], number[], number[]]>();
   private strip(i: number, g: Heights): [number[], number[], number[]] {
     let st = this.strips.get(i); if (st) return st;
@@ -106,22 +106,16 @@ export class Network {
     P.forEach(([x, z], k) => { const a = P[Math.max(0, k - 1)], b = P[Math.min(P.length - 1, k + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / l * h, nz = (b[0] - a[0]) / l * h, dk = this.deckY(i, S[k]) ?? -1e9; A.push(Math.max(dk, g.groundAt(x - nx, z - nz) + ROAD)); B.push(Math.max(dk, g.groundAt(x + nx, z + nz) + ROAD)); });
     this.strips.set(i, st = [S, A, B]); return st;
   }
-  /** The surface's height for a wheel at (x, z), `s` along edge e: towards a street's ends it passes into the ground's own
-   *  (where the streets of a junction agree), so nothing jumps from one street to the next. */
+  /** The road's height for a wheel at (x, z), `s` along edge e: a street lies on the ground, a bridge has its deck. */
   topY(e: number, s: number, x: number, z: number, g: Heights): number {
-    const i = e < 0 ? ~e : e, E = this.edges[i], at = e < 0 ? E.len - s : s, c = Math.max(0, Math.min(E.len, at)), p = this.at(i, c), [S, A, B] = this.strip(i, g);
+    const i = e < 0 ? ~e : e, E = this.edges[i]; if (E.deck === null) return g.groundAt(x, z) + ROAD;
+    const c = Math.max(0, Math.min(E.len, e < 0 ? E.len - s : s)), p = this.at(i, c), [S, A, B] = this.strip(i, g);
     const t = Math.max(0, Math.min(1, ((z - p.z) * p.dx - (x - p.x) * p.dz) / E.width + 0.5)); let k = 1; while (k < S.length - 1 && S[k] < c) k++;
-    const u = Math.max(0, Math.min(1, (c - S[k - 1]) / (S[k] - S[k - 1] || 1))), a = A[k - 1] + (A[k] - A[k - 1]) * u, b = B[k - 1] + (B[k] - B[k - 1]) * u, y = a + (b - a) * t;
-    if (E.deck !== null) return y;
-    const own = Math.max(0, Math.min(1, Math.min(at, E.len - at) / 6)), ground = g.groundAt(x, z) + ROAD; return ground + (y - ground) * own;
+    const u = Math.max(0, Math.min(1, (c - S[k - 1]) / (S[k] - S[k - 1] || 1))), a = A[k - 1] + (A[k] - A[k - 1]) * u, b = B[k - 1] + (B[k] - B[k - 1]) * u;
+    return a + (b - a) * t;
   }
-  /** The same with the street not known: null off the streets (and on bridges). */
-  topAt(x: number, z: number, g: Heights): number | null {
-    const i = this.streetAt(x, z, -1); if (i < 0) return null;
-    const L = this.edges[i].line; let bd = 1e9, s = 0, run = 0;
-    for (let k = 1; k < L.length; k++) { const [ax, az] = L[k - 1], ex = L[k][0] - ax, ez = L[k][1] - az, l = Math.hypot(ex, ez) || 1e-6, t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (l * l))), d = Math.hypot(x - ax - ex * t, z - az - ez * t); if (d < bd) { bd = d; s = run + l * t; } run += l; }
-    return this.topY(i, s, x, z, g);
-  }
+  /** Is (x, z) on a street (not a bridge)? */
+  onStreet(x: number, z: number): boolean { return this.onOther(x, z, -1); }
 
   edge(e: number): Edge { return this.edges[e < 0 ? ~e : e]; }
 
@@ -144,17 +138,15 @@ export class Network {
   private foot0(e: number, s: number, side: number) { const p = this.at(e, s), o = this.footOff(e) * side; return { x: p.x + p.dz * o, z: p.z - p.dx * o }; }
   private spans = new Map<number, [number, number, number, Float32Array | null]>();
   private grid: Map<number, number[]> | null = null;
-  private onOther(x: number, z: number, own: number): boolean { return this.streetAt(x, z, own) >= 0; }
-  /** The street (not a bridge) at (x, z), other than `own`; -1 if none. */
-  private streetAt(x: number, z: number, own: number): number {
+  private onOther(x: number, z: number, own: number): boolean {
     const G = 25;
     if (!this.grid) { this.grid = new Map(); this.edges.forEach((Q, i) => { for (const [x, z] of resampled(Q.line, 10)) { const k = Math.floor(x / G) * 65536 + Math.floor(z / G); let l = this.grid!.get(k); if (!l) this.grid!.set(k, l = []); if (l[l.length - 1] !== i) l.push(i); } }); }
     const cx = Math.floor(x / G), cz = Math.floor(z / G);
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const i of this.grid.get((cx + a) * 65536 + cz + b) ?? []) {
       if (i === own) continue; const Q = this.edges[i]; if (Q.deck !== null) continue;
-      if (distTo(x, z, Q.line) < Q.width / 2 + 0.3) return i;
+      if (distTo(x, z, Q.line) < Q.width / 2 + 0.3) return true;
     }
-    return -1;
+    return false;
   }
   private span(e: number, side: number): [number, number, number, Float32Array | null] {
     const key = e * 2 + (side > 0 ? 1 : 0); let sp = this.spans.get(key); if (sp) return sp;

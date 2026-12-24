@@ -1045,8 +1045,8 @@ async function start() {
     [px, pz] = above.tick(px, pz, plane.flying || !!drive.riding || !!traffic.riding || !!bikes.riding || !!held || rowboat.on || map.isBig); if (above.on) child.obj.visible = false;
     const gy = move.standY(px, pz), up = plane.flying || above.on;   // (up: nobody on the street to be hit, barked at or shown things)
     if (rowboat.on && (plane.flying || drive.riding || traffic.riding || held)) rowboat.leave();
-    const py = plane.flying ? plane.y : held ? held.y : rowboat.on ? rowboat.seat : drive.riding ? gy + 1.2 : traffic.riding ? traffic.riding.obj.position.y + 2.2 : bikes.riding ? gy + 0.6 : gy;
-    bikes.follow(px - ox, gy + 0.15, pz - oz, child.heading, performance.now() / 1000);
+    bikes.follow(px - ox, pz - oz, child.heading, performance.now() / 1000, (x, z) => move.standY(x + ox, z + oz));
+    const py = plane.flying ? plane.y : held ? held.y : rowboat.on ? rowboat.seat : drive.riding ? gy + 1.2 : traffic.riding ? traffic.riding.obj.position.y + 2.2 : bikes.riding ? bikes.riding.obj.position.y + 0.45 : gy;
     child.obj.position.set(px, py, pz);
     const lampLit = st.lamp;   // the child's torch (L turns it off)
     rowboat.update(dt, px, pz, child.heading, speed > 0);

@@ -3,8 +3,10 @@
 import * as THREE from 'three';
 import type { Network } from '../world/network';
 import type { Ground } from '../world/data';
+import { ROAD, settle } from './settle';
 
 interface Bike { obj: THREE.Group; kind: 'scooter' | 'cycle'; x: number; z: number }
+const TYRE = { scooter: 0.18, cycle: 0.075 };   // how far a bike's tyres reach below its own zero
 const COLS = [0xd0342c, 0x2a5fa8, 0xf2efe6, 0x1d1d22, 0x3f8a5a, 0xe8b23a];
 
 /** One material for each colour, shared by every bike (one each per part was 1,600 materials a piece of Goa, and getting
@@ -58,7 +60,7 @@ export class Bikes {
       const x = p.x + p.dz * off, z = p.z - p.dx * off;
       if (!free(x, z) || this.list.some(b => Math.hypot(b.x - x, b.z - z) < 14)) continue;
       const kind = rnd() < 0.4 ? 'scooter' : 'cycle', obj = makeBike(kind, COLS[Math.floor(rnd() * COLS.length)]);
-      obj.position.set(x, g.heightAt(x, z) + 0.15, z); obj.rotation.y = -Math.atan2(p.dz, p.dx) + Math.PI / 2 + (rnd() - 0.5) * 0.4;   // parked across the kerb
+      obj.position.set(x, g.heightAt(x, z) + 0.04 + TYRE[kind], z); obj.rotation.y = -Math.atan2(p.dz, p.dx) + Math.PI / 2 + (rnd() - 0.5) * 0.4;   // parked across the kerb
       this.group.add(obj); this.list.push({ obj, kind, x, z }); n++;
     }
     return this.list.length >= 220 || this.tries >= 8000;
@@ -70,12 +72,16 @@ export class Bikes {
   /** How much faster the child goes on what they ride. */
   get boost(): number { return this.riding ? (this.riding.kind === 'scooter' ? 2.2 : 1.6) : 1; }
 
-  mount(b: Bike) { this.riding = b; }
-  park(x: number, z: number) { const b = this.riding; if (!b) return; b.x = x; b.z = z; b.obj.position.y = this.g.heightAt(x, z) + 0.15; this.riding = null; }
+  mount(b: Bike) { this.riding = b; this.lift = 0.04; }
+  park(x: number, z: number) { const b = this.riding; if (!b) return; b.x = x; b.z = z; this.riding = null; }
 
-  /** Keep the ridden bike under the child. */
-  follow(x: number, y: number, z: number, heading: number, t: number) {
-    const b = this.riding; if (!b) return;
-    b.x = x; b.z = z; b.obj.position.set(x, y + Math.sin(t * 20) * 0.03, z); b.obj.rotation.y = -heading;
+  private lift = 0.04; private t = 0;
+  /** Keep the ridden bike under the child, its wheels on what is there: `standY` the ground's height or a deck's, and a
+   *  street is drawn a little above the ground (`lift`, eased over the kerb). */
+  follow(x: number, z: number, heading: number, t: number, standY: (x: number, z: number) => number) {
+    const b = this.riding, dt = Math.min(0.1, Math.max(0, t - this.t)); this.t = t; if (!b) return;
+    const y = standY(x, z), deck = y - this.g.heightAt(x, z) > 1;   // (a deck is drawn at its own height)
+    this.lift += ((deck ? 0 : this.net.onStreet(x, z) ? ROAD : 0.12) - this.lift) * Math.min(1, dt * 12);
+    b.x = x; b.z = z; settle(b.obj, x, z, heading, 0.9, 0, (X, Z) => { const s = standY(X, Z); return (Math.abs(s - y) < 1 ? s : y) + this.lift + TYRE[b.kind]; }, dt * 2.5);
   }
 }
