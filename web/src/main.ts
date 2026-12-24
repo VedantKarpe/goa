@@ -610,7 +610,12 @@ async function start() {
     if (pixelMode) renderer.setPixelRatio(pixelPR());
     renderer.setSize(app.clientWidth, app.clientHeight, false); look.setSize(app.clientWidth, app.clientHeight, renderer.getPixelRatio());
   };
-  addEventListener('resize', resize); resize();
+  // a new size wipes the canvas, so in play it waits for the moment just before the next picture is drawn (done after the
+  // drawing, or between two frames, it left the screen empty for a blink)
+  let sizeDue = false, duePR = 0;
+  const resizeSoon = (ratio = 0) => { sizeDue = true; if (ratio) duePR = ratio; };
+  const sizeNow = () => { if (!sizeDue) return; sizeDue = false; if (duePR) renderer.setPixelRatio(duePR); duePR = 0; resize(); };
+  addEventListener('resize', () => resizeSoon()); resize();
   await loaderStep(97, 'Building the streets around you…');
 
   // the cartoon look: cel shading everywhere, ink outlines on everything solid but the ground, streets and buildings
@@ -1264,7 +1269,7 @@ async function start() {
       }
       lifeStep(PACE ? 3 : 5); }   // (and a slice of the next piece's living layer, when one is being made)
     if (horizon) { const c = rig.camera.position, over = c.y - horizon.userData.heightAt(c.x, c.z); look.farNear = 60 + 1400 * Math.max(0, Math.min(1, (260 - over) / 200)) * Math.max(0, Math.min(1, (g.groundAt(px, pz) - 40) / 60)); }   // (down in a valley of the Ghats the far land's coarse hills would hang over the camera)
-    if (!(PACE && map.busy && ++mapSkip % 8)) look.render();   // (a phone: while the big map moves, the town behind it is drawn only now and then)
+    if (!(PACE && map.busy && ++mapSkip % 8) || sizeDue) { sizeNow(); look.render(); }   // (a phone: while the big map moves, the town behind it is drawn only now and then)
     // the things you can tap, a few times a second
     bubT -= dt;
     if (bubT <= 0) {
@@ -1339,7 +1344,7 @@ async function start() {
       shadowT -= acc; if (shadowT <= 0) { shadowT = 0.25; renderer.shadowMap.needsUpdate = true; }
     }
     const dt = PACE ? acc : clock.getDelta(); acc = 0;
-    if (above.on !== wasUp) { wasUp = above.on; look.rest(wasUp); if (!LIGHT) { renderer.setPixelRatio(wasUp ? Math.min(pr, Math.max(1, devicePixelRatio * 0.8)) : pr); resize(); } slow = fast = 0; }   // (from above: fewer pixels, for a smooth slide over the town)
+    if (above.on !== wasUp) { wasUp = above.on; look.rest(wasUp); if (!LIGHT) resizeSoon(wasUp ? Math.min(pr, Math.max(1, devicePixelRatio * 0.8)) : pr); slow = fast = 0; }   // (from above: fewer pixels, for a smooth slide over the town)
     for (const w of lives) for (const o of w.group.children) if (o.children[0]?.name === 'street detail') o.children[0].visible = !above.high;
     if (!PACE) { const high = CLEAR && detailView.high; renderer.shadowMap.autoUpdate = !above.on && !high; if ((above.on || high) && (shadowT -= dt) <= 0) { shadowT = above.on ? 0.25 : 0.12; renderer.shadowMap.needsUpdate = true; } }   // (from above the shadows hardly move: four times a second)
     // one bad frame must not stop the game: three.js asks for the next frame only after this one returns, so a single
@@ -1348,8 +1353,8 @@ async function start() {
     if (dt > (PACE ? 1 / 22 : 1 / 28)) { slow++; fast = 0; } else if (dt < (PACE ? 1 / 29 : 1 / 57)) { fast++; slow = 0; }
     if (slow > 60 && !above.on && look.degrade()) slow = 0;   // too slow: first drop an effect, then draw fewer pixels
     if (pixelMode || above.on) { slow = fast = 0; return; }   // pixel-art mode has its own fixed resolution
-    if (slow > 60 && pr > minPR) { pr = Math.max(minPR, pr - 0.25); renderer.setPixelRatio(pr); resize(); slow = 0; }
-    if (fast > 180 && pr < maxPR) { pr = Math.min(maxPR, pr + 0.25); renderer.setPixelRatio(pr); resize(); fast = 0; }
+    if (slow > 60 && pr > minPR) { pr = Math.max(minPR, pr - 0.25); resizeSoon(pr); slow = 0; }
+    if (fast > 180 && pr < maxPR) { pr = Math.min(maxPR, pr + 0.25); resizeSoon(pr); fast = 0; }
   });
 }
 

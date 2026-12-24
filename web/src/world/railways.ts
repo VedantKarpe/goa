@@ -19,12 +19,13 @@ interface Car { obj: THREE.Object3D; len: number }
  *  `at`: the stop it has just served; `sent`: on its way past the player; `seen`: some of it is drawn; `last`: when it last came by. */
 interface Train { kind: string; route: Route; runs: [number, number][]; s: number; dir: 1 | -1; v: number; vmax: number; cap: number; cars: Car[]; len: number; wait: number; at: number; turn: boolean; major: boolean; sent: boolean; seen: boolean; last: number }
 
+type Rail = [number, number, number, number, number, number];   // a stretch of rail: x, z and height at each end
 const GAUGE = 1.676, BED = 4.6, STEP = 5;   // metres: rails apart, ballast top width, sample spacing along the line
 const SIGHT = 3400;   // the line is built 3.2 km round you: a train further off is not seen
 
 export class Railways {
   readonly group = new THREE.Group();
-  private hcell = new Map<number, number>();          // the rail height, by 10 m cell (trains read it)
+  private rails = new Map<number, Rail[]>();   // the stretches of rail built so far, by 10 m square
   private routes: Route[] = [];
   private trains: Train[] = [];
   private toLocal: (lat: number, lon: number) => [number, number];
@@ -39,10 +40,15 @@ export class Railways {
 
   private inside(x: number, z: number, pad = 0) { return x > -pad && z > -pad && x < this.d.W * T + pad && z < this.d.H * T + pad; }
   private key(x: number, z: number) { return Math.floor(x / 10) * 100003 + Math.floor(z / 10); }
-  /** The top of the rails at (x, z) where the track there is built, else null. */
+  /** The top of the rails at (x, z) where the track there is built, else null: on the nearest stretch of rail, between its
+   *  two ends (one height for each 10 m square had every coach hop up and down as it rolled from square to square). */
   private railMaybe(x: number, z: number): number | null {
-    for (const [a, b] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) { const h = this.hcell.get(this.key(x + a * 10, z + b * 10)); if (h !== undefined) return h; }
-    return null;
+    let best = 15 * 15, h: number | null = null;
+    for (let a = -10; a <= 10; a += 10) for (let b = -10; b <= 10; b += 10) for (const [ax, az, ah, bx, bz, bh] of this.rails.get(this.key(x + a, z + b)) ?? []) {
+      const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))), qx = ax + dx * t - x, qz = az + dz * t - z, d = qx * qx + qz * qz;
+      if (d < best) { best = d; h = ah + (bh - ah) * t; }
+    }
+    return h;
   }
   /** The top of the rails at (x, z): from the track built there, else the ground. */
   railAt(x: number, z: number): number {
@@ -133,7 +139,10 @@ export class Railways {
         gr.push(tr.b ? gAt(ti, i) ?? h[h.length - 1] - 1.1 : gi);
       }
       const q = tr.q.slice(i0, i1 + 1);
-      for (let i = 0; i < q.length; i++) this.hcell.set(this.key(q[i][0], q[i][1]), h[i]);
+      for (let i = 1; i < q.length; i++) {   // every stretch of rail with its heights, under the 10 m squares of its two ends
+        const st: Rail = [q[i - 1][0], q[i - 1][1], h[i - 1], q[i][0], q[i][1], h[i]], ka = this.key(st[0], st[1]), kb = this.key(st[3], st[4]);
+        for (const k of ka === kb ? [ka] : [ka, kb]) { const l = this.rails.get(k); if (l) l.push(st); else this.rails.set(k, [st]); }
+      }
       if (tr.t) {   // a tunnel: nothing to see but its two portals (the line runs inside the hill)
         if (i0 === 0 && n > 1) this.portal(conc, tr.q[0], tr.q[1], h[0]);
         if (i1 === n - 1 && n > 1) this.portal(conc, tr.q[n - 1], tr.q[n - 2], h[h.length - 1]);
@@ -369,6 +378,14 @@ export class Railways {
     return [r.x[lo] + (r.x[hi] - r.x[lo]) * t, r.z[lo] + (r.z[hi] - r.z[lo]) * t, Math.atan2(r.z[hi] - r.z[lo], r.x[hi] - r.x[lo])];
   }
 
+  /** The height a train rides at, `s` metres along a route: the rails', eased over 12 m each way so it rolls over a change of slope. */
+  private ride(r: Route, s: number): number {
+    let sum = 0, w = 0;
+    for (let k = -3; k <= 3; k++) { const [x, z] = this.along(r, s + k * 4), h = this.railMaybe(x, z); if (h !== null) { const q = 4 - Math.abs(k); sum += h * q; w += q; } }
+    if (w) return sum / w;
+    const [x, z] = this.along(r, s); return this.railAt(x, z);
+  }
+
   /** Each frame: the trains run on, slowing into stations and standing a while (the Vande Bharat only at the big ones). */
   update(dt: number, px: number, pz: number) {
     if (!this.ready) return;
@@ -406,7 +423,7 @@ export class Railways {
         c.obj.visible = near;
         if (near) {
           t.seen = true;
-          const ya = this.railAt(ax, az), yb = this.railAt(bx, bz);
+          const ya = this.ride(r, sa), yb = this.ride(r, sb);
           c.obj.position.set(cx, (ya + yb) / 2 - 0.35 + 0.15, cz);
           c.obj.rotation.set(0, -Math.atan2(az - bz, ax - bx), Math.atan2(ya - yb, Math.hypot(ax - bx, az - bz)));
         }
