@@ -17,6 +17,7 @@ export interface VisitFact {
 }
 export interface Visit {
   links: VisitLink[]; facts: VisitFact[];
+  /** Who to call: one number, or several with a / between them. */
   phone?: { number: string; name: string };
   /** The day the links were last looked at. */
   checked?: string;
@@ -43,9 +44,9 @@ export function warning(v: Visit | undefined, report: boolean) {
 
 /** The facts and the links. */
 export function details(v: Visit) {
-  const num = v.phone && tel(v.phone.number) ? v.phone : null, links = (v.links ?? []).filter(l => web(l.url));
-  // the helpline's number is a link to call it, wherever it is written
-  const call = (s: string) => { const t = esc(s); return num ? t.replace(new RegExp(`(^|[^\\d₹,])(${num.number.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})(?![\\d,])`, 'g'), `$1<a href="tel:${tel(num.number)}">$2</a>`) : t; };
+  const nums = (v.phone?.number ?? '').split('/').map(n => n.trim()).filter(tel), links = (v.links ?? []).filter(l => web(l.url));
+  // those numbers, and Goa Tourism's helpline for all of Goa, are links to call them wherever they are written
+  const call = (s: string) => { const t = esc(s); return t.replace(new RegExp(`(^|[^\\d₹,])(${[...nums, '1364'].map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?!,?\\d)`, 'g'), (_, a: string, n: string) => `${a}<a href="tel:${tel(n)}">${n}</a>`); };
   const fact = (f: VisitFact) => {
     const lines = String(f.text ?? '').split('\n').map(l => l.trim()).filter(Boolean);
     return `<section class="v-fact${f.confirmed ? '' : ' v-un'}"><h3>${esc(f.title)}${f.confirmed ? '' : ' <em>not confirmed</em>'}</h3>
@@ -57,5 +58,5 @@ export function details(v: Visit) {
   const row = (l: VisitLink) => `<li><a href="${esc(web(l.url))}" target="_blank" rel="noopener${l.type === 'Paid partner' ? ' sponsored' : ''}"><b>${esc(l.owner)}</b> <i class="${l.type === 'Official' ? 'v-off' : ''}">${esc(l.type)}</i>
       <span>${esc(l.purpose)}</span><small>${esc(host(web(l.url)))} <span aria-hidden="true">↗</span> · checked ${esc(day(l.checked))}<span class="v-sr"> (opens in a new window)</span></small></a></li>`;
   return `${(v.facts ?? []).map(fact).join('')}
-    ${links.length || num ? `<section class="v-links"><h3>${links.every(l => l.type === 'Official') ? 'Official links' : 'Links'}</h3><ul>${links.map(row).join('')}${num ? `<li><a href="tel:${tel(num.number)}"><b>Call ${esc(num.number)}</b><span>${esc(num.name)}</span></a></li>` : ''}</ul></section>` : ''}`;
+    ${links.length || nums.length ? `<section class="v-links"><h3>${links.every(l => l.type === 'Official') ? 'Official links' : 'Links'}</h3><ul>${links.map(row).join('')}${nums.map(n => `<li><a href="tel:${tel(n)}"><b>Call ${esc(n)}</b><span>${esc(v.phone!.name)}</span></a></li>`).join('')}</ul></section>` : ''}`;
 }

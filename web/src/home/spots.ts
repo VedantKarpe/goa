@@ -4,6 +4,7 @@
 import { publicData } from '../systems/publicData';
 import type { Visit } from '../ui/visit';
 import { PARTNERS, PARTNER_COL } from './partners';
+import { GREY, type Listed } from './listed';
 
 export interface Spot {
   id: string; layer: string; name: string; icon: string; colour: string;
@@ -16,6 +17,8 @@ export interface Spot {
   pin?: string; gives?: string[];
   /** Official links and facts for a visit (ui/visit.ts). */
   visit?: Visit;
+  /** Only listed so far: a grey pin (listed.ts). */
+  listed?: Listed;
   /** The dev view: how far it is built (dev.ts). */
   status?: string[];
 }
@@ -33,6 +36,10 @@ export const LAYERS: [string, string, string, string][] = [
   ['museums', 'Museums', '🏛️', '#c08cff'],
   ['markets', 'Markets', '🧺', '#ff8a3d'],
   ['stories', 'Stories', '📖', '#9fe8d6'],
+  ['hotels', 'Hotels', '🏨', GREY],
+  ['schools', 'Schools & colleges', '🎓', GREY],
+  ['bus', 'Bus stands', '🚌', GREY],
+  ['fire', 'Fire stations', '🚒', GREY],
 ];
 const COL = Object.fromEntries(LAYERS.map(l => [l[0], l[3]]));
 const KIND: Record<string, [string, string]> = { fall: ['Waterfall', '🌊'], spring: ['Spring', '⛲'], lake: ['Lake', '💧'], beaches: ['Beach', '🏖️'], forts: ['Fort', '🏰'], faith: ['Church or mosque', '⛪'], temples: ['Temple', '🛕'], markets: ['Market', '🧺'], museums: ['Museum', '🏛️'] };
@@ -62,6 +69,8 @@ export async function loadSpots(now = new Date()): Promise<Spot[]> {
     const at = e.lat !== undefined && e.lon !== undefined ? [e.lat, e.lon] : await byName(e.place); if (!at) continue;
     out.push({ id: e.id, layer: 'now', name: e.title, icon: '🎉', colour: COL.now, kind: from <= today ? 'On today' : `From ${new Date(from).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`, where: e.where, line: e.blurb, facts: [], lat: at[0], lon: at[1], from: e.from, to: e.to, on: from <= today, url: e.url, rank: from <= today ? 10 : 5 });
   }
+  // an event at a place with visit details shows those too
+  for (const s of out) if (s.layer === 'now' && !s.visit) s.visit = out.find(p => p.visit && p !== s && Math.hypot(p.lat - s.lat, p.lon - s.lon) < 0.0015)?.visit;
   const sts = await publicData<Ev[]>('stories', 'data/stories.json') ?? [];
   for (const e of sts) {
     const at = e.lat !== undefined && e.lon !== undefined ? [e.lat, e.lon] : await byName(e.place); if (!at) continue;

@@ -82,7 +82,7 @@ const timing: Record<string, number> = { start: Math.round(t0) };   // ms from t
   const settled = (async () => { const till = performance.now() + 20000; while (performance.now() < till && !timing.mlReady) await new Promise(r => setTimeout(r, 500)); })();
   const ahead = fetchAhead({ grid, spots: u.spots, last: u.saved?.at ? u.saved.at.piece || 'r0c0' : null, settled });
   u.onPick = s => ahead.pick(s); (window as unknown as { vgHome: Record<string, unknown> }).vgHome.ahead = ahead.done;
-  u.begin(); dirty = true;
+  void u.begin(); dirty = true; void settled.then(() => u.listed());
   const kept = (at: Eye['at']) => u.picked ? at(u.picked.lat, u.picked.lon) : null;   // (its pin stays clear of the clouds)
   const ours = (): Eye => { const v = toMl(cam), e: Eye = { z: v.zoom, lat: v.center[1], lon: v.center[0], bearing: v.bearing, pitch: v.pitch, at: (la, lo, off) => { const [x, z] = grid.km(la, lo); return project(x, off ? 0 : relief.heightAt(x, z), z, off); } }; e.keep = kept(e.at); return e; };
   if (SKIES && !REAL) { const wet = seaOver(cv, (x, z) => grid.fromKm(x, z), (la, lo) => grid.km(la, lo)); sea = on => wet(on ? ours() : null); }
@@ -240,12 +240,12 @@ function drawPins() {
     b.style.setProperty('--c', s.colour);
     const html = `<i>${s.icon}</i>${n > 1 ? `<em>${n}</em>` : ''}${named.has(c) ? `<span>${esc(s.name)}</span>` : ''}`;
     if (b.dataset.h !== html) { b.innerHTML = html; b.dataset.h = html; }
-    b.classList.toggle('sel', sel); b.classList.toggle('many', n > 1); b.classList.toggle('found', n === 1 && found.has(s.id)); b.classList.toggle('soon', s.layer === 'now' && !s.on && n === 1);
+    b.classList.toggle('sel', sel); b.classList.toggle('many', n > 1); b.classList.toggle('grey', !!s.listed); b.classList.toggle('found', n === 1 && found.has(s.id)); b.classList.toggle('soon', s.layer === 'now' && !s.on && n === 1);
     b.setAttribute('aria-label', n > 1 ? `${n} places near ${s.name}` : s.name);
   });
   for (let i = clusters.length; i < pool.length; i++) pool[i].style.display = 'none';
   // the rest of Goa's places as small dots under What's on (so you see how much there is)
-  const rest = layer === 'all' ? [] : ui.spots.filter(s => !ui!.shows(s));
+  const rest = layer === 'all' ? [] : ui.spots.filter(s => !s.listed && !ui!.shows(s));
   let k = 0;
   for (const s of rest) {
     const q = pos(s), p = project(q.x, q.y, q.z); if (!p) continue;

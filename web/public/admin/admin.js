@@ -100,7 +100,7 @@ function part(cols, v) {
 }
 function visitField(v) {
   const box = document.createElement('div'); box.className = 'visit'; box.id = 'f_visit';
-  const top = part([['checked', 'Links last checked', 'date'], ['number', 'Phone to call', 'text'], ['name', 'Whose phone', 'text'], ['picture', 'Card picture (our own file)', 'text']], { checked: v?.checked, picture: v?.picture, ...(v?.phone ?? {}) }); top.dataset.part = 'top'; box.append(top);
+  const top = part([['checked', 'Links last checked', 'date'], ['number', 'Phone to call (a / between two)', 'text'], ['name', 'Whose phone', 'text'], ['picture', 'Card picture (our own file)', 'text']], { checked: v?.checked, picture: v?.picture, ...(v?.phone ?? {}) }); top.dataset.part = 'top'; box.append(top);
   for (const [name, title, cols, list, fresh] of [['links', 'Links', LINK, v?.links ?? [], () => ({ checked: today() })], ['facts', 'Facts', FACT, v?.facts ?? [], () => ({ date: today() })]]) {
     const h = document.createElement('b'), rows = document.createElement('div'), more = document.createElement('button'); h.textContent = title; rows.dataset.part = name;
     const add = (r) => { const d = part(cols, r), x = document.createElement('button'), up = document.createElement('button'); x.type = up.type = 'button'; x.textContent = 'Remove'; up.textContent = 'Move up'; x.onclick = () => d.remove(); up.onclick = () => d.previousElementSibling?.before(d); const a = document.createElement('div'); a.append(up, x); d.append(a); rows.append(d); };

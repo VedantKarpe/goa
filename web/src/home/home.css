@@ -26,6 +26,9 @@ body.maphome > *:not(#home):not(#loading):not(#credit):not(#rcard.open):not(#rts
 .hpin.sel i { scale: 1.25; transform-origin: 50% 120%; } .hpin.sel i::before { background: var(--c); }
 .hpin.sel span { background: var(--c); color: #141018; }
 .hpin.found i::after { content: '✓'; position: absolute; right: -6px; bottom: -6px; width: 16px; height: 16px; border-radius: 50%; background: #5fd8c8; color: #0a1020; font: 700 11px/16px system-ui; }
+/* only listed so far (listed.ts): grey, and quieter */
+.hpin.grey i { filter: grayscale(1); opacity: .82; } .hpin.grey { z-index: 0; } .hpin.grey span { color: #d5dae0; }
+#hsheet.listed .hk { filter: grayscale(1); } #hsheet .hline a { color: inherit; display: inline-block; padding: 6px 4px; margin: -6px -2px; }
 .hpin.soon i { opacity: .8; border-style: dashed; }
 
 .htop { position: absolute; left: 0; right: 0; top: 0; padding: calc(env(safe-area-inset-top) + 10px) 0 0; pointer-events: none;

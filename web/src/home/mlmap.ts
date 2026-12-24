@@ -14,6 +14,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';   // (its tile worker, a file of its own: the bundle can't find it by itself)
 import type { Spot } from './spots';
 import { LAYERS } from './spots';
+import { GREY, GREY_PINS } from './listed';
 import type { Grid } from './geo';
 import { SKIES } from './skies';
 import { seaLayer } from './sea';
@@ -66,14 +67,16 @@ export async function createMlMap(o: { container: HTMLElement; root: HTMLElement
   const overviewCam = (): JumpToOptions => { const c = map.cameraForBounds(GOA, { padding: pad(), pitch: 38, bearing: 0 }); return { ...c, zoom: (c?.zoom ?? 8) - (PHONE ? 0.3 : 0), pitch: 38, bearing: 0 }; };   // (a little back on a phone: the pitch narrows the far side)
 
   // the pins as pictures, one per layer (a teardrop with its emoji), drawn once
-  const pinImage = (icon: string, colour: string, big = false) => {
+  const pinImage = (icon: string, colour: string, big = false, grey = false) => {
     const S = 2, w = (big ? 46 : 36) * S, h = (big ? 56 : 44) * S, c = document.createElement('canvas'); c.width = w; c.height = h;
     const x = c.getContext('2d')!, r = w / 2 - 3 * S;
     x.beginPath(); x.arc(w / 2, r + 3 * S, r, Math.PI * 0.8, Math.PI * 2.2); x.lineTo(w / 2, h - 2 * S); x.closePath();
     x.fillStyle = big ? colour : 'rgba(14,20,36,.92)'; x.fill(); x.lineWidth = 3 * S; x.strokeStyle = colour; x.stroke();
     x.font = `${(big ? 22 : 18) * S}px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle';
     x.fillText(icon, w / 2, r + 4 * S);
-    return { width: w, height: h, data: new Uint8Array(x.getImageData(0, 0, w, h).data.buffer) };
+    const d = x.getImageData(0, 0, w, h).data;
+    if (grey) for (let i = 0; i < d.length; i += 4) { d[i] = d[i + 1] = d[i + 2] = d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11; if (!big) d[i + 3] *= 0.82; }
+    return { width: w, height: h, data: new Uint8Array(d.buffer) };
   };
 
   // Our picture fades out at its edges into the terrain round it (the land past the border isn't on it), as in home.ts.
@@ -100,11 +103,12 @@ export async function createMlMap(o: { container: HTMLElement; root: HTMLElement
   void loadImg(picUrl(true)).then(i => { pictures[0] = feather(i, 2048); if (!pictures[1] && !street && map.getLayer('bg')) showPicture(pictures[0]); timing.pictureLo ??= Math.round(performance.now()); }).catch(() => {});
 
   const chipColour = () => LAYERS.find(l => l[0] === ui.layer)?.[3] ?? '#ece4cf';
-  const feature = (s: Spot) => ({ type: 'Feature' as const, geometry: { type: 'Point' as const, coordinates: [s.lon, s.lat] }, properties: { id: s.id, layer: s.layer, pin: s.pin ?? s.layer, name: s.name, rank: s.rank, on: s.on !== false, c: s.colour } });
+  const feature = (s: Spot) => ({ type: 'Feature' as const, geometry: { type: 'Point' as const, coordinates: [s.lon, s.lat] }, properties: { id: s.id, layer: s.layer, pin: s.pin ?? s.layer, name: s.name, grey: !!s.listed, rank: s.rank, on: s.on !== false, c: s.colour } });
   const spotsData = () => ({ type: 'FeatureCollection' as const, features: ui.shown().filter(s => s !== ui.picked).map(feature) });
   const sheet = o.root.querySelector<HTMLElement>('#hsheet')!, standing = () => sheet.classList.contains('at');   // (the small card stands at the place: it is the pin)
   const selData = () => ({ type: 'FeatureCollection' as const, features: ui.picked && !standing() ? [feature(ui.picked)] : [] });   // (the picked place on its own: never lost in a cluster)
-  const restData = () => ({ type: 'FeatureCollection' as const, features: ui.layer === 'all' ? [] : ui.spots.filter(s => !ui.shows(s)).map(feature) });
+  const restData = () => ({ type: 'FeatureCollection' as const, features: ui.layer === 'all' ? [] : ui.spots.filter(s => !s.listed && !ui.shows(s)).map(feature) });
+  const listedData = () => ({ type: 'FeatureCollection' as const, features: ui.greys ? ui.spots.filter(s => s.listed && s !== ui.picked).map(feature) : [] });
   const townsData = () => ({ type: 'FeatureCollection' as const, features: ui.towns.filter(t => t[1] <= 2).map(([n, r, la, lo]) => ({ type: 'Feature' as const, geometry: { type: 'Point' as const, coordinates: [lo, la] }, properties: { n, r } })) });
   const pinIcon = (): maplibregl.ExpressionSpecification => ['concat', ['case', ['==', ['get', 'id'], ui.picked?.id ?? ''], 'pinsel-', 'pin-'], ['get', 'pin']];
   const pinText = (): maplibregl.ExpressionSpecification => ['step', ['zoom'], ['case', ['any', ['in', ['get', 'layer'], ['literal', ['now', 'partners']]], ['==', ['get', 'id'], ui.picked?.id ?? '']], ['get', 'name'], ''], 11, ['get', 'name']];
@@ -113,8 +117,8 @@ export async function createMlMap(o: { container: HTMLElement; root: HTMLElement
   const addOurs = () => {
     // (a phone that drops the graphics context gets its old style back with ours already in it, all but the beams: clear those first)
     const near = closeUp();
-    for (const l of ['sel', 'pins', 'cluster-n', 'clusters', 'rest', 'towns', 'beams', 'beyond', 'beyond-far', 'shade', ...near.ground.map(l => l.id), ...near.built.map(l => l.id)]) if (map.getLayer(l)) map.removeLayer(l);
-    for (const s of ['sel', 'spots', 'rest', 'towns', 'near']) if (map.getSource(s)) map.removeSource(s);
+    for (const l of ['sel', 'pins', 'cluster-n', 'clusters', 'listed', 'listed-dot', 'rest', 'towns', 'beams', 'beyond', 'beyond-far', 'shade', ...near.ground.map(l => l.id), ...near.built.map(l => l.id)]) if (map.getLayer(l)) map.removeLayer(l);
+    for (const s of ['sel', 'spots', 'listed', 'rest', 'towns', 'near']) if (map.getSource(s)) map.removeSource(s);
     if (!map.getSource('dem')) map.addSource('dem', TERRAIN);
     if (!map.getSource('dem-shade')) map.addSource('dem-shade', TERRAIN);
     map.setTerrain({ source: 'dem', exaggeration: EXAG });
@@ -130,9 +134,11 @@ export async function createMlMap(o: { container: HTMLElement; root: HTMLElement
       map.addLayer({ id: 'beyond-far', type: 'fill', source: 'beyond-far', paint: { 'fill-color': BEYOND.plain, 'fill-antialias': false } });
       map.addLayer({ id: 'beyond', type: 'raster', source: 'beyond', paint: { 'raster-fade-duration': 0 } });
     }
-    for (const [id, , icon, col] of [...LAYERS, ...ui.spots.filter(s => s.pin).map(s => [s.pin!, '', s.icon, s.colour])]) { if (!map.hasImage(`pin-${id}`)) map.addImage(`pin-${id}`, pinImage(icon, col), { pixelRatio: 2 }); if (!map.hasImage(`pinsel-${id}`)) map.addImage(`pinsel-${id}`, pinImage(icon, col, true), { pixelRatio: 2 }); }
+    for (const [id, , icon, col] of [...LAYERS, ...ui.spots.filter(s => s.pin && !s.listed).map(s => [s.pin!, '', s.icon, s.colour])]) { if (!map.hasImage(`pin-${id}`)) map.addImage(`pin-${id}`, pinImage(icon, col), { pixelRatio: 2 }); if (!map.hasImage(`pinsel-${id}`)) map.addImage(`pinsel-${id}`, pinImage(icon, col, true), { pixelRatio: 2 }); }
+    for (const [id, icon] of GREY_PINS) for (const big of [false, true]) { const n = `${big ? 'pinsel' : 'pin'}-${id}`; if (!map.hasImage(n)) map.addImage(n, pinImage(icon, GREY, big, true), { pixelRatio: 2 }); }
     map.addSource('towns', { type: 'geojson', data: townsData() });
     map.addSource('rest', { type: 'geojson', data: restData() });
+    map.addSource('listed', { type: 'geojson', data: listedData() });
     map.addSource('spots', { type: 'geojson', data: spotsData(), cluster: true, clusterRadius: PHONE ? 46 : 40, clusterMaxZoom: 13 });
     map.addSource('sel', { type: 'geojson', data: selData() });
     if (SKIES && !street) map.addLayer(seaLayer(map, (x, z) => grid.fromKm(x, z), (la, lo) => grid.km(la, lo)));   // the moving sea, under the names
@@ -141,6 +147,12 @@ export async function createMlMap(o: { container: HTMLElement; root: HTMLElement
       layout: { 'text-field': ['get', 'n'], 'text-font': ['Noto Sans Bold'], 'text-size': ['case', ['==', ['get', 'r'], 0], 15, 12.5], 'text-padding': 4 },
       paint: { 'text-color': '#fffbea', 'text-halo-color': 'rgba(0,0,0,.75)', 'text-halo-width': 1.4 } });
     map.addLayer({ id: 'rest', type: 'circle', source: 'rest', paint: { 'circle-radius': 3, 'circle-color': ['get', 'c'], 'circle-opacity': 0.8, 'circle-stroke-width': 1, 'circle-stroke-color': 'rgba(0,0,0,.45)' } });
+    // the grey ones (listed.ts): dots from a little closer, then pins, but only where the full pins and each other leave room
+    map.addLayer({ id: 'listed-dot', type: 'circle', source: 'listed', minzoom: 10, paint: { 'circle-radius': 3, 'circle-color': GREY, 'circle-opacity': 0.75, 'circle-stroke-width': 1, 'circle-stroke-color': 'rgba(0,0,0,.5)' } });
+    map.addLayer({ id: 'listed', type: 'symbol', source: 'listed', minzoom: 11.6,
+      layout: { 'icon-image': ['concat', 'pin-', ['get', 'pin']], 'icon-size': 0.8, 'icon-anchor': 'bottom', 'icon-padding': 4,
+        'text-field': ['step', ['zoom'], '', 13.2, ['get', 'name']], 'text-font': ['Noto Sans Bold'], 'text-size': 11.5, 'text-anchor': 'top', 'text-offset': [0, 0.3], 'text-optional': true, 'text-max-width': 11 },
+      paint: { 'text-color': '#d5dae0', 'text-halo-color': 'rgba(14,20,36,.9)', 'text-halo-width': 1.6 } });
     map.addLayer({ id: 'clusters', type: 'circle', source: 'spots', filter: ['has', 'point_count'],
       paint: { 'circle-radius': ['step', ['get', 'point_count'], 16, 10, 20, 40, 25], 'circle-color': 'rgba(14,20,36,.9)', 'circle-stroke-width': 3, 'circle-stroke-color': chipColour() } });
     map.addLayer({ id: 'cluster-n', type: 'symbol', source: 'spots', filter: ['has', 'point_count'],
@@ -159,6 +171,7 @@ export async function createMlMap(o: { container: HTMLElement; root: HTMLElement
     if (!map.getSource('spots')) return;
     (map.getSource('spots') as GeoJSONSource).setData(spotsData());
     (map.getSource('rest') as GeoJSONSource).setData(restData());
+    (map.getSource('listed') as GeoJSONSource).setData(listedData());
     (map.getSource('towns') as GeoJSONSource).setData(townsData());
     (map.getSource('sel') as GeoJSONSource).setData(selData());
     map.setLayoutProperty('pins', 'icon-image', pinIcon());
@@ -192,8 +205,15 @@ export async function createMlMap(o: { container: HTMLElement; root: HTMLElement
   });
   map.on('click', 'sel', () => { if (ui.picked) side.focus(ui.picked, false); });
   map.on('click', 'pins', (e: MapLayerMouseEvent) => { const id = String(e.features?.[0]?.properties.id), s = ui.spots.find(x => x.id === id); if (s) ui.pick(s); });
-  map.on('click', (e: MapMouseEvent) => { if (!map.queryRenderedFeatures(e.point, { layers: ['pins', 'clusters', 'sel'] }).length && ui.picked) ui.home(); });
-  for (const l of ['pins', 'clusters', 'sel']) { map.on('mouseenter', l, () => { map.getCanvas().style.cursor = 'pointer'; }); map.on('mouseleave', l, () => { map.getCanvas().style.cursor = ''; }); }
+  map.on('click', (e: MapMouseEvent) => {
+    if (map.queryRenderedFeatures(e.point, { layers: ['pins', 'clusters', 'sel'] }).length) return;
+    // a grey pin, or (no card open) the grey dot nearest the finger
+    const { x, y } = e.point, r = ui.picked ? 5 : 14, on = map.queryRenderedFeatures(e.point, { layers: ['listed'] })[0]
+      ?? map.queryRenderedFeatures([[x - r, y - r], [x + r, y + r]], { layers: ['listed-dot'] }).map(f => { const q = map.project((f.geometry as unknown as { coordinates: [number, number] }).coordinates); return { f, d: Math.hypot(q.x - x, q.y - y) }; }).sort((a, b) => a.d - b.d)[0]?.f;
+    const s = on && ui.spots.find(q => q.id === on.properties.id);
+    if (s) ui.pick(s); else if (ui.picked) ui.home();
+  });
+  for (const l of ['pins', 'clusters', 'sel', 'listed', 'listed-dot']) { map.on('mouseenter', l, () => { map.getCanvas().style.cursor = 'pointer'; }); map.on('mouseleave', l, () => { map.getCanvas().style.cursor = ''; }); }
 
   if (SKIES && !REAL) { const far = () => map.setMinZoom((overviewCam().zoom ?? 8) - 0.12); far(); map.on('resize', far); }   // (no further out than all of Goa)
   let full = false;

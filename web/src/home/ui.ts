@@ -5,6 +5,7 @@ import './home.css';
 import { Grid, type MapInfo, type PieceInfo } from './geo';
 import { loadSpots, loadTowns, LAYERS, type Spot } from './spots';
 import { CONTACT } from './partners';
+import { about, callNow, loadListed } from './listed';
 import { DEV_VIEW, devSum, devView } from './dev';
 import { PIECE, TOWN } from './town';
 import { STRIP, details, warning } from '../ui/visit';
@@ -80,20 +81,31 @@ export class HomeUI {
     if (!this.spots.some(s => s.layer === 'now')) this.layer = 'all';
   }
 
+  /** The grey pins (listed.ts): once the map is up, or at once for a link to one of them. */
+  private listing: Promise<void> | null = null;
+  listed() {
+    return this.listing ??= DEV_VIEW ? Promise.resolve() : loadListed().then(l => { this.spots.push(...l); this.chips(); this.map?.redraw(); }).catch(() => { this.listing = null; });
+  }
+
   /** Show the chips, then a ?place= link's card or the home's own sheet. */
-  begin() {
+  async begin() {
     this.chips();
-    const want = q.get('place'), deep = want ? this.spots.find(s => s.id === want) : null;
+    const want = q.get('place'); if (want?.startsWith('osm-')) await this.listed();
+    const deep = want ? this.spots.find(s => s.id === want) : null;
     if (deep) this.pick(deep, true); else this.home(false);
   }
 
   /** The places shown for the chip that is on. */
   shown() { return this.spots.filter(s => this.shows(s)); }
   /** (the partners' examples stand beside What's on, on the first screen) */
-  shows(s: Spot) { return this.layer === 'all' || s.layer === this.layer || (this.layer === 'now' && s.layer === 'partners'); }
+  shows(s: Spot) { return s.listed ? s.layer === this.layer : this.layer === 'all' || s.layer === this.layer || (this.layer === 'now' && s.layer === 'partners'); }
+
+  /** With What's on or Everything, the grey pins come in from close up only (mlmap.ts). */
+  get greys() { return this.layer === 'all' || this.layer === 'now'; }
 
   chips() {
-    const count = (id: string) => id === 'all' ? this.spots.filter(s => s.layer !== 'partners').length : this.spots.filter(s => s.layer === id).length;
+    const had = this.chipsEl.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.l : null;
+    const count = (id: string) => id === 'all' ? this.spots.filter(s => s.layer !== 'partners' && !s.listed).length : this.spots.filter(s => s.layer === id).length;
     this.chipsEl.innerHTML = LAYERS.filter(([id]) => count(id) > 0).map(([id, label, icon, col]) => {
       const n = id === 'now' ? this.spots.filter(s => s.layer === 'now' && s.on).length : count(id);
       return `<button data-l="${id}" style="--c:${col}" class="${id === this.layer ? 'on' : ''}" aria-pressed="${id === this.layer}">${icon} ${label}${id === 'now' ? ` <small>${n} today</small>` : id === 'partners' ? '' : ` <small>${n}</small>`}</button>`;
@@ -102,6 +114,7 @@ export class HomeUI {
       this.layer = b.dataset.l!; this.chips(); this.map?.redraw();
       if (this.picked && !this.shows(this.picked)) this.home();
     }));
+    if (had) this.chipsEl.querySelector<HTMLElement>(`[data-l="${had}"]`)?.focus({ preventScroll: true });
   }
 
   private nearestTown(lat: number, lon: number) {
@@ -136,7 +149,7 @@ export class HomeUI {
     this.picked = null; this.reporter?.close(); this.sheet.classList.remove('at'); this.stand(); this.map?.redraw(); history.replaceState(null, '', this.withPlace(null));
     if (move) this.map?.overview();
     const { saved, grid, sheet } = this;
-    const on = this.spots.filter(s => s.layer === 'now' && s.on).length, n = this.spots.filter(s => s.layer !== 'now' && s.layer !== 'partners').length;
+    const on = this.spots.filter(s => s.layer === 'now' && s.on).length, n = this.spots.filter(s => s.layer !== 'now' && s.layer !== 'partners' && !s.listed).length;
     let carry = '';
     if (saved?.at) {
       const key = saved.at.piece || 'r0c0', p = grid.idx.find(i => i.key === key);
@@ -185,10 +198,20 @@ export class HomeUI {
     r.open({ place_id: s.id, label: s.name, x: Math.round(at?.x ?? 0), z: Math.round(at?.z ?? 0), lat: s.lat, lon: s.lon }, ['details']);
   }
 
+  /** The small card's button that opens the rest of it, and "Something wrong?" in there. */
+  private opens(s: Spot, at: ReturnType<Grid['nearestPiece']>, open: string) {
+    const sheet = this.sheet, btn = sheet.querySelector<HTMLButtonElement>('[data-a="more"]')!, body = sheet.querySelector<HTMLElement>('#hmore')!;
+    btn.addEventListener('click', () => {
+      const on = body.hidden; body.hidden = !on; sheet.classList.toggle('full', on); btn.setAttribute('aria-expanded', String(on)); btn.textContent = on ? 'Hide info' : open;
+      this.pinned(!on); if (on) body.scrollTop = 0; this.map?.redraw(); this.map?.room?.();
+    });
+    sheet.querySelector('[data-v="report"]')?.addEventListener('click', e => void this.report(s, at, e.currentTarget as HTMLElement));
+  }
+
   /** A place's card. */
   pick(s: Spot, deep = false) {
-    this.picked = s; this.onPick?.(s); history.replaceState(null, '', this.withPlace(s.id));
-    if (!this.shows(s)) { this.layer = s.layer; this.chips(); }
+    this.picked = s; if (!s.listed) this.onPick?.(s); history.replaceState(null, '', this.withPlace(s.id));
+    if (!this.shows(s) && !(s.listed && this.greys)) { this.layer = s.layer; this.chips(); }
     const at = this.grid.nearestPiece(s.lat, s.lon), sheet = this.sheet, v = s.visit; sheet.setAttribute('aria-label', s.name);
     const fmt = (d: string) => new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
     const dates = s.from ? (s.from === s.to ? fmt(s.from) : `${fmt(s.from)} – ${fmt(s.to!)}`) : '';
@@ -200,6 +223,15 @@ export class HomeUI {
       sheet.innerHTML = `${x}${kind}<h2 tabindex="-1">${esc(s.name)}</h2><p class="hl">${esc(s.line)}</p>
         <ul class="hgives">${s.gives.map(g => `<li>${esc(g)}</li>`).join('')}</ul>${CONTACT ? `<p class="hwant"><a class="hgo" href="${esc(CONTACT)}" target="_blank" rel="noopener"><span>I want this pin<small>Message us on Instagram</small></span></a></p>` : ''}
         <div class="hbtns">${at ? `<button class="hgo${CONTACT ? ' alt' : ''}" data-a="walk">🚶 Walk in</button><button class="hgo alt" data-a="fly">✈ Fly there</button>` : nowhere}${share}</div>${gone}`;
+    } else if (s.listed) {   // a grey pin: what it is, where we have it from, and nothing we haven't got
+      sheet.className = 'card mini listed';
+      sheet.innerHTML = `<div class="hcov"><div class="hhead">${kind}<h2 tabindex="-1">${esc(s.name)}</h2></div>
+          <p class="hl hline">${callNow(s.listed) || 'Listed only. No page or 3D for it yet.'}</p>
+          <div class="hbtns"><button class="hgo alt" data-a="more" aria-expanded="false" aria-controls="hmore">About</button></div>${x}</div>
+        ${STRIP}
+        <div id="hmore" hidden>${warning(undefined, REPORTS)}${about(s.listed)}
+          <p class="hsend"><button class="hgo alt" data-a="share">🔗 Copy a link to this place</button></p></div>`;
+      this.opens(s, at, 'About');
     } else {
       // every other place: a small card that stays docked, and the rest behind one button. With visit details (ui/visit.ts):
       // the links and facts. Without: its line, and what else we know of it.
@@ -215,17 +247,12 @@ export class HomeUI {
           ${s.url ? `<p class="hurl"><a href="${esc(s.url)}" target="_blank" rel="noopener">More about it ↗<span class="v-sr"> (opens in a new window)</span></a></p>` : ''}
           <p class="hsend"><button class="hgo alt" data-a="share">🔗 Copy a link to this place</button></p></div>`;
       if (v?.picture) sheet.querySelector<HTMLElement>('.hcov')!.style.setProperty('--pic', `url("${new URL(base + v.picture, location.href).href.replace(/["\\]/g, encodeURIComponent)}")`);
-      const btn = sheet.querySelector<HTMLButtonElement>('[data-a="more"]')!, body = sheet.querySelector<HTMLElement>('#hmore')!;
-      btn.addEventListener('click', () => {
-        const on = body.hidden; body.hidden = !on; sheet.classList.toggle('full', on); btn.setAttribute('aria-expanded', String(on)); btn.textContent = on ? 'Hide info' : open;
-        this.pinned(!on); if (on) body.scrollTop = 0; this.map?.redraw(); this.map?.room?.();
-      });
-      sheet.querySelector('[data-v="report"]')?.addEventListener('click', e => void this.report(s, at, e.currentTarget as HTMLElement));
+      this.opens(s, at, open);
     }
     this.pinned(true); this.map?.redraw(); this.map?.focus(s, deep);
     if (!deep) sheet.querySelector<HTMLElement>('h2')!.focus({ preventScroll: true });   // (a screen reader reads the card, the keyboard goes on from it)
     sheet.querySelector('.hx')!.addEventListener('click', () => this.home());
-    if (at) {
+    if (at && !s.listed) {
       sheet.querySelector('[data-a="walk"]')!.addEventListener('click', () => this.go(this.gameUrl(at.p.key, at.x, at.z)));
       // in the air a little south of it, facing it (h: the plane's heading, -π/2 is north): you see it come up ahead
       sheet.querySelector('[data-a="fly"]')!.addEventListener('click', () => this.go(this.gameUrl(at.p.key, at.x, Math.min(at.p.H * 20 - 200, at.z + 700), { fly: true, h: -1.57 })));
