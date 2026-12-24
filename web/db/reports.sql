@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS reports (
   x REAL, z REAL,                          -- where on that map (to fly there from the admin)
   lat REAL NOT NULL, lon REAL NOT NULL,
   verdict  TEXT NOT NULL,                  -- up | down
-  reasons  TEXT NOT NULL DEFAULT '',       -- shape,height,style,name,place,missing,other
+  reasons  TEXT NOT NULL DEFAULT '',       -- shape,height,style,name,place,missing,details,other
   note     TEXT NOT NULL DEFAULT '',       -- the player's words; emails, phone numbers and links stripped before saving
   local    INTEGER NOT NULL DEFAULT 0,     -- "I know this place well"
   look     TEXT NOT NULL DEFAULT '',       -- paint | real

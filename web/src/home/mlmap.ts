@@ -102,7 +102,8 @@ export async function createMlMap(o: { container: HTMLElement; root: HTMLElement
   const chipColour = () => LAYERS.find(l => l[0] === ui.layer)?.[3] ?? '#ece4cf';
   const feature = (s: Spot) => ({ type: 'Feature' as const, geometry: { type: 'Point' as const, coordinates: [s.lon, s.lat] }, properties: { id: s.id, layer: s.layer, pin: s.pin ?? s.layer, name: s.name, rank: s.rank, on: s.on !== false, c: s.colour } });
   const spotsData = () => ({ type: 'FeatureCollection' as const, features: ui.shown().filter(s => s !== ui.picked).map(feature) });
-  const selData = () => ({ type: 'FeatureCollection' as const, features: ui.picked ? [feature(ui.picked)] : [] });   // (the picked place on its own: never lost in a cluster)
+  const sheet = o.root.querySelector<HTMLElement>('#hsheet')!, standing = () => sheet.classList.contains('at');   // (the small card stands at the place: it is the pin)
+  const selData = () => ({ type: 'FeatureCollection' as const, features: ui.picked && !standing() ? [feature(ui.picked)] : [] });   // (the picked place on its own: never lost in a cluster)
   const restData = () => ({ type: 'FeatureCollection' as const, features: ui.layer === 'all' ? [] : ui.spots.filter(s => !ui.shows(s)).map(feature) });
   const townsData = () => ({ type: 'FeatureCollection' as const, features: ui.towns.filter(t => t[1] <= 2).map(([n, r, la, lo]) => ({ type: 'Feature' as const, geometry: { type: 'Point' as const, coordinates: [lo, la] }, properties: { n, r } })) });
   const pinIcon = (): maplibregl.ExpressionSpecification => ['concat', ['case', ['==', ['get', 'id'], ui.picked?.id ?? ''], 'pinsel-', 'pin-'], ['get', 'pin']];
@@ -164,15 +165,24 @@ export async function createMlMap(o: { container: HTMLElement; root: HTMLElement
     map.setLayoutProperty('pins', 'text-field', pinText());
     map.setPaintProperty('clusters', 'circle-stroke-color', chipColour());
   };
+  /** The room the open card leaves (on a phone it covers the bottom, more of it with its details open). */
+  const free = () => { const p = pad(), h = p.left < 100 || standing() ? sheet.offsetHeight : 0; if (standing()) {   // (the card above the spot, and on a small phone the whole of it below the + and - buttons where that fits)
+      const H = innerHeight, zoom = p.left < 100 ? document.getElementById('hzoom')?.getBoundingClientRect().bottom ?? 0 : 0, y = Math.max((p.top + h + H - 50) / 2, Math.min(H - 60, zoom + h + 22));
+      return { top: Math.min(2 * y - H + 50, H - 60), bottom: 50, left: 20, right: 20 };
+    }
+    return { ...p, bottom: Math.max(p.bottom, Math.min(h + 24, innerHeight - p.top - 60)) }; };
   const side: MapSide = {
+    room() { if (target && ui.picked) { target = { ...target, padding: free() }; map.easeTo({ center: target.center, padding: free(), duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 450 }); } },
     focus(s, deep) {
-      target = { center: [s.lon, s.lat], zoom: 12.4, pitch: 58, bearing: 0, padding: pad() };
+      target = { center: [s.lon, s.lat], zoom: 12.4, pitch: 58, bearing: 0, padding: free() };
       if (deep) map.jumpTo({ center: [s.lon, s.lat], zoom: 9.5, pitch: 65, bearing: 25 });
       map.flyTo({ ...target, duration: deep ? 3200 : 1800, essential: true });
     },
     overview() { target = overviewCam(); map.flyTo({ ...target, duration: 1600, essential: true }); },
     redraw,
+    at(s) { const q = map.project([s.lon, s.lat]); return [q.x, q.y]; },
   };
+  for (const ev of ['move', 'resize', 'idle'] as const) map.on(ev, () => { if (ui.map === side) ui.stand(); });
 
   // taps: a cluster zooms in until it splits; a pin opens its card; anywhere else closes the card
   map.on('click', 'clusters', async (e: MapLayerMouseEvent) => {

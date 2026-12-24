@@ -17,7 +17,9 @@ const ramp = (v: number, a: number, b: number) => Math.max(0, Math.min(1, (v - a
 const world = (lat: number, lon: number): [number, number] => [(lon + 180) / 360, 0.5 - Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360)) / (2 * Math.PI)];   // web-mercator, 0 to 1
 
 /** What either of the home's two maps shows: the zoom, the middle, the turn and the tilt (degrees), and where a place is on the screen (`off`: at sea level, and even if it is off the screen). */
-export interface Eye { z: number; lat: number; lon: number; bearing: number; pitch: number; at(lat: number, lon: number, off?: boolean): [number, number] | null }
+export interface Eye { z: number; lat: number; lon: number; bearing: number; pitch: number; at(lat: number, lon: number, off?: boolean): [number, number] | null;
+  /** A spot on the screen no cloud may cover (the picked place's pin). */
+  keep?: [number, number] | null }
 
 /** `eye`: the view now, or null when the clouds are not wanted. `km`: a spot on the picture. `fly`: down to a town. Call what it returns whenever the view moves. */
 export function skies(o: { under: HTMLElement; eye: () => Eye | null; km: (x: number, z: number) => [number, number]; toKm: (lat: number, lon: number) => [number, number]; fly: (lat: number, lon: number) => void; alive: { lat: number; lon: number; text: string }[] }) {
@@ -42,7 +44,8 @@ export function skies(o: { under: HTMLElement; eye: () => Eye | null; km: (x: nu
         const ix = Math.floor(gx) + i, iy = Math.floor(gy) + j; if (hash(ix, iy, li) < 0.42) continue;
         const dx = (ix + 0.2 + hash(ix, iy, li + 9) * 0.6 - gx) * GAP * s, dy = (iy + 0.2 + hash(ix, iy, li + 19) * 0.6 - gy) * GAP * s;
         const X = dx * bc + dy * bs, Y = (-dx * bs + dy * bc) * flat, size = s * (0.5 + hash(ix, iy, li + 29) * 0.4); if (Math.abs(X) > W / 2 + 320 * size || Math.abs(Y) > H / 2 + 200 * size) continue;
-        const clear = ramp(Math.hypot(X / (W * 0.5), Y / (H * 0.5)), 0.5 + size * 0.12, 0.95); if (op0 * clear < 0.03) continue;
+        const pin = e.keep ? ramp(Math.hypot((X + W / 2 - e.keep[0]) / (320 * size), (Y + H / 2 - e.keep[1] + 16) / (200 * size)), 0.85, 1.35) : 1;
+        const clear = pin * ramp(Math.hypot(X / (W * 0.5), Y / (H * 0.5)), 0.5 + size * 0.12, 0.95); if (op0 * clear < 0.03) continue;
         want.set(`${li},${ix},${iy}`, { X: X + W / 2, Y: Y + H / 2, s: size, op: op0 * clear * 0.96, k: Math.floor(hash(ix, iy, li + 39) * 4) });
       }
     });

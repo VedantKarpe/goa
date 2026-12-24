@@ -7,6 +7,7 @@ import { loadSpots, loadTowns, LAYERS, type Spot } from './spots';
 import { CONTACT } from './partners';
 import { DEV_VIEW, devSum, devView } from './dev';
 import { PIECE, TOWN } from './town';
+import { STRIP, details, warning } from '../ui/visit';
 import { loadSave } from '../systems/save';
 
 export const base = import.meta.env.BASE_URL, q = new URLSearchParams(location.search);
@@ -20,6 +21,10 @@ export const img = (f: string) => new Promise<HTMLImageElement>((ok, no) => { co
 export interface MapSide {
   /** Fly the view to a place (deep: arriving from a link, from high up). */
   focus(s: Spot, deep: boolean): void;
+  /** The card opened or closed: keep the picked place in the part of the map that still shows. */
+  room?(): void;
+  /** Where a place is on the screen now. */
+  at(s: Spot): [number, number] | null;
   /** Back out to all of Goa. */
   overview(): void;
   /** The chip or the picked place changed: draw the pins again. */
@@ -36,7 +41,7 @@ export function page(mapHtml: string) {
   root.innerHTML = `${mapHtml}
     <header class="htop"><div class="hname"><b>Virtual Goa</b><span>Where to, patrao?</span></div>
       <nav class="hchips" aria-label="Show on the map"></nav></header>
-    <section id="hsheet" aria-live="polite"></section>`;
+    <section id="hsheet"></section>`;
   document.body.appendChild(root); root.classList.toggle('real', REAL);
   window.setTimeout(uncover, 8000);   // (whatever happens, never left waiting behind it)
   return { root, chips: root.querySelector<HTMLElement>('.hchips')!, sheet: root.querySelector<HTMLElement>('#hsheet')! };
@@ -47,6 +52,9 @@ export async function loadGrid() {
   const [m, idx] = await Promise.all([json<MapInfo>('data/goa/map.json'), json<PieceInfo[]>('data/goa/index.json')]);
   return new Grid(idx, m);
 }
+
+/** Reports have no server side in the test copies on `town.` (ui/report.ts says the same). */
+const REPORTS = !/^town[.-]/.test(location.hostname);
 
 export class HomeUI {
   layer = 'now';
@@ -59,7 +67,9 @@ export class HomeUI {
   map: MapSide | null = null;
 
   constructor(private chipsEl: HTMLElement, private sheet: HTMLElement, private grid: Grid) {
-    addEventListener('keydown', e => { if (e.key === 'Escape' && this.picked) this.home(); });
+    new ResizeObserver(() => { this.box = null; this.stand(); }).observe(this.sheet);
+    addEventListener('resize', () => { if (this.picked && !this.sheet.classList.contains('full')) this.pinned(true); });
+    addEventListener('keydown', e => { if (e.key !== 'Escape' || !this.picked) return; if (this.reporter?.isOpen) this.reporter.close(); else if (this.sheet.classList.contains('full')) this.sheet.querySelector<HTMLElement>('[data-a="more"]')!.click(); else this.home(); });
   }
 
   /** The places and towns (both maps need them). */
@@ -123,7 +133,7 @@ export class HomeUI {
 
   /** The home's own sheet: what there is, Carry on (a returning player), Start in Panjim. */
   home(move = true) {
-    this.picked = null; this.map?.redraw(); history.replaceState(null, '', this.withPlace(null));
+    this.picked = null; this.reporter?.close(); this.sheet.classList.remove('at'); this.stand(); this.map?.redraw(); history.replaceState(null, '', this.withPlace(null));
     if (move) this.map?.overview();
     const { saved, grid, sheet } = this;
     const on = this.spots.filter(s => s.layer === 'now' && s.on).length, n = this.spots.filter(s => s.layer !== 'now' && s.layer !== 'partners').length;
@@ -135,7 +145,7 @@ export class HomeUI {
         carry = `<button class="hgo carry" data-a="carry">▶ Carry on <small>Day ${saved.day + 1}, near ${esc(this.nearestTown(la, lo) || p.name)}</small></button>`;
       }
     }
-    sheet.className = 'home';
+    sheet.className = 'home'; sheet.setAttribute('aria-label', 'Start');
     sheet.innerHTML = `<p class="hsum">${DEV_VIEW ? devSum(this.spots) : on ? `<b>${on}</b> on today · ` : ''}${DEV_VIEW ? '' : `<b>${n}</b> places to find across Goa. Tap one, then walk in or fly there.`}</p>
       <div class="hbtns">${carry}<button class="hgo ${carry ? 'alt' : ''}" data-a="panjim">${carry ? 'Start in Panjim' : '▶ Start in Panjim'}</button></div>
       <p class="going-note" hidden>Off you go, patrao…</p>`;
@@ -146,34 +156,84 @@ export class HomeUI {
     });
   }
 
+  /** The small card stands at its place on the map, as the pin: its point on the very spot, moving with the map. With no
+   *  room above it, it hangs below; with the place off the screen, it waits at that edge, still in sight. The maps call
+   *  this whenever the view moves. A card too tall to stand there (a phone on its side) stays docked. */
+  stand() {
+    const el = this.sheet, s = this.picked; if (!s || !el.classList.contains('at')) { if (el.style.transform) el.style.transform = ''; return; }
+    const p = this.map?.at(s); if (!p || !Number.isFinite(p[0] + p[1])) return;
+    this.box ??= { w: el.offsetWidth, h: el.offsetHeight, top: this.chipsEl.getBoundingClientRect().bottom + 4, zoom: document.getElementById('hzoom')?.getBoundingClientRect() };
+    const { w, h, top, zoom } = this.box, low = innerHeight - 32, T = 14, below = p[1] - T - h < top && p[1] + T + h <= low;
+    const y0 = below ? p[1] + T : p[1] - T - h, y = Math.max(top, Math.min(low - h, y0)), beside = zoom && zoom.width && y < zoom.bottom + 6 && y + h > zoom.top - 6 ? zoom.left - 8 : innerWidth - 8;   // (left of the + and - buttons)
+    const x = Math.max(8, Math.min(beside - w, p[0] - w / 2)), tx = p[0] - x;
+    el.style.transform = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0)`; el.style.setProperty('--tx', `${Math.max(24, Math.min(w - 24, tx)).toFixed(1)}px`);
+    el.classList.toggle('under', below); el.classList.toggle('adrift', Math.abs(y - y0) > 2 || tx < 10 || tx > w - 10);
+  }
+  private box: { w: number; h: number; top: number; zoom?: DOMRect } | null = null;   // (the card's size and what it keeps clear of, measured once per change)
+  private pinned(on: boolean) {
+    const el = this.sheet; this.box = null; el.classList.toggle('at', on);
+    if (on && el.offsetHeight > innerHeight - this.chipsEl.getBoundingClientRect().bottom - 90) el.classList.remove('at');
+    this.stand();
+  }
+
+  private reporter: import('../ui/report').Reporter | null = null;
+  /** "Something wrong?": the report form the game has (its code comes with the first tap), about this place. */
+  private async report(s: Spot, at: ReturnType<Grid['nearestPiece']>, from: HTMLElement) {
+    if (!this.reporter) { const { Reporter } = await import('../ui/report'); this.reporter ??= new Reporter(); }
+    if (this.picked !== s) return;
+    const r = this.reporter; r.piece = !at || at.p.key === 'r0c0' ? '' : at.p.key; r.view = () => 'map'; r.onClose = () => from.isConnected && from.focus();
+    r.open({ place_id: s.id, label: s.name, x: Math.round(at?.x ?? 0), z: Math.round(at?.z ?? 0), lat: s.lat, lon: s.lon }, ['details']);
+  }
+
   /** A place's card. */
   pick(s: Spot, deep = false) {
     this.picked = s; this.onPick?.(s); history.replaceState(null, '', this.withPlace(s.id));
     if (!this.shows(s)) { this.layer = s.layer; this.chips(); }
-    this.map?.redraw(); this.map?.focus(s, deep);
-    const at = this.grid.nearestPiece(s.lat, s.lon), sheet = this.sheet;
+    const at = this.grid.nearestPiece(s.lat, s.lon), sheet = this.sheet, v = s.visit; sheet.setAttribute('aria-label', s.name);
     const fmt = (d: string) => new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
     const dates = s.from ? (s.from === s.to ? fmt(s.from) : `${fmt(s.from)} – ${fmt(s.to!)}`) : '';
-    sheet.className = 'card';
-    sheet.innerHTML = `<button class="hx" aria-label="Back to the map">✕</button>
-      <div class="hk" style="--c:${s.colour}">${s.gives ? '<b class="hex">Example</b> ' : ''}<i>${s.icon}</i> ${esc(s.kind)}${s.where ? ` · ${esc(s.where)}` : ''}${this.found.has(s.id) ? ' · <b class="hf">✓ Found</b>' : ''}</div>
-      <h2>${esc(s.name)}</h2>${dates ? `<p class="hd">${dates}</p>` : ''}
-      <p class="hl">${esc(s.line)}</p>${s.facts[0] ? `<p class="hfact">${esc(s.facts[0])}</p>` : ''}
-      ${s.status ? `<ul class="hgives hstat">${s.status.map(g => `<li>${esc(g)}</li>`).join('')}</ul>` : ''}
-      ${s.gives ? `<ul class="hgives">${s.gives.map(g => `<li>${esc(g)}</li>`).join('')}</ul>${CONTACT ? `<p class="hwant"><a class="hgo" href="${esc(CONTACT)}" target="_blank" rel="noopener"><span>I want this pin<small>Message us on Instagram</small></span></a></p>` : ''}` : ''}
-      ${s.url ? `<p class="hurl"><a href="${esc(s.url)}" target="_blank" rel="noopener">More about it ↗</a></p>` : ''}
-      <div class="hbtns">${at ? `<button class="hgo${s.gives && CONTACT ? ' alt' : ''}" data-a="walk">🚶 Walk in</button><button class="hgo alt" data-a="fly">✈ Fly there</button>` : '<p class="hl">Out past the built map, patrao. Nothing to walk to here yet.</p>'}
-        <button class="hshare" data-a="share" aria-label="Copy a link to this place">🔗</button></div>
-      <p class="going-note" hidden>${at ? `Off to ${esc(at.p.name)}, patrao…` : ''}</p>`;
+    const kind = `<div class="hk" style="--c:${s.colour}">${s.gives ? '<b class="hex">Example</b> ' : ''}<i>${s.icon}</i> ${esc(s.kind)}${s.where ? ` · ${esc(s.where)}` : ''}${this.found.has(s.id) ? ' · <b class="hf">✓ Found</b>' : ''}</div>`;
+    const x = '<button class="hx" aria-label="Back to the map">✕</button>', gone = `<p class="going-note" hidden>${at ? `Off to ${esc(at.p.name)}, patrao…` : ''}</p>`;
+    const nowhere = '<p class="hl">Out past the built map, patrao. Nothing to walk to here yet.</p>', share = '<button class="hshare" data-a="share" aria-label="Copy a link to this place">🔗</button>';
+    if (s.gives) {   // a partner's example pin: the whole pitch at once
+      sheet.className = 'card';
+      sheet.innerHTML = `${x}${kind}<h2 tabindex="-1">${esc(s.name)}</h2><p class="hl">${esc(s.line)}</p>
+        <ul class="hgives">${s.gives.map(g => `<li>${esc(g)}</li>`).join('')}</ul>${CONTACT ? `<p class="hwant"><a class="hgo" href="${esc(CONTACT)}" target="_blank" rel="noopener"><span>I want this pin<small>Message us on Instagram</small></span></a></p>` : ''}
+        <div class="hbtns">${at ? `<button class="hgo${CONTACT ? ' alt' : ''}" data-a="walk">🚶 Walk in</button><button class="hgo alt" data-a="fly">✈ Fly there</button>` : nowhere}${share}</div>${gone}`;
+    } else {
+      // every other place: a small card that stays docked, and the rest behind one button. With visit details (ui/visit.ts):
+      // the links and facts. Without: its line, and what else we know of it.
+      const place = s.layer !== 'stories', more = [...(v ? [s.line] : []), ...s.facts], open = v ? 'Visit info' : s.layer === 'now' ? 'Details' : 'About';
+      sheet.className = `card mini${v?.picture ? ' pic' : ''}`;
+      sheet.innerHTML = `<div class="hcov"><div class="hhead">${kind}<h2 tabindex="-1">${esc(s.name)}</h2>${dates ? `<p class="hd">${dates}</p>` : ''}</div>
+          ${v || !s.line ? '' : `<p class="hl hline">${esc(s.line)}</p>`}${s.status ? `<ul class="hgives hstat">${s.status.map(g => `<li>${esc(g)}</li>`).join('')}</ul>` : ''}
+          <div class="hbtns">${at ? '<button class="hgo" data-a="walk">🚶 Walk in</button><button class="hgo alt" data-a="fly">✈ Fly there</button>' : nowhere}
+            <button class="hgo alt" data-a="more" aria-expanded="false" aria-controls="hmore">${open}</button></div>${x}${gone}</div>
+        ${place ? STRIP : ''}
+        <div id="hmore" hidden>${place ? warning(v, REPORTS) : ''}${v ? details(v) : ''}
+          ${more.length ? `<section class="v-fact"><h3>About ${esc(s.name)}</h3>${more.map(f => `<p>${esc(f)}</p>`).join('')}</section>` : ''}
+          ${s.url ? `<p class="hurl"><a href="${esc(s.url)}" target="_blank" rel="noopener">More about it ↗<span class="v-sr"> (opens in a new window)</span></a></p>` : ''}
+          <p class="hsend"><button class="hgo alt" data-a="share">🔗 Copy a link to this place</button></p></div>`;
+      if (v?.picture) sheet.querySelector<HTMLElement>('.hcov')!.style.setProperty('--pic', `url("${new URL(base + v.picture, location.href).href.replace(/["\\]/g, encodeURIComponent)}")`);
+      const btn = sheet.querySelector<HTMLButtonElement>('[data-a="more"]')!, body = sheet.querySelector<HTMLElement>('#hmore')!;
+      btn.addEventListener('click', () => {
+        const on = body.hidden; body.hidden = !on; sheet.classList.toggle('full', on); btn.setAttribute('aria-expanded', String(on)); btn.textContent = on ? 'Hide info' : open;
+        this.pinned(!on); if (on) body.scrollTop = 0; this.map?.redraw(); this.map?.room?.();
+      });
+      sheet.querySelector('[data-v="report"]')?.addEventListener('click', e => void this.report(s, at, e.currentTarget as HTMLElement));
+    }
+    this.pinned(true); this.map?.redraw(); this.map?.focus(s, deep);
+    if (!deep) sheet.querySelector<HTMLElement>('h2')!.focus({ preventScroll: true });   // (a screen reader reads the card, the keyboard goes on from it)
     sheet.querySelector('.hx')!.addEventListener('click', () => this.home());
     if (at) {
       sheet.querySelector('[data-a="walk"]')!.addEventListener('click', () => this.go(this.gameUrl(at.p.key, at.x, at.z)));
       // in the air a little south of it, facing it (h: the plane's heading, -π/2 is north): you see it come up ahead
       sheet.querySelector('[data-a="fly"]')!.addEventListener('click', () => this.go(this.gameUrl(at.p.key, at.x, Math.min(at.p.H * 20 - 200, at.z + 700), { fly: true, h: -1.57 })));
     }
+    const word = sheet.querySelector('[data-a="share"]')!.textContent;
     sheet.querySelector('[data-a="share"]')!.addEventListener('click', async e => {
       const u = new URL(base, location.href); u.searchParams.set('place', s.id); const b = e.currentTarget as HTMLElement;
-      try { if (navigator.share && PHONE) await navigator.share({ title: `${s.name} · Virtual Goa`, url: u.toString() }); else { await navigator.clipboard.writeText(u.toString()); b.textContent = '✓'; setTimeout(() => { b.textContent = '🔗'; }, 1500); } } catch { /* cancelled */ }
+      try { if (navigator.share && PHONE) await navigator.share({ title: `${s.name} · Virtual Goa`, url: u.toString() }); else { await navigator.clipboard.writeText(u.toString()); b.textContent = s.gives ? '✓' : '✓ Link copied'; setTimeout(() => { b.textContent = word; }, 1500); } } catch { /* cancelled */ }
     });
   }
 }

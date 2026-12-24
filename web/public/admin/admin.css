@@ -44,3 +44,7 @@ button:disabled { opacity: .4; cursor: default; }
 #fix q { display: block; font-style: italic; margin: 3px 0; } #fix q::before, #fix q::after { content: '"'; }
 #fix .fa { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; } #fix .fa a { font-size: 13px; }
 #fixStatus { min-height: 1.2em; margin: 6px 0; color: #205; }
+/* a place's visit info: links and facts in rows */
+.visit { display: grid; gap: 8px; justify-items: start; } .visit > * { width: 100%; } .visit > button { width: auto; }
+.vrow { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px 10px; margin: 0 0 8px; padding: 8px 10px; border: 1px solid #d6c6b0; border-radius: 6px; background: #fffdf8; }
+.vrow label { display: block; padding: 0; } .vrow label:has(textarea) { grid-column: 1 / -1; } .vrow > div { grid-column: 1 / -1; display: flex; gap: 6px; } .vrow button { padding: 3px 10px; font-size: 12px; }

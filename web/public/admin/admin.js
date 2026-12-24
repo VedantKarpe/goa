@@ -9,7 +9,8 @@ const FORMS = {
   places: [['id', 'Id', 'id'], ['theme', 'Theme', 'theme'], ['name', 'Name', 'text', 'The name the game shows (for a museum: a plain "museum of ..." until it agrees)'], ['kind', 'Kind', 'text'],
     ['taluka', 'Taluka', 'taluka', 'Left on "from the map", it is worked out from the point'], ['map', 'Game piece', 'text', 'e.g. r-1c1; empty for the main piece'], ['lat', 'Latitude', 'num'], ['lon', 'Longitude', 'num'],
     ['r', 'Found within (m)', 'num'], ['line', 'Line', 'area', 'What the game says when you find it'], ['facts', 'Facts', 'lines', 'One fact per line'],
-    ['partner', 'Partner', 'check', 'The place has agreed: its own name and credit show'], ['partner_name', 'Its own name', 'text'], ['credit', 'Credit', 'text'], ['sort', 'Order', 'num'], ['extra', 'Other fields', 'json', 'JSON, e.g. {"where": "Panjim"}']],
+    ['partner', 'Partner', 'check', 'The place has agreed: its own name and credit show'], ['partner_name', 'Its own name', 'text'], ['credit', 'Credit', 'text'], ['sort', 'Order', 'num'], ['extra', 'Other fields', 'json', 'JSON, e.g. {"where": "Panjim"}'],
+    ['visit', 'Visit info', 'visit', 'What "Visit info" shows on the map: official links and facts. Every one says where it is from and when it was checked. Leave it all empty for none.']],
   events: [['id', 'Id', 'id'], ['type', 'Type', 'select:event,ad'], ['title', 'Title', 'text'], ['date_from', 'From', 'date'], ['date_to', 'To', 'date', 'After this day it drops out of What\'s on'],
     ['lat', 'Latitude', 'num'], ['lon', 'Longitude', 'num'], ['sort', 'Order', 'num'], ['extra', 'Other fields', 'json', 'JSON: where, place, blurb, url, sample ...']],
   stories: [['id', 'Id', 'id'], ['title', 'Title', 'text'], ['place', 'Place', 'text'], ['lat', 'Latitude', 'num'], ['lon', 'Longitude', 'num'], ['sort', 'Order', 'num'], ['extra', 'Other fields', 'json', 'JSON: where, by, blurb, text ...']],
@@ -20,7 +21,7 @@ const FORMS = {
 };
 const KEY = { themes: 'theme' };
 const TABS = [['places', 'Places'], ['events', 'Events'], ['stories', 'Stories'], ['contacts', 'Public contacts'], ['themes', 'Themes'], ['reports', 'Fix list'], ['changes', 'Change log']];
-const REASON = { shape: 'shape', height: 'height', style: 'colour or style', name: 'name', place: 'not here', missing: 'something missing', other: 'other' };
+const REASON = { shape: 'shape', height: 'height', style: 'colour or style', name: 'name', place: 'not here', missing: 'something missing', details: 'visit details or a link', other: 'other' };
 
 let table = 'places', rows = [], cur = null, isNew = false, themes = [], talukas = [], map = null, pin = null;
 
@@ -67,6 +68,7 @@ async function pick(id) {
 
 function field(col, lab, kind, hint, v) {
   const l = document.createElement('label'); l.textContent = lab; l.htmlFor = 'f_' + col;
+  if (kind === 'visit') { $('form').append(l, visitField(v)); const h = document.createElement('div'); h.className = 'hint'; h.textContent = hint; $('form').append(h); return; }
   let el;
   if (kind === 'area' || kind === 'lines' || kind === 'json') { el = document.createElement('textarea'); el.value = kind === 'lines' ? (v || []).join('\n') : kind === 'json' ? JSON.stringify(v || {}, null, 1) : (v ?? ''); if (kind === 'json') el.rows = 4; }
   else if (kind === 'check') { el = document.createElement('input'); el.type = 'checkbox'; el.checked = !!v; }
@@ -82,9 +84,43 @@ function field(col, lab, kind, hint, v) {
   if (hint) { const h = document.createElement('div'); h.className = 'hint'; h.textContent = hint; f.append(h); }
 }
 
+// a place's visit details (src/ui/visit.ts), kept in the place's `extra`: small rows for the links and the facts
+const LINK = [['url', 'Web address', 'text'], ['owner', 'Whose page', 'text'], ['purpose', 'What it is for', 'text'], ['type', 'Type', ['Official', "Business's own page", 'Paid partner']], ['checked', 'Date checked', 'date']];
+const FACT = [['title', 'Title', 'text'], ['text', 'Text (a new line for each point)', 'area'], ['note', 'What to do about it (optional)', 'text'], ['source', 'From (e.g. "a Goa Forest Department notice")', 'text'], ['date', 'Date, or in words (2015-16 season)', 'text'], ['confirmed', 'Confirmed', 'check']];
+const today = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+function part(cols, v) {
+  const d = document.createElement('fieldset'); d.className = 'vrow';
+  for (const [k, lab, kind] of cols) {
+    const l = document.createElement('label'); let el;
+    if (Array.isArray(kind)) { el = document.createElement('select'); for (const t of kind) { const o = document.createElement('option'); o.textContent = t; el.append(o); } el.value = v[k] ?? kind[0]; }
+    else { el = document.createElement(kind === 'area' ? 'textarea' : 'input'); if (kind === 'check') { el.type = 'checkbox'; el.checked = !!v[k]; } else { if (kind === 'date') el.type = 'date'; el.value = v[k] ?? ''; } }
+    el.dataset.k = k; l.append(lab, el); d.append(l);
+  }
+  return d;
+}
+function visitField(v) {
+  const box = document.createElement('div'); box.className = 'visit'; box.id = 'f_visit';
+  const top = part([['checked', 'Links last checked', 'date'], ['number', 'Phone to call', 'text'], ['name', 'Whose phone', 'text'], ['picture', 'Card picture (our own file)', 'text']], { checked: v?.checked, picture: v?.picture, ...(v?.phone ?? {}) }); top.dataset.part = 'top'; box.append(top);
+  for (const [name, title, cols, list, fresh] of [['links', 'Links', LINK, v?.links ?? [], () => ({ checked: today() })], ['facts', 'Facts', FACT, v?.facts ?? [], () => ({ date: today() })]]) {
+    const h = document.createElement('b'), rows = document.createElement('div'), more = document.createElement('button'); h.textContent = title; rows.dataset.part = name;
+    const add = (r) => { const d = part(cols, r), x = document.createElement('button'), up = document.createElement('button'); x.type = up.type = 'button'; x.textContent = 'Remove'; up.textContent = 'Move up'; x.onclick = () => d.remove(); up.onclick = () => d.previousElementSibling?.before(d); const a = document.createElement('div'); a.append(up, x); d.append(a); rows.append(d); };
+    list.forEach(add); more.type = 'button'; more.textContent = name === 'links' ? 'Add a link' : 'Add a fact'; more.onclick = () => add(fresh()); box.append(h, rows, more);
+  }
+  return box;
+}
+function readVisit() {
+  const box = $('f_visit'); if (!box) return undefined;
+  const read = (d) => Object.fromEntries([...d.querySelectorAll('[data-k]')].map(e => [e.dataset.k, e.type === 'checkbox' ? e.checked : e.value.trim()]).filter(([, x]) => x !== ''));
+  const list = (n) => [...box.querySelectorAll(`[data-part="${n}"] > fieldset`)].map(read), t = read(box.querySelector('[data-part="top"]')), links = list('links'), facts = list('facts');
+  for (const l of links) if (!/^https?:\/\/[^\s/]+/i.test(l.url ?? '')) throw new Error(`Visit info: "${l.url ?? ''}" is not a web address (https://...)`);
+  if (!links.length && !facts.length && !Object.keys(t).length) return undefined;
+  return { ...(t.checked ? { checked: t.checked } : {}), ...(t.picture ? { picture: t.picture } : {}), ...(t.number ? { phone: { number: t.number, name: t.name ?? '' } } : {}), facts, links };
+}
+
 function edit(r) {
   cur = r; isNew = !r; $('form').replaceChildren();
-  for (const [col, lab, kind, hint] of FORMS[table]) field(col, lab, kind, hint, r ? r[col] : (col === 'sort' ? 0 : col === 'r' ? 40 : undefined));
+  const { visit, ...rest } = (r && r.extra) || {};   // (visit details have their own rows)
+  for (const [col, lab, kind, hint] of FORMS[table]) field(col, lab, kind, hint, r ? (table !== 'places' ? r[col] : col === 'visit' ? visit : col === 'extra' ? rest : r[col]) : (col === 'sort' ? 0 : col === 'r' ? 40 : undefined));
   $('hideBtn').disabled = !r || !!r.deleted_at; $('restoreBtn').disabled = !r || !r.deleted_at;
   $('saveBtn').textContent = r ? 'Save' : 'Add';
   history(r);
@@ -133,6 +169,7 @@ function collect() {
     else if (k === 'taluka' && el.value === '') continue;   // worked out from the point
     else o[c] = el.value;
   }
+  if (table === 'places') { const v = readVisit(); if (v) o.extra = { ...o.extra, visit: v }; }
   return o;
 }
 

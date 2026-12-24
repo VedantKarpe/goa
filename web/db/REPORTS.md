@@ -23,7 +23,7 @@ camera always looks at the player) — for any building, road, beach or bridge, 
 
     What's off?            (tap any)
     [ Shape ]  [ Height ]  [ Colour / style ]  [ Name ]
-    [ Not here / wrong place ]  [ Something missing ]  [ Other ]
+    [ Not here / wrong place ]  [ Something missing ]  [ Visit details or a link ]  [ Other ]
 
     Tell us more (optional)  ______________________  (200 characters)
     [✓] I live nearby / I know this place well

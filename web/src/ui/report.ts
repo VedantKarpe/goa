@@ -3,14 +3,16 @@
 // become the Fix list in the admin. Nothing about the player is sent: a random number kept on this device (the server
 // keeps only a hash of it with today's date), and a Cloudflare Turnstile token against spam. No points, no rewards.
 // Turnstile's script loads only when a report is about to be sent, never at game start.
-import { REAL } from '../world/look';
+
+// (the same rule as REAL in world/look.ts, which would bring the whole 3D engine to the map home)
+const Q = location.search, REAL = !Q.includes('look=old') && (!Q.includes('look=paint') || Q.includes('look=painted'));
 
 /** Turnstile's public site key for the live site (Cloudflare dashboard → Turnstile). Empty: reports stay hidden there. */
 const SITE_KEY = '0x4AAAAAAGzuoOrhtvrK0fUk';
 const LOCAL = ['127.0.0.1', 'localhost'].includes(location.hostname);
 const KEY = LOCAL ? '1x00000000000000000000BB' : SITE_KEY;   // on this machine: Turnstile's invisible always-pass test key
 
-const REASONS: [string, string][] = [['shape', 'Shape'], ['height', 'Height'], ['style', 'Colour or style'], ['name', 'Name'], ['place', 'Not here'], ['missing', 'Something missing'], ['other', 'Other']];
+const REASONS: [string, string][] = [['shape', 'Shape'], ['height', 'Height'], ['style', 'Colour or style'], ['name', 'Name'], ['place', 'Not here'], ['missing', 'Something missing'], ['details', 'Visit details or a link'], ['other', 'Other']];
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 
 /** What a report is about: a Discover place (place_id) or the spot the player stands at. */
@@ -36,7 +38,7 @@ export class Reporter {
   private waiting: ((t: string | null) => void)[] = [];
 
   constructor() {
-    this.card.id = 'rcard'; document.body.appendChild(this.card);
+    this.card.id = 'rcard'; this.card.setAttribute('role', 'dialog'); this.card.setAttribute('aria-label', 'Tell us what is wrong'); document.body.appendChild(this.card);
     this.ts.id = 'rts'; document.body.appendChild(this.ts);   // Turnstile's box: empty and hidden unless it needs a tap
   }
 
@@ -101,18 +103,18 @@ export class Reporter {
   close() { this.card.classList.remove('open'); this.onClose(); }
   onClose: () => void = () => {};
 
-  /** The report card for a place or the spot the player is at. */
-  open(t: Target) {
+  /** The report card for a place or the spot the player is at (`picked`: the reasons already on). */
+  open(t: Target, picked: string[] = []) {
     this.prepare();
     const osm = `https://www.openstreetmap.org/edit#map=19/${t.lat.toFixed(5)}/${t.lon.toFixed(5)}`;
     this.card.innerHTML = `<button class="x" aria-label="Close">✕</button>
       <b>What's off${t.place_id ? '' : ' here'}?</b><em>${esc(t.label)}</em>
-      <div class="rr">${REASONS.map(([k, l]) => `<button data-r="${k}" aria-pressed="false">${l}</button>`).join('')}</div>
-      <label class="rn">Tell us more (optional)<input maxlength="200" placeholder="It has a dome, not a flat roof"></label>
+      <div class="rr">${REASONS.map(([k, l]) => `<button data-r="${k}" aria-pressed="${picked.includes(k)}">${l}</button>`).join('')}</div>
+      <label class="rn">Tell us more (optional)<input maxlength="200" placeholder="${picked.includes('details') ? 'The phone number has changed' : 'It has a dome, not a flat roof'}"></label>
       <label class="rl"><input type="checkbox"> I live nearby or know this place well</label>
       <div class="re" role="alert"></div>
       <div class="rs"><button class="go">Send</button><a href="${osm}" target="_blank" rel="noopener">Know OpenStreetMap? Fix it there too ↗</a></div>`;
-    this.card.classList.add('open');
+    this.card.classList.add('open'); this.card.querySelector<HTMLElement>('.x')!.focus({ preventScroll: true });
     const err = this.card.querySelector<HTMLElement>('.re')!;
     this.card.querySelector('.x')!.addEventListener('click', () => this.close());
     this.card.querySelectorAll<HTMLButtonElement>('[data-r]').forEach(b => b.addEventListener('click', () => { b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true')); err.textContent = ''; }));

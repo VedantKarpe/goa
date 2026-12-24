@@ -7,6 +7,7 @@ import { publicData } from '../systems/publicData';
 import type { PanjimData, Ground } from '../world/data';
 import { T, pieceKey } from '../world/data';
 import type { Reporter } from './report';
+import type { Visit } from './visit';
 
 export interface ThemePlace {
   id: string; name: string; kind: string; where: string; map: string | null;
@@ -14,6 +15,8 @@ export interface ThemePlace {
   x: number; z: number; here: boolean; found: boolean; theme: Theme;
   /** At least 5 locals say it looks right and nobody has an open 👎 (set when the files are baked). */
   checked?: boolean;
+  /** Official links and facts for a visit (ui/visitLine.ts shows them). */
+  visit?: Visit;
 }
 export interface Theme { theme: string; title: string; icon: string; credit: string; places: ThemePlace[] }
 

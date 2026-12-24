@@ -13,6 +13,17 @@ export const SPEC = {
 };
 const DEFAULTS = { text: '', int: 0, num: 40, bool: 0, list: '[]', obj: '{}' };
 
+/** What a place's visit details may hold (src/ui/visit.ts): every link and fact says whose it is and when it was looked at. */
+export const LINK_TYPES = ['Official', "Business's own page", 'Paid partner'];
+function checkVisit(v) {
+  const bad = (why) => { throw new Error(`visit: ${why}`); }, words = (o, ks, what) => { for (const k of ks) if (typeof o?.[k] !== 'string' || !o[k].trim()) bad(`${what} needs ${k}`); };
+  if (!v || typeof v !== 'object' || Array.isArray(v)) bad('an object');
+  if (!Array.isArray(v.links) || !Array.isArray(v.facts)) bad('links and facts are lists');
+  for (const l of v.links) { words(l, ['url', 'owner', 'purpose', 'type', 'checked'], 'a link'); if (!/^https?:\/\/[^\s/]+/i.test(l.url)) bad(`"${l.url}" is not a web address`); if (!LINK_TYPES.includes(l.type)) bad(`a link's type: ${LINK_TYPES.join(', ')}`); }
+  for (const f of v.facts) { words(f, ['title', 'text', 'source', 'date'], 'a fact'); if (typeof f.confirmed !== 'boolean') bad('a fact is confirmed or not (true or false)'); }
+  if (v.picture !== undefined && !/^data\/[\w./-]+\.(webp|jpg|png)$/.test(v.picture)) bad('picture: one of our own files, like data/places/name.webp');
+}
+
 /** A row ready to write, or throws an Error whose message says what is wrong (for a person or an agent to fix). */
 export function checkRow(table, row) {
   const spec = SPEC[table]; if (!spec) throw new Error(`no table "${table}"`);
@@ -35,7 +46,7 @@ export function checkRow(table, row) {
       case 'date': if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || isNaN(Date.parse(v))) bad('a date, YYYY-MM-DD'); break;
       case 'kind': if (!['business', 'place'].includes(v)) bad('business or place'); break;
       case 'list': { const a = typeof v === 'string' ? JSON.parse(v) : v; if (!Array.isArray(a) || a.some(x => typeof x !== 'string')) bad('a list of texts'); v = JSON.stringify(a); break; }
-      case 'obj': { const o = typeof v === 'string' ? JSON.parse(v) : v; if (!o || typeof o !== 'object' || Array.isArray(o)) bad('an object'); v = JSON.stringify(o); break; }
+      case 'obj': { const o = typeof v === 'string' ? JSON.parse(v) : v; if (!o || typeof o !== 'object' || Array.isArray(o)) bad('an object'); if (table === 'places' && o.visit !== undefined) checkVisit(o.visit); v = JSON.stringify(o); break; }
     }
     out[c] = v;
   }

@@ -1,0 +1,44 @@
+/* A place's visit details (visit.ts), on the map home's card and in the game. */
+.v-strip { margin: 0; padding: 7px 12px; border-radius: 10px; background: #f2c230; color: #1a1410; font: 700 14px/1.3 Mukta, system-ui, sans-serif; }
+.v-warn { padding: 10px 12px; border-radius: 10px; background: #f2c230; color: #1a1410; font: 500 15px/1.4 Mukta, system-ui, sans-serif; }
+.v-warn p { margin: 0; }
+.v-warn button { min-height: 44px; margin: 0 0 -8px; padding: 0; border: 0; background: none; color: #1a1410; font: 700 15px Mukta, system-ui, sans-serif; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.v-fact, .v-links { margin: 14px 0 0; font: 15px/1.45 Mukta, system-ui, sans-serif; color: #ece4cf; overflow-wrap: anywhere; }
+.v-fact h3, .v-links h3 { margin: 0 0 3px; font: 700 16px/1.3 Mukta, system-ui, sans-serif; color: #fff4d8; }
+.v-fact h3 em { display: inline-block; margin-left: 4px; padding: 0 8px; border: 1px solid #ffb27a; border-radius: 6px; color: #ffb27a; font: 600 13px/1.5 Mukta, system-ui, sans-serif; vertical-align: 1px; }
+.v-fact p { margin: 0 0 4px; } .v-fact ul { margin: 0 0 4px; padding: 0 0 0 18px; } .v-fact li { margin: 0 0 2px; }
+.v-fact .v-src { font-size: 13.5px; color: #b9b3a2; }
+.v-fact .v-note { font-weight: 600; color: #fff4d8; }
+.v-fact a { color: #9fe8d6; font-weight: 700; }
+.v-un { padding: 10px 12px; border: 1px dashed rgba(255,178,122,.55); border-radius: 10px; }
+.v-links ul { margin: 6px 0 0; padding: 0; list-style: none; }
+.v-links li { margin: 0 0 8px; }
+.v-links a { display: block; padding: 9px 12px; border: 1px solid rgba(236,228,207,.3); border-radius: 10px; color: #ece4cf; text-decoration: none; }
+.v-links a:hover { border-color: #9fe8d6; }
+.v-links a b { color: #9fe8d6; } .v-links a > span, .v-links a small { display: block; } .v-links a small { font-size: 13.5px; color: #b9b3a2; }
+.v-links i { margin-left: 4px; padding: 0 7px; border-radius: 6px; background: rgba(236,228,207,.16); color: #ece4cf; font: 600 12.5px/1.5 Mukta, system-ui, sans-serif; }
+.v-links i.v-off { background: #1d5a45; color: #dff7ea; }
+.v-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.v-warn button:focus-visible, .v-fact a:focus-visible, .v-links a:focus-visible { outline: 3px solid #7fdccf; outline-offset: 2px; }
+.v-warn button:focus-visible { outline-color: #1a1410; }
+
+/* the game's one small line, and the card it opens (visitLine.ts) */
+#vline { position: fixed; z-index: 6; left: 14px; top: 50px; max-width: 300px; min-height: 34px; padding: 4px 12px; border: 1px solid rgba(242,194,48,.75); border-radius: 999px; background: rgba(12,16,30,.86); color: #fff4d8;
+  font: 600 13.5px/1.3 Mukta, system-ui, sans-serif; display: flex; align-items: center; gap: 6px; white-space: nowrap; cursor: pointer; touch-action: manipulation; }
+#vline::after { content: ''; position: absolute; inset: -5px 0; }   /* (a thumb's room) */
+#vline b { min-width: 0; overflow: hidden; text-overflow: ellipsis; } #vline span { flex: none; color: #f2c230; }
+#vline[hidden], #vcard[hidden], body.photo #vline, body.photo #vcard, body.title #vline, body.whats #vline { display: none; }
+#map.big ~ #vline, #dcard.open ~ #vline { display: none; }   /* (nor under a found place's card) */
+#vcard { position: fixed; z-index: 31; left: 14px; top: 50px; width: 400px; max-height: calc(100dvh - 66px); display: flex; flex-direction: column; overflow: hidden; border-radius: 16px; background: #0c101e; color: #ece4cf; box-shadow: 0 8px 30px rgba(0,0,0,.5); }
+#vcard header { position: relative; flex: none; padding: 14px 60px 14px 14px; }
+#vcard header.pic { min-height: 74px; background: linear-gradient(90deg, rgba(8,14,22,.78) 0 44%, rgba(8,14,22,.66) 62%, rgba(8,14,22,.08) 76%), var(--pic) right center / cover no-repeat #0c1a1c; }
+#vcard header.pic h2 { width: 74%; text-shadow: 0 1px 3px rgba(0,0,0,.7); }
+#vcard h2 { margin: 0; font: 700 21px/1.2 Georgia, serif; color: #fff4d8; overflow-wrap: anywhere; } #vcard h2:focus { outline: none; }
+#vcard .x { position: absolute; right: 8px; top: 8px; width: 44px; height: 44px; border: 0; border-radius: 50%; background: rgba(10,18,26,.8); color: #fff4d8; font-size: 18px; cursor: pointer; }
+#vcard .vb { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 12px 14px 16px; scrollbar-width: thin; }
+#vline:focus-visible, #vcard .x:focus-visible { outline: 3px solid #7fdccf; outline-offset: 2px; }
+@media (max-width: 700px) {
+  #vline { left: 8px; top: 146px; max-width: calc(100vw - 158px); padding: 4px 10px; font-size: 13px; }   /* under the task, left of the small map, above the hints */
+  #vcard { left: 8px; right: 8px; top: auto; bottom: calc(env(safe-area-inset-bottom) + 30px); width: auto; max-height: calc(100dvh - 112px); }   /* (the map credits stay in sight) */
+}
+@media (max-height: 500px) { #vcard header, #vcard header.pic { min-height: 0; padding-block: 12px; } #vcard .x { top: 2px; } }

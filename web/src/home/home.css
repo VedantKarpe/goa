@@ -1,5 +1,5 @@
 /* The map home (home.ts). Phones first: chips along the top, a sheet at the bottom within thumb reach. */
-body.maphome > *:not(#home):not(#loading):not(#credit):not(script):not(style) { display: none !important; }
+body.maphome > *:not(#home):not(#loading):not(#credit):not(#rcard.open):not(#rts):not(script):not(style) { display: none !important; }
 #home { position: fixed; inset: 0; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none;
   background: rgb(173, 209, 219); }
 #home.real { background: rgb(61, 84, 94); }
@@ -64,11 +64,41 @@ body.maphome > *:not(#home):not(#loading):not(#credit):not(script):not(style) { 
 #hsheet .hl { margin: 0 0 6px; } #hsheet .hfact { margin: 0 0 10px; font-size: 14px; opacity: .78; }
 #hsheet .hurl { margin: 0 0 10px; } #hsheet .hurl a { color: #9fe8d6; }
 #hsheet .hx { position: absolute; right: 10px; top: 10px; width: 40px; height: 40px; border-radius: 50%; border: 0; background: rgba(255,255,255,.08); color: #ece4cf; font-size: 18px; cursor: pointer; }
+/* a place's small card: docked, always the same few things; the rest opens under them (ui.ts, ui/visit.ts) */
+#hsheet.mini { display: flex; flex-direction: column; max-height: min(74vh, calc(100dvh - 170px)); padding: 0 0 calc(env(safe-area-inset-bottom) + 28px); overflow: hidden; }
+#hsheet .hcov { position: relative; flex: none; padding: 12px 14px 10px; }
+#hsheet.pic .hcov { background: linear-gradient(90deg, rgba(8,14,22,.78) 0 44%, rgba(8,14,22,.66) 62%, rgba(8,14,22,.08) 76%), var(--pic) right center / cover no-repeat #0c1a1c; }
+#hsheet.mini h2 { padding-right: 0; font-size: 21px; overflow-wrap: anywhere; } #hsheet.mini h2:focus { outline: none; }
+#hsheet .hhead { padding-right: 44px; } #hsheet.pic .hhead { width: 64%; min-height: 70px; padding-right: 0; text-shadow: 0 1px 3px rgba(0,0,0,.7); }
+#hsheet.pic .hk { color: #fff4d8; }
+#hsheet.mini .hk { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#hsheet .hline { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } #hsheet.full .hline { display: block; }
+#hsheet.mini .hbtns { gap: 8px; margin-top: 8px; flex-wrap: nowrap; } #hsheet.mini .hbtns .hgo { min-height: 46px; padding: 0 6px; font-size: 15.5px; border-radius: 12px; }
+#hsheet.mini .hbtns .hgo { white-space: nowrap; } @media (max-width: 350px) { #hsheet.mini .hbtns { gap: 6px; } #hsheet.mini .hbtns .hgo { padding: 0 2px; font-size: 14px; } #hsheet.mini > .v-strip { font-size: 13px; } }
+#hsheet.pic .hcov .hgo.alt { background: rgba(10,18,26,.86); color: #fff4d8; }
+#hsheet.pic .hx { background: rgba(10,18,26,.8); color: #fff4d8; }
+#hsheet.mini > .v-strip { flex: none; margin: 10px 14px 0; } #hsheet.pic > .v-strip { margin: 0; border-radius: 0; padding: 7px 14px; } #hsheet.full > .v-strip { display: none; }
+#hmore { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; padding: 12px 14px 4px; user-select: text; -webkit-user-select: text; scrollbar-width: thin; scrollbar-color: rgba(236,228,207,.4) transparent; }
+#hmore[hidden] { display: none; }
+#hsheet .hsend { display: flex; margin: 14px 0 0; } #hsheet .hsend .hgo { min-height: 44px; font-size: 15px; } #hsheet #hmore .hurl { margin: 12px 0 0; }
+#hsheet button:focus-visible, #hsheet a:focus-visible { outline: 3px solid #7fdccf; outline-offset: 2px; } #hsheet .hgo:not(.alt):focus-visible { outline-color: #fff; }
+/* ... and it stands at the place on the map, as its pin (ui.ts, stand): the tail's point is the spot */
+#hsheet.at { z-index: 3; left: 0; top: 0; right: auto; bottom: auto; width: min(312px, calc(100vw - 16px)); max-height: none; padding: 0; overflow: visible; border-radius: 16px; background: #0c101e; box-shadow: 0 6px 22px rgba(0,0,0,.45); will-change: transform; }
+#hsheet.at .hcov { border-radius: 16px 16px 0 0; } #hsheet.at:not(:has(> .v-strip)) .hcov { border-radius: 16px; }
+#hsheet.at > .v-strip { margin: 0; border-radius: 0 0 16px 16px; padding: 6px 12px; font-size: 13px; text-align: center; }
+#hsheet.at .hbtns .hgo { min-height: 44px; padding: 0 3px; font-size: 14.5px; }
+#hsheet.at:not(.mini) { padding: 14px 14px 12px; }
+#hsheet.at::after { content: ''; position: absolute; left: var(--tx, 50%); top: calc(100% - 1px); width: 26px; height: 15px; margin-left: -13px; background: #f2c230; clip-path: polygon(0 0, 100% 0, 50% 100%); }
+#hsheet.at:not(:has(> .v-strip))::after { background: #0c101e; }
+#hsheet.at.under::after { top: auto; bottom: calc(100% - 1px); background: #0c101e; clip-path: polygon(0 100%, 100% 100%, 50% 0); }
+#hsheet.at.adrift::after { display: none; }
+#home:has(#hsheet.at) .hpin.sel { visibility: hidden; }
 #hsheet .going-note { margin: 10px 0 0; color: #ffd27a; font-weight: 600; }
 #hsheet.going .hgo { opacity: .6; pointer-events: none; }
 
 @media (min-width: 820px) {
   #hsheet { left: 16px; right: auto; bottom: 34px; width: 380px; border-radius: 18px; padding-bottom: 16px; max-height: calc(100vh - 160px); }
+  #hsheet.mini:not(.at) { width: 400px; padding-bottom: 14px; max-height: calc(100vh - 160px); } #hsheet.pic:not(.full) { padding-bottom: 0; }
   .hname b { font-size: 26px; }
 }
 
@@ -121,6 +151,7 @@ body.maphome > *:not(#home):not(#loading):not(#credit):not(script):not(style) { 
 #hzoom span { position: absolute; right: calc(100% + 8px); top: 50%; transform: translateY(-50%); white-space: nowrap; pointer-events: none; padding: 7px 12px; border-radius: 999px; background: rgba(12,16,30,.88); color: #fff4d8; font: 600 14px/1.2 Mukta, sans-serif; opacity: 0; transition: opacity .5s; }
 #hzoom .say span { opacity: 1; }
 #home.intown #hzoom, #home.inbank #hzoom { opacity: 0; pointer-events: none; }
+@media (max-width: 819px) { #home:has(#hsheet.full) #hzoom { opacity: 0; visibility: hidden; } }   /* (the opened card needs the room) */
 @media (min-width: 820px) { #hzoom { top: auto; bottom: 48px; } }
 /* the train, the boats and the plane on the wide map (movers.ts) */
 #hsky > section { position: absolute; inset: 0; pointer-events: none; } #hsky b { position: absolute; left: 0; top: 0; background-size: 100% 100%; will-change: transform; }

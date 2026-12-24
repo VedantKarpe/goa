@@ -2,6 +2,7 @@
 // shared stories, as one list with lat/lon. The same public data the game reads (systems/publicData.ts: the static files,
 // with the admin's edits laid over them when the API answers). Nothing here loads the game.
 import { publicData } from '../systems/publicData';
+import type { Visit } from '../ui/visit';
 import { PARTNERS, PARTNER_COL } from './partners';
 
 export interface Spot {
@@ -13,6 +14,8 @@ export interface Spot {
   rank: number;
   /** An example of a partner's pin (partners.ts): its own picture, and what a real one would do. */
   pin?: string; gives?: string[];
+  /** Official links and facts for a visit (ui/visit.ts). */
+  visit?: Visit;
   /** The dev view: how far it is built (dev.ts). */
   status?: string[];
 }
@@ -36,7 +39,7 @@ const KIND: Record<string, [string, string]> = { fall: ['Waterfall', '🌊'], sp
 const THEMES = ['water', 'beaches', 'forts', 'faith', 'temples', 'markets', 'museums'];
 const DAY = 864e5, AHEAD = 35;
 
-type ThemeFile = { theme: string; places: { id: string; name: string; kind: string; where: string; at: [number, number]; r: number; line: string; facts: string[] }[] };
+type ThemeFile = { theme: string; places: { id: string; name: string; kind: string; where: string; at: [number, number]; r: number; line: string; facts: string[]; visit?: Visit }[] };
 type Ev = { id: string; type?: string; title: string; where: string; blurb: string; url?: string; place?: string; lat?: number; lon?: number; from: string; to: string };
 
 export async function loadSpots(now = new Date()): Promise<Spot[]> {
@@ -47,7 +50,7 @@ export async function loadSpots(now = new Date()): Promise<Spot[]> {
   const themes = await Promise.all(THEMES.map(t => publicData<ThemeFile>(`theme:${t}`, `data/themes/${t}.json`).catch(() => null)));
   for (const th of themes) if (th) for (const p of th.places) {
     const k = KIND[p.kind] ?? [th.theme, '📍'];
-    out.push({ id: p.id, layer: th.theme, name: p.name, icon: k[1], colour: COL[th.theme] ?? '#fff', kind: k[0], where: p.where, line: p.line, facts: p.facts ?? [], lat: p.at[0], lon: p.at[1], rank: Math.min(3, (p.r ?? 50) / 120) + (p.facts?.length > 1 ? 1 : 0) });
+    out.push({ id: p.id, layer: th.theme, name: p.name, icon: k[1], colour: COL[th.theme] ?? '#fff', kind: k[0], where: p.where, line: p.line, facts: p.facts ?? [], visit: p.visit, lat: p.at[0], lon: p.at[1], rank: Math.min(3, (p.r ?? 50) / 120) + (p.facts?.length > 1 ? 1 : 0) });
   }
   // What's on: today's, and what comes in the next few weeks (as the game's What's on does)
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();

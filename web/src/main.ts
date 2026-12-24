@@ -83,6 +83,7 @@ import { Birds } from './entities/birds';
 import { Trawlers } from './entities/trawlers';
 import { Happenings, rainbow } from './systems/happenings';
 import { Reporter } from './ui/report';
+import { VisitLine } from './ui/visitLine';
 import { warm, warmMaterials } from './world/warm';
 import { PieceWorld, pieceBase, fetchPiece, townFirst, lifeStage } from './world/pieceWorld';
 import type { PieceInfo as GoaPiece } from './world/neighbours';
@@ -587,7 +588,7 @@ async function start() {
   const places = d.places.map(([n, x, y]) => ({ n, X: x * T, Z: y * T }));
 
   // "Does this look right?" (db/REPORTS.md): 👍/👎 on a found place's card, and "Something off here?" for the spot you're at
-  const reporter = new Reporter();
+  const reporter = new Reporter(), visitLine = new VisitLine(disc, reporter);   // (near a place with official links and facts: one small line)
   if (reporter.on) {
     reporter.piece = disc.mapKey; disc.reporter = reporter;
     reporter.view = () => plane.flying ? 'fly' : rig.top ? 'top' : 'street';
@@ -1205,6 +1206,7 @@ async function start() {
     // vehicles, people and quest markers come and go: give the new ones the cartoon look too
     inkT -= dt;
     if (inkT <= 0) { inkT = 0.5; for (const w of lives) if (w.ready) for (const gr of [w.traffic.group, w.people.group, w.quests.group]) toonify(gr, [gr], () => false); }
+    if (!veil) visitLine.update(px, pz);   // (not before the loader has gone)
     disc.update(px, pz, performance.now() / 1000, !up);   // places are found on foot, not from the air
     const seen = places2.update(px, pz, rig.camera, performance.now() / 1000, !up);
     if (seen) { st.points += 5; hud.whisper(`${seen.name}! ${seen.note}`, 6); passport.give('p:' + seen.name); }

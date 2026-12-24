@@ -68,6 +68,7 @@ const timing: Record<string, number> = { start: Math.round(t0) };   // ms from t
     },
     overview() { fit(goal); },
     redraw() { dirty = true; },
+    at(s) { const p = place(s); return project(p.x, p.y, p.z, true); },
   };
   const place = (s: Spot) => { let p = at.get(s); if (!p) { const [x, z] = grid.km(s.lat, s.lon); at.set(s, p = { x, z, y: relief.heightAt(x, z) }); } return p; };
   pos = place;
@@ -82,13 +83,15 @@ const timing: Record<string, number> = { start: Math.round(t0) };   // ms from t
   const ahead = fetchAhead({ grid, spots: u.spots, last: u.saved?.at ? u.saved.at.piece || 'r0c0' : null, settled });
   u.onPick = s => ahead.pick(s); (window as unknown as { vgHome: Record<string, unknown> }).vgHome.ahead = ahead.done;
   u.begin(); dirty = true;
-  const ours = (): Eye => { const v = toMl(cam); return { z: v.zoom, lat: v.center[1], lon: v.center[0], bearing: v.bearing, pitch: v.pitch, at: (la, lo, off) => { const [x, z] = grid.km(la, lo); return project(x, off ? 0 : relief.heightAt(x, z), z, off); } }; };
+  const kept = (at: Eye['at']) => u.picked ? at(u.picked.lat, u.picked.lon) : null;   // (its pin stays clear of the clouds)
+  const ours = (): Eye => { const v = toMl(cam), e: Eye = { z: v.zoom, lat: v.center[1], lon: v.center[0], bearing: v.bearing, pitch: v.pitch, at: (la, lo, off) => { const [x, z] = grid.km(la, lo); return project(x, off ? 0 : relief.heightAt(x, z), z, off); } }; e.keep = kept(e.at); return e; };
   if (SKIES && !REAL) { const wet = seaOver(cv, (x, z) => grid.fromKm(x, z), (la, lo) => grid.km(la, lo)); sea = on => wet(on ? ours() : null); }
   if (SKIES && !REAL) sky = skies({ under: root.querySelector<HTMLElement>('#hml')!,
     eye: () => {
       if (!handed) return ours();
       const g = ml!.map; if (ml!.street) return null; const el = g.getContainer(), c = g.unproject([el.clientWidth / 2, el.clientHeight / 2]);
-      return { z: g.getZoom(), lat: c.lat, lon: c.lng, bearing: g.getBearing(), pitch: g.getPitch(), at: (la, lo) => { const q = g.project([lo, la]); return [q.x, q.y]; } };
+      const at: Eye['at'] = (la, lo) => { const q = g.project([lo, la]); return [q.x, q.y]; };
+      return { z: g.getZoom(), lat: c.lat, lon: c.lng, bearing: g.getBearing(), pitch: g.getPitch(), at, keep: kept(at) };
     },
     km: (x, z) => grid.fromKm(x, z), toKm: (la, lo) => grid.km(la, lo),
     fly: (la, lo) => {
@@ -124,7 +127,7 @@ function handOver(street = false) {
   if (!ml || !mlReady || handed || !ui) return;
   handed = true; const m = ml;
   m.map.resize(); m.map.jumpTo(toMl(cam));
-  ui.map = m.side; m.side.redraw();
+  ui.map = m.side; m.side.redraw(); ui.stand();
   m.map.getContainer().classList.remove('later'); root.classList.add('handed');
   if (street) void m.setStreet(true).then(label);
   if (sky) { for (const ev of ['move', 'moveend', 'resize'] as const) m.map.on(ev, sky); m.map.on('style.load', () => setTimeout(sky!, 0)); sky(); }
@@ -198,7 +201,7 @@ function frame(now: number, again = true) {
   relief.draw(vp, eye, haze, [cam.d * 1.7, cam.d * 3.6]);
   if (relief.ready && !firstFrame) { firstFrame = Math.round(performance.now()); timing.firstFrame = firstFrame; }
   if (!timing.shown && (timing.pictureLo || timing.picture) && timing.spots && (timing.beyond || !relief.open)) { timing.shown = Math.round(performance.now()); requestAnimationFrame(uncover); }   // Goa, its edge and its pins are drawn: the cover goes
-  drawPins(); drawTowns(); sky?.(); if (!handed) sea?.(true);
+  drawPins(); drawTowns(); ui?.stand(); sky?.(); if (!handed) sea?.(true);
 }
 requestAnimationFrame(t => frame(t));
 /** For tests and screenshots (a hidden tab barely animates): the view where it is heading, drawn now. */

@@ -10,7 +10,7 @@
 // (`wrangler pages dev` at 127.0.0.1 or localhost), which uses Turnstile's always-passing test secret.
 import { goaToday } from '../_lib/records.js';
 
-const REASONS = ['shape', 'height', 'style', 'name', 'place', 'missing', 'other'];
+const REASONS = ['shape', 'height', 'style', 'name', 'place', 'missing', 'details', 'other'];
 const PER_DAY = 20;
 const TEST_SECRET = '1x0000000000000000000000000000000AA';
 
@@ -71,6 +71,6 @@ export async function onRequest({ request, env }) {
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(
     grp, placeId, str(b.label, 80), typeof b.piece === 'string' && /^[\w-]{0,24}$/.test(b.piece) ? b.piece : '', num(b.x), num(b.z),
     Math.round(lat * 1e6) / 1e6, Math.round(lon * 1e6) / 1e6, verdict, reasons.join(','), verdict === 'down' ? str(b.note, 200) : '',
-    b.local ? 1 : 0, b.look === 'real' ? 'real' : 'paint', ['street', 'top', 'fly'].includes(b.view) ? b.view : '', verdict === 'up' ? 'ok' : 'new', day).run();
+    b.local ? 1 : 0, b.look === 'real' ? 'real' : 'paint', ['street', 'top', 'fly', 'map'].includes(b.view) ? b.view : '', verdict === 'up' ? 'ok' : 'new', day).run();
   return out({ ok: true }, 201);
 }
