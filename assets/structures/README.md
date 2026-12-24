@@ -7,7 +7,7 @@ assets/structures/<slug>/
   build.py      the Blender script that builds the model from scratch (the source of truth: edit this, not the .blend)
   <name>.blend  the last build, saved by build.py (to open and look at; regenerated on every export)
   README.md     where it is, what is measured and what is estimated, what still differs from the photos
-  refs/         reference photos (yours, from the Place Book), named by the view: south-side.jpg, aerial.jpg ...
+  refs/         reference photos, on this computer only (git ignores the folder: this repo is public, the photos are not ours)
   renders/      the model next to the photos, and in the game, after each change
 ```
 
