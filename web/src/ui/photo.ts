@@ -1,6 +1,7 @@
 // Photo mode: everything on screen hides but a slim camera bar (turn, zoom, the shutter, you in the picture or not).
 // The shutter makes a postcard: the shot in a cream border, "Greetings from <town>!", a Goa stamp and the game's
 // address, to save or share (on a phone the share sheet goes straight to Instagram, WhatsApp...).
+import { MAP_CREDIT } from './mapCredit';
 export interface PhotoHooks {
   canvas: HTMLCanvasElement;
   /** Draw one frame now (so the canvas holds the picture). */
@@ -113,7 +114,8 @@ export class PhotoMode {
     // landscape stays as shot; a tall phone shot is cropped to 4:5 (what an Instagram post shows), from the middle
     const land = img.width >= img.height, sh = land ? img.height : Math.min(img.height, Math.round(img.width * 5 / 4)), sy0 = Math.round((img.height - sh) / 2);
     const long = 1080, W = land ? long : Math.round(long * 4 / 5), H0 = land ? Math.round(long * img.height / img.width) : long;
-    const pad = Math.round(Math.min(W, H0) * 0.045), foot = Math.round(Math.min(W, H0) * 0.13), cw = W + pad * 2, ch = H0 + pad + foot;
+    const pad = Math.round(Math.min(W, H0) * 0.045), foot = Math.round(Math.min(W, H0) * 0.13), cw = W + pad * 2;
+    const cr = Math.max(20, Math.round(Math.min(W, H0) * 0.035)), ch = H0 + pad + foot + cr;   // (cr: the small print, the map's credit)
     const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch; const c = cv.getContext('2d')!;
     c.fillStyle = '#fbf3e0'; c.fillRect(0, 0, cw, ch);
     c.drawImage(img, 0, sy0, img.width, sh, pad, pad, W, H0);
@@ -133,6 +135,7 @@ export class PhotoMode {
     c.font = `italic 700 ${Math.round(foot * 0.36)}px Georgia, serif`; c.fillText(`Greetings from ${town}!`, pad, pad + H0 + foot * 0.42);
     c.font = `${Math.round(foot * 0.2)}px Georgia, serif`; c.fillStyle = '#7a5a38'; c.fillText(`Virtual Goa · ${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}`, pad, pad + H0 + foot * 0.78);
     c.textAlign = 'right'; c.fillStyle = '#1f6a86'; c.font = `700 ${Math.round(foot * 0.22)}px Georgia, serif`; c.fillText('virtual-goa.pages.dev', cw - pad, pad + H0 + foot * 0.78);
+    c.textAlign = 'left'; c.fillStyle = '#7a5a38'; c.font = `${Math.max(14, Math.round(Math.min(W, H0) * 0.02))}px Georgia, serif`; c.fillText(MAP_CREDIT, pad, pad + H0 + foot + cr * 0.2);
     cv.toBlob(blob => { if (blob) this.preview(blob, town); }, 'image/jpeg', 0.92);
     this.h.onShot();
   }
