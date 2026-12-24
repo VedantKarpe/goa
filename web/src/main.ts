@@ -542,6 +542,16 @@ async function start() {
   ferries.onLanded = (x, z) => { for (let r = 0; r < 80; r += 3) for (let a = 0; a < 6.28; a += r ? 3 / r : 7) { const qx = x + Math.cos(a) * r, qz = z + Math.sin(a) * r; if (move.free(qx, qz) && !g.isWet(qx, qz)) { px = qx; pz = qz; hud.whisper('Across the river! Mind the step, patrao.', 4, true); return; } } };
   // the jeeps from Collem to Dudhsagar, on the real forest road and through its fords (world/jeeps.ts)
   const jungleHere = inJungle(d);
+  // the full trees' ring: `treeFar` metres, its middle, and where the bottom of the screen meets the ground (the nearest
+  // ground in view): the ring runs from there to the child and on past it (in flight the camera trails hundreds of metres
+  // behind and above the plane, looking down at it); the far canopies start past the plane, small on screen
+  let ringFar = 0, ringGoal = 0; const foldAt = new THREE.Vector3();
+  const treeRing = (treeFar: number) => {
+    const cam = rig.camera.position; bottomRay.set(0, -0.9, 0.5).unproject(rig.camera).sub(cam).normalize();
+    const gyc = groundAt(px, pz), tb = bottomRay.y < -0.03 ? Math.min(3000, (cam.y - gyc) / -bottomRay.y) : 0;
+    const bx = cam.x + bottomRay.x * tb, bz = cam.z + bottomRay.z * tb, half = hyp(px - bx, pz - bz) / 2;
+    return { bx, bz, tcx: (bx + px) / 2, tcz: (bz + pz) / 2, treeR: treeFar ? Math.min(!plane.flying && jungleHere(px, pz) ? 700 : treeFar * (LIGHT ? 1.6 : 1.15), Math.max(treeFar, half + 220)) : 0 };
+  };
   const jeeps = new Jeeps((x, z) => inPiece(x, z) ? g.groundAt(x, z) : nbrs?.groundAt(x, z) ?? null); scene.add(jeeps.group); jeeps.load(d);
   jeeps.onSay = l => hud.whisper(l, 5, true);
   jeeps.onOff = (x, z, end) => { child.obj.visible = true; for (let r = 0; r < 60; r += 2) for (let a = 0; a < 6.28; a += r ? 2 / r : 7) { const qx = x + Math.cos(a) * r, qz = z + Math.sin(a) * r; if (move.free(qx, qz)) { px = qx; pz = qz; hud.whisper(end === 1 ? 'Dudhsagar! The falls are a short walk from here, up the river.' : end === 0 ? 'Back in Collem. Your bones will remember that road, patrao.' : 'Down you get. The jeeps pass here all day.', 6, true); return; } } };
@@ -600,7 +610,12 @@ async function start() {
     if (pixelMode) renderer.setPixelRatio(pixelPR());
     renderer.setSize(app.clientWidth, app.clientHeight, false); look.setSize(app.clientWidth, app.clientHeight, renderer.getPixelRatio());
   };
-  addEventListener('resize', resize); resize();
+  // a new size wipes the canvas, so in play it waits for the moment just before the next picture is drawn (done after the
+  // drawing, or between two frames, it left the screen empty for a blink)
+  let sizeDue = false, duePR = 0;
+  const resizeSoon = (ratio = 0) => { sizeDue = true; if (ratio) duePR = ratio; };
+  const sizeNow = () => { if (!sizeDue) return; sizeDue = false; if (duePR) renderer.setPixelRatio(duePR); duePR = 0; resize(); };
+  addEventListener('resize', () => resizeSoon()); resize();
   await loaderStep(97, 'Building the streets around you…');
 
   // the cartoon look: cel shading everywhere, ink outlines on everything solid but the ground, streets and buildings
@@ -1195,6 +1210,12 @@ async function start() {
       if (known && !known.seen) { known.seen = true; st.points += 5; passport.give('p:' + known.name); }
       hud.whisper(tg.name === 'Waypoint' ? 'Right through, patrao! You made it.' : `Welcome to ${tg.name}, patrao!${known?.note ? ' ' + known.note : ''}`, 6);
     }
+    // the full trees' ring goes with the view every frame, and the trees between the camera and you fold away softly (three
+    // times a second, with the squares below, whole rows of trees came and went in steps)
+    ringFar = !ringFar || !ringGoal ? ringGoal : ringFar + Math.max(-dt * 150, Math.min(dt * 150, ringGoal - ringFar));   // (another size of ring, in and out of the jungle, comes gently)
+    { const { tcx, tcz, treeR } = treeRing(ringFar); farTrees.eye.value.set(tcx, tcz); farTrees.near.value = treeR;
+      const fold = !plane.flying && rig.span < 260 && jungleHere(px, pz) ? 1 : 0, f = farTrees.fold; f.value += Math.max(-dt * 1.5, Math.min(dt * 1.5, fold - f.value));
+      if (f.value > 0) farTrees.clear.value = rig.camera.position.distanceTo(foldAt.set(px, g.groundAt(px, pz), pz)); }
     // performance: hide what is far away (trees by map square, and small things one by one); the haze hides the rest
     cullT -= dt;
     if (cullT <= 0) {
@@ -1214,34 +1235,29 @@ async function start() {
       const high = highUp;   // high up: the overview shows the green, and cars are specks
       // the full trees: out to where the haze takes them; flying high, still in a ring below the plane, so the woods under you
       // never turn into the simple canopies (they changed shape all at once as you climbed) and the swap happens far out
-      const treeFar = plane.flying && plane.above > 500 ? 0 : high ? (LIGHT ? 300 : 450) : NEW_LOOK ? Math.min(far + 170, LIGHT ? 420 : 700) : far + 170;   // (over 500 m the overview: no trees left in a little patch under the plane)
+      ringGoal = plane.flying && plane.above > 500 ? 0 : !high && jungleHere(px, pz) ? 360 : high ? (LIGHT ? 300 : 450) : NEW_LOOK ? Math.min(far + 170, LIGHT ? 420 : 700) : far + 170;   // (over 500 m the overview: no trees left in a little patch under the plane)
       for (const w of lives) if (w.ready) w.traffic.group.visible = !high;
       // the full trees' ring: the same size, but centred from the camera two fifths of the way to the child (the camera trails
       // far behind the plane: centred on the child alone, the ground nearest the camera, biggest on screen, got the simple
       // canopies, flat blobs up close). A wider ring took a phone's frame past eleven million triangles
-      const cam = rig.camera.position;
-      // where the bottom of the screen meets the ground (the nearest ground in view): the ring runs from there to the child
-      // and on past it (in flight the camera trails hundreds of metres behind and above the plane, looking down at it)
-      bottomRay.set(0, -0.9, 0.5).unproject(rig.camera).sub(cam).normalize();
-      const gyc = groundAt(px, pz), tb = bottomRay.y < -0.03 ? Math.min(3000, (cam.y - gyc) / -bottomRay.y) : 0;
-      const bx = cam.x + bottomRay.x * tb, bz = cam.z + bottomRay.z * tb, half = hyp(px - bx, pz - bz) / 2;
-      const tcx = (bx + px) / 2, tcz = (bz + pz) / 2, treeR = treeFar ? Math.min(treeFar * (LIGHT ? 1.6 : 1.15), Math.max(treeFar, half + 220)) : 0;   // (the far canopies start past the plane, small on screen)
+      const { bx, bz, tcx, tcz, treeR } = treeRing(ringFar);
       // (each 240 m square is drawn while any of it is inside the ring: its trees fade out tree by tree on the graphics card)
       // the squares of trees close to the camera's nearest ground or to the child in their fine make, the rest coarse
       const camP = rig.camera.position, farOff = (x: number, z: number) => hyp(x - camP.x, z - camP.z, camP.y * 0.4) > 450 + 170;   // (a square's middle; 170: half a square) past this, the trees' far kind
-      const fine = (x: number, z: number) => hyp(x - bx, z - bz) < (LIGHT ? 240 : 320) || hyp(x - px, z - pz) < (LIGHT ? 180 : 260);
+      const near1 = jungleHere(px, pz) ? 0.8 : 1;   // (a closed jungle: twice as many trees to the hectare)
+      const fine = (x: number, z: number) => hyp(x - bx, z - bz) < (LIGHT ? 240 : 320) * near1 || hyp(x - px, z - pz) < (LIGHT ? 180 : 260) * near1;
       const groundReady = terrain.userData.ready as (x: number, z: number, half: number) => boolean;   // (trees wait for their ground)
       // (where each square is, kept in a list: to ask forty thousand squares one by one was a 10 ms frame, three times a second. Only
       // those in reach, or shown the last time, are looked at; the ground is asked once for all the kinds of tree on a square)
       const tk = treeGroup.children; if (cells.n !== tk.length) { cells.n = tk.length; cells.at = new Float64Array(tk.length * 2).fill(NaN); cells.was = new Uint8Array(tk.length).fill(1); tk.forEach((m, i) => { const c = m.userData.cell as [number, number] | undefined; if (c) { cells.at[i * 2] = c[0]; cells.at[i * 2 + 1] = c[1]; } }); }
-      const treeR2 = treeR + 170; let gx = NaN, gz = NaN, gr = false;
+      const treeR2 = treeR + 210; let gx = NaN, gz = NaN, gr = false;
       for (let i = 0; i < tk.length; i++) { const cx = cells.at[i * 2], cz = cells.at[i * 2 + 1]; if (cx !== cx) continue; const inR = Math.abs(cx - tcx) < treeR2 && hyp(cx - tcx, cz - tcz) < treeR2; if (!inR && !cells.was[i]) continue;
         if (inR && (cx !== gx || cz !== gz)) { gx = cx; gz = cz; gr = groundReady(cx, cz, 119); } const c = [cx, cz], m = tk[i]; m.visible = inR && gr; cells.was[i] = inR ? 1 : 0; const lod = m.userData.lod as THREE.BufferGeometry[] | undefined; if (lod && m.visible) { const f = fine(c[0], c[1]); (m as THREE.Mesh).geometry = f ? lod[1] : farOff(c[0], c[1]) ? lod[2] ?? lod[0] : lod[0]; m.castShadow = f; } }   // (only the near trees cast shadows: the rest were half the frame's triangles again in the shadow pass)
       // far off, the simple canopies: from just inside where the full trees end, out to the haze (none above 500 m: the overview)
       const farTree = plane.flying && plane.above > 500 ? 0 : far;
-      farTrees.eye.value.set(tcx, tcz); farTrees.near.value = treeR; farTrees.band.value = LIGHT ? 90 : 130; farTrees.clear.value = !plane.flying && rig.span < 260 && jungleHere(px, pz) ? camP.distanceTo(new THREE.Vector3(px, g.groundAt(px, pz), pz)) : 0;   // the graphics card folds away the canopies nearer than this
+      farTrees.band.value = LIGHT ? 90 : 130;
       for (const m of (treeGroup.userData.far as THREE.Group).children) { const c = m.userData.cell as [number, number]; m.visible = farTree > 0 && hyp(c[0] - px, c[1] - pz) < farTree + 680; }   // (none at all over 500 m)
-      nbrs?.update(px, pz, far, treeR + 170, far + 400, plane.flying && plane.above > 500 ? 0 : far, [tcx, tcz]);
+      nbrs?.update(px, pz, far, treeR + 210, far + 400, plane.flying && plane.above > 500 ? 0 : far, [tcx, tcz]);
       nbrs?.treeDetail(fine, farOff);
       sharp?.update(px, pz, plane.flying);
       crops.update(px, pz, !plane.flying);
@@ -1271,7 +1287,7 @@ async function start() {
     if (horizon) { const c = rig.camera.position, over = c.y - horizon.userData.heightAt(c.x, c.z); look.farNear = 60 + 1400 * Math.max(0, Math.min(1, (260 - over) / 200)) * Math.max(0, Math.min(1, (g.groundAt(px, pz) - 40) / 60)); }   // (down in a valley of the Ghats the far land's coarse hills would hang over the camera)
     child.carry();
     if (FAST) cullView(scene, rig.camera, px, pz, sun.shadow.camera.right, dt);   // (only what is in sight, or throws a shadow into it)
-    if (!(PACE && map.busy && ++mapSkip % 8)) { if (FAST) drawShown(treeGroup, () => look.render()); else look.render(); }   // (a phone: while the big map moves, the town behind it is drawn only now and then)
+    if (!(PACE && map.busy && ++mapSkip % 8) || sizeDue) { sizeNow(); if (FAST) drawShown(treeGroup, () => look.render()); else look.render(); }   // (a phone: while the big map moves, the town behind it is drawn only now and then)
     // the things you can tap, a few times a second
     bubT -= dt;
     if (bubT <= 0) {
@@ -1347,7 +1363,7 @@ async function start() {
       shadowT -= acc; if (shadowT <= 0) { shadowT = 0.25; renderer.shadowMap.needsUpdate = true; }
     }
     const dt = PACE ? acc : clock.getDelta(); acc = 0;
-    if (above.on !== wasUp) { wasUp = above.on; look.rest(wasUp); if (!LIGHT) { renderer.setPixelRatio(wasUp ? Math.min(pr, Math.max(1, devicePixelRatio * 0.8)) : pr); resize(); } slow = fast = 0; }   // (from above: fewer pixels, for a smooth slide over the town)
+    if (above.on !== wasUp) { wasUp = above.on; look.rest(wasUp); if (!LIGHT) resizeSoon(wasUp ? Math.min(pr, Math.max(1, devicePixelRatio * 0.8)) : pr); slow = fast = 0; }   // (from above: fewer pixels, for a smooth slide over the town)
     for (const w of lives) for (const o of w.group.children) if (o.children[0]?.name === 'street detail') o.children[0].visible = !above.high;
     if (!PACE) { const high = CLEAR && detailView.high; renderer.shadowMap.autoUpdate = !above.on && !high; if ((above.on || high) && (shadowT -= dt) <= 0) { shadowT = above.on ? 0.25 : 0.12; renderer.shadowMap.needsUpdate = true; }
       if (FAST && !above.on && !high) { renderer.shadowMap.autoUpdate = false; if (odd = !odd) renderer.shadowMap.needsUpdate = true; } }   // (from above the shadows hardly move: four times a second; in the street, every other frame)
@@ -1360,8 +1376,8 @@ async function start() {
     if (dt > (PACE ? 1 / 22 : 1 / 28)) { slow++; fast = 0; } else if (dt < (PACE ? 1 / 29 : 1 / 57)) { fast++; slow = 0; }
     if (slow > 60 && !above.on && look.degrade()) slow = 0;   // too slow: first drop an effect, then draw fewer pixels
     if (pixelMode || above.on) { slow = fast = 0; return; }   // pixel-art mode has its own fixed resolution
-    if (slow > 60 && pr > minPR) { pr = Math.max(minPR, pr - 0.25); renderer.setPixelRatio(pr); resize(); slow = 0; }
-    if (fast > 180 && pr < maxPR) { pr = Math.min(maxPR, pr + 0.25); renderer.setPixelRatio(pr); resize(); fast = 0; }
+    if (slow > 60 && pr > minPR) { pr = Math.max(minPR, pr - 0.25); resizeSoon(pr); slow = 0; }
+    if (fast > 180 && pr < maxPR) { pr = Math.min(maxPR, pr + 0.25); resizeSoon(pr); fast = 0; }
   });
 }
 

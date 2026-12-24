@@ -121,8 +121,8 @@ export class Quests {
     if (this.night || !this.list.length) return null;
     this.i = -1;
     for (const q of this.list) { q.done = helped.includes(q.giver); for (const s of q.spots) s.done = q.done; }
-    this.show(); const n = this.waiting.length;
-    return n ? `${n} ${n === 1 ? 'person' : 'people'} around town ${n === 1 ? 'needs' : 'need'} a hand today. Look for the ! on the map and talk to them.` : null;
+    this.show();
+    return this.waiting.length ? 'Walk up to anyone for a chat: some have a task for you, others know the town.' : null;
   }
   /** Who has been helped today (kept in the save). */
   get helped(): string[] { return this.list.filter(q => q.done).map(q => q.giver); }

@@ -131,7 +131,7 @@ export function cullView(scene: THREE.Scene, cam: THREE.PerspectiveCamera, px: n
     const put = (i: number) => { A.set(b.M.subarray(i * 16, i * 16 + 16), n * 16); if (K && b.C) K.set(b.C.subarray(i * 3, i * 3 + 3), n * 3); n++; };
     // the near ones in view go first and are drawn on screen; after them the rest that can cast a shadow you see, which only the
     // shadow pass draws; those in view farther off are drawn on screen by the simpler twin
-    const cast: number[] = [], away: number[] = [], fine: number[] = [], plain: number[] = [], faint: number[] = [], L = m.userData.lod as THREE.BufferGeometry[] | undefined, wild = L?.[0].userData.wild as THREE.BufferGeometry | undefined, deep = !!wild && wild === L![2], jungle = !!wild && (deep || b.n >= WOOD), edge = deep ? JUNGLE : 170, D = b.D, near = b.ord, far = m.userData.lod ? HI : 32; for (let i = 0; i < b.n; i++) D[i] = Math.hypot(b.M[i * 16 + 12] + ex - at.x, b.M[i * 16 + 14] + ez - at.z); near.sort((p, q) => D[p] - D[q]);   // (nearest first: what they cover is not painted)
+    const cast: number[] = [], away: number[] = [], fine: number[] = [], plain: number[] = [], faint: number[] = [], L = m.userData.lod as THREE.BufferGeometry[] | undefined, wild = L?.[0].userData.wild as THREE.BufferGeometry | undefined, deep = !!wild && L![2] === L![0], jungle = !!wild && (deep || b.n >= WOOD), edge = deep ? JUNGLE : 170, D = b.D, near = b.ord, far = m.userData.lod ? HI : 32; for (let i = 0; i < b.n; i++) D[i] = Math.hypot(b.M[i * 16 + 12] + ex - at.x, b.M[i * 16 + 14] + ez - at.z); near.sort((p, q) => D[p] - D[q]);   // (nearest first: what they cover is not painted)
     for (const i of near) {
       const o = i * 16, x = b.M[o + 12] + ex, y = b.M[o + 13] + ey, z = b.M[o + 14] + ez, sc = Math.hypot(b.M[o + 4], b.M[o + 5], b.M[o + 6]), casts = Math.abs(x - px) < R && Math.abs(z - pz) < R; S.center.set(x, y, z); S.radius = b.r * sc;
       const seen = F.intersectsSphere(S), twin = seen && !!b.twin && D[i] > far;
@@ -147,7 +147,7 @@ export function cullView(scene: THREE.Scene, cam: THREE.PerspectiveCamera, px: n
     };
     const f = b.far ??= away.length ? b.twin!() : null, v = b.faint ??= faint.length ? b.twin!() : null;
     if (f) { if (L) f.geometry = m.geometry === L[2] ? L[2] : L[0]; fill(f, away); }
-    if (v) { v.geometry = m.geometry === L![2] ? wild! : (L![0].userData.mid as THREE.BufferGeometry | undefined) ?? wild!; fill(v, faint); }
+    if (v) { v.geometry = m.geometry === L![2] && L![2] !== L![0] ? wild! : (L![0].userData.mid as THREE.BufferGeometry | undefined) ?? wild!; fill(v, faint); }
     if (b.shades) [fine, plain].forEach((l, q) => {
       let s = b.shades![q]; if (typeof s === 'function') { if (!l.length) return; s = b.shades![q] = s(); }
       const SA = s.instanceMatrix.array as Float32Array; l.forEach((i, c) => SA.set(b.M.subarray(i * 16, i * 16 + 16), c * 16)); s.count = l.length; s.visible = l.length > 0 && m.castShadow; if (l.length) sent(s.instanceMatrix, l.length);
