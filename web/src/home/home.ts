@@ -11,6 +11,7 @@ import type { Spot } from './spots';
 import type { MapInfo, Grid } from './geo';
 import type { MlMap } from './mlmap';
 import { TOWN, townUnder } from './town';
+import { fetchAhead } from './ahead';
 import { SKIES, skies, type Eye } from './skies';
 import { seaOver } from './sea';
 import { HomeUI, page, uncover, loadGrid, img, esc, REAL, PHONE, base } from './ui';
@@ -76,6 +77,10 @@ const timing: Record<string, number> = { start: Math.round(t0) };   // ms from t
   };
   await u.load();
   timing.spots = Math.round(performance.now());
+  // the rest of Goa, fetched behind the map once the map itself (and on a computer the town under it) has all it needs
+  const settled = (async () => { const till = performance.now() + 20000; while (performance.now() < till && !(timing.mlReady && (PHONE || !TOWN || REAL || timing.townReady))) await new Promise(r => setTimeout(r, 500)); })();
+  const ahead = fetchAhead({ grid, spots: u.spots, last: u.saved?.at ? u.saved.at.piece || 'r0c0' : null, settled });
+  u.onPick = s => ahead.pick(s); (window as unknown as { vgHome: Record<string, unknown> }).vgHome.ahead = ahead.done;
   u.begin(); dirty = true;
   const ours = (): Eye => { const v = toMl(cam); return { z: v.zoom, lat: v.center[1], lon: v.center[0], bearing: v.bearing, pitch: v.pitch, at: (la, lo, off) => { const [x, z] = grid.km(la, lo); return project(x, off ? 0 : relief.heightAt(x, z), z, off); } }; };
   if (SKIES && !REAL) { const wet = seaOver(cv, (x, z) => grid.fromKm(x, z), (la, lo) => grid.km(la, lo)); sea = on => wet(on ? ours() : null); }

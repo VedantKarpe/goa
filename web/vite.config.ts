@@ -1,8 +1,20 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
+
+/** The game's own files by their built names, put in the page for the map home to fetch ahead (src/home/ahead.ts). */
+const gameFiles: Plugin = {
+  name: 'game-files', apply: 'build',
+  transformIndexHtml: { order: 'post', handler(_html, ctx) {
+    const all = ctx.bundle ?? {}, out = new Set<string>();
+    const add = (f: string) => { const c = all[f]; if (!c || c.type !== 'chunk' || out.has(f)) return; out.add(f); c.viteMetadata?.importedCss.forEach(x => out.add(x)); c.imports.forEach(add); };
+    for (const c of Object.values(all)) if (c.type === 'chunk' && c.moduleIds.some(id => id.endsWith('/src/main.ts'))) add(c.fileName);
+    return [{ tag: 'script', children: `window.VG_CODE=${JSON.stringify([...out])}`, injectTo: 'head' }];
+  } },
+};
 
 // base './' so the built game runs from any folder (GitHub Pages, a phone app wrapper, a plain file server)
 export default defineConfig({
   base: './',
+  plugins: [gameFiles],
   build: { target: 'es2020', chunkSizeWarningLimit: 1500 },
   // keep a ||= b as it is (every es2020 browser we target has it): lowering it broke MapLibre's minified code (the map home trial)
   esbuild: { supported: { 'logical-assignment': true } },

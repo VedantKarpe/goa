@@ -51,6 +51,7 @@ export async function loadGrid() {
 export class HomeUI {
   layer = 'now';
   picked: Spot | null = null;
+  onPick: ((s: Spot) => void) | null = null;   // (ahead.ts fetches its part of Goa)
   spots: Spot[] = [];
   towns: [string, number, number, number][] = [];
   saved = loadSave();
@@ -147,7 +148,7 @@ export class HomeUI {
 
   /** A place's card. */
   pick(s: Spot, deep = false) {
-    this.picked = s; history.replaceState(null, '', this.withPlace(s.id));
+    this.picked = s; this.onPick?.(s); history.replaceState(null, '', this.withPlace(s.id));
     if (!this.shows(s)) { this.layer = s.layer; this.chips(); }
     this.map?.redraw(); this.map?.focus(s, deep);
     const at = this.grid.nearestPiece(s.lat, s.lon), sheet = this.sheet;
