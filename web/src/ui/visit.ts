@@ -45,8 +45,8 @@ export function warning(v: Visit | undefined, report: boolean) {
 /** The facts and the links. */
 export function details(v: Visit) {
   const nums = (v.phone?.number ?? '').split('/').map(n => n.trim()).filter(tel), links = (v.links ?? []).filter(l => web(l.url));
-  // those numbers, and Goa Tourism's helpline for all of Goa, are links to call them wherever they are written
-  const call = (s: string) => { const t = esc(s); return t.replace(new RegExp(`(^|[^\\d₹,])(${[...nums, '1364'].map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?!,?\\d)`, 'g'), (_, a: string, n: string) => `${a}<a href="tel:${tel(n)}">${n}</a>`); };
+  // those numbers are links to call them wherever they are written
+  const call = (s: string) => { const t = esc(s); return !nums.length ? t : t.replace(new RegExp(`(^|[^\\d₹,])(${nums.map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?!,?\\d)`, 'g'), (_, a: string, n: string) => `${a}<a href="tel:${tel(n)}">${n}</a>`); };
   const fact = (f: VisitFact) => {
     const lines = String(f.text ?? '').split('\n').map(l => l.trim()).filter(Boolean);
     return `<section class="v-fact${f.confirmed ? '' : ' v-un'}"><h3>${esc(f.title)}${f.confirmed ? '' : ' <em>not confirmed</em>'}</h3>

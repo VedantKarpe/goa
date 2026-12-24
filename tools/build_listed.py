@@ -3,7 +3,8 @@
     python tools/build_listed.py places-round-1.csv        -> web/public/data/listed.json
 
 The list has: Type, Name, Village, Taluka, Latitude, Longitude, Checked against, Details, OpenStreetMap link.
-A hotel's category is left out on purpose (the register is only our check). Names keep their spelling: just capitals and
+A hotel's category is left out on purpose (the register is only our check), and so are the fire stations' phone
+numbers: none goes on the site until it has been confirmed. Names keep their spelling: just capitals and
 stray spaces are put right, or the official list's name is used where the map's is cut short.
 """
 import csv, json, re, sys
@@ -40,7 +41,7 @@ def main(src):
         if m := re.fullmatch(r'Listed as: (.+?),?', d):
             if re.sub(r'\W', '', m[1]).lower() != re.sub(r'\W', '', p['name']).lower(): p['as'] = re.sub(r'\s+', ' ', m[1])
         elif m := re.fullmatch(r'Founded (\d{4})', d): p['year'] = int(m[1])
-        elif m := re.fullmatch(r'Emergency 101 or 112\. Office (\d{4}-\d+)(?: / (\d+))?', d): p['phone'] = [m[1]] + ([m[1].split('-')[0] + '-' + m[2]] if m[2] else [])
+        elif re.fullmatch(r'Emergency 101 or 112\. Office \d{4}-\d+(?: / \d+)?', d): pass   # (phone numbers: not confirmed)
         elif d and p['kind'] != 'hotel': raise SystemExit(f'new kind of detail: {r}')
         assert p['id'] not in ids, p; ids.add(p['id'])
         t = [k for k, rings in talukas.items() if any(inside(lon, lat, g) for g in rings)]
