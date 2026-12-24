@@ -215,10 +215,10 @@ function* prepSteps(d: PanjimData, g: Ground): Generator<void, Prep> {
   }
   const MED = 1.8;   // the median: a raised kerb with a planted strip down the middle
   // the halves are narrower now: the check for 'is this spot on another road' uses their new widths
-  for (const cell of grid.values()) for (const sg of cell) { const pr = pair.get(sg[5]); if (pr) sg[4] = Math.min(sg[4], Math.max(6.5, pr.D - MED) / 2); }
+  let seen = 0; for (const cell of grid.values()) { if (++seen % 200 === 0 && due()) yield; for (const sg of cell) { const pr = pair.get(sg[5]); if (pr) sg[4] = Math.min(sg[4], Math.max(6.5, pr.D - MED) / 2); } }
   let corners: Corners | null = null;
   if (CLEAR) {
-    for (const cell of grid.values()) for (const sg of cell) sg[4] = drawnWidth(d, sg[5], pair, cap) / 2; yield;   // (every width as it is drawn)
+    for (const cell of grid.values()) { if (++seen % 200 === 0 && due()) yield; for (const sg of cell) sg[4] = drawnWidth(d, sg[5], pair, cap) / 2; } yield;   // (every width as it is drawn)
     corners = yield* new Corners().fill(d, ri => [drawnWidth(d, ri, pair, cap), pair.get(ri)?.side ?? 0]);
   }
   const pp: Prep = { grid, pair, profiles, plazas, cap, corners }; preps.set(d, pp); return pp;
@@ -421,27 +421,27 @@ const SQUARE = 1200;
 /** One mesh split into a group of meshes, one per map square (each triangle goes to the square its middle is in); each
  *  knows its square's centre (userData.cx/cz, as cullChunks wants). Same material, same drawing order. */
 function* chunkSteps(mesh: THREE.Mesh): Generator<void, THREE.Group> {
-  const geo = mesh.geometry, idx = geo.index!, pos = geo.attributes.position, out = new THREE.Group(); out.name = mesh.name;
-  const buckets = new Map<string, number[]>();
-  for (let t = 0; t < idx.count; t += 3) {
-    if (t % 60000 === 59997) yield;
-    const a = idx.getX(t), b = idx.getX(t + 1), c = idx.getX(t + 2);
-    const k = `${Math.floor((pos.getX(a) + pos.getX(b) + pos.getX(c)) / 3 / SQUARE)},${Math.floor((pos.getZ(a) + pos.getZ(b) + pos.getZ(c)) / 3 / SQUARE)}`;
-    let l = buckets.get(k); if (!l) buckets.set(k, l = []); l.push(a, b, c);
+  const geo = mesh.geometry, idx = geo.index!.array, pos = geo.attributes.position.array, out = new THREE.Group(); out.name = mesh.name;
+  const buckets = new Map<number, { i: number; j: number; tri: number[] }>(), due = slicer(2);   // (a look at the clock every few thousand corners: a town's streets took 30 ms in one step)
+  for (let t = 0; t < idx.length; t += 3) {
+    if (t % 6000 === 5997 && due()) yield;
+    const a = idx[t], b = idx[t + 1], c = idx[t + 2];
+    const i = Math.floor((pos[a * 3] + pos[b * 3] + pos[c * 3]) / 3 / SQUARE), j = Math.floor((pos[a * 3 + 2] + pos[b * 3 + 2] + pos[c * 3 + 2]) / 3 / SQUARE), k = (i + 4096) * 16384 + j + 4096;
+    let l = buckets.get(k); if (!l) buckets.set(k, l = { i, j, tri: [] }); l.tri.push(a, b, c);
   }
-  const names = Object.keys(geo.attributes);
-  for (const [k, tri] of buckets) {
-    const remap = new Map<number, number>(), src: number[] = [];
-    const ix = tri.map(v => { let n = remap.get(v); if (n === undefined) { n = src.length; remap.set(v, n); src.push(v); } return n; });
+  const names = Object.keys(geo.attributes), at = new Int32Array(geo.attributes.position.count);   // (at: a corner's new number in this square, plus one)
+  for (const { i, j, tri } of buckets.values()) {
+    const src: number[] = [], ix = new Uint32Array(tri.length); at.fill(0);
+    for (let t = 0; t < tri.length; t++) { const v = tri[t]; let n = at[v]; if (!n) { src.push(v); n = at[v] = src.length; } ix[t] = n - 1; if (t % 6000 === 5999 && due()) yield; }
     const g2 = new THREE.BufferGeometry();
     for (const nm of names) {
-      const at = geo.attributes[nm] as THREE.BufferAttribute, sz = at.itemSize, arr = new Float32Array(src.length * sz);
-      src.forEach((v, i) => { for (let q = 0; q < sz; q++) arr[i * sz + q] = at.array[v * sz + q] as number; });
+      const A = geo.attributes[nm] as THREE.BufferAttribute, sz = A.itemSize, arr = new Float32Array(src.length * sz), from = A.array;
+      for (let n = 0; n < src.length; n++) { const o = src[n] * sz; for (let q = 0; q < sz; q++) arr[n * sz + q] = from[o + q]; if (n % 6000 === 5999 && due()) yield; }
       g2.setAttribute(nm, new THREE.BufferAttribute(arr, sz));
     }
-    g2.setIndex(ix);
+    g2.setIndex(new THREE.BufferAttribute(src.length > 65535 ? ix : new Uint16Array(ix), 1));
     const m = new THREE.Mesh(g2, mesh.material); m.renderOrder = mesh.renderOrder; m.receiveShadow = mesh.receiveShadow; m.castShadow = mesh.castShadow;
-    const [i, j] = k.split(',').map(Number); m.userData.cx = (i + 0.5) * SQUARE; m.userData.cz = (j + 0.5) * SQUARE;
+    m.userData.cx = (i + 0.5) * SQUARE; m.userData.cz = (j + 0.5) * SQUARE;
     out.add(m); yield;
   }
   geo.dispose();

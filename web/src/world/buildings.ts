@@ -219,6 +219,19 @@ export function skirtRoof(p: [number, number][], y: number, depth: number, rise:
   return geo;
 }
 
+let unit: { p: ArrayLike<number>; n: ArrayLike<number> } | null = null; const paint = new THREE.Color();
+/** `solid(new BoxGeometry(l, h, w).rotateY(ang).translate(x, y, z), hex)`, its corners written straight out: a block of flats
+ *  has over a thousand railing bars, and made the long way they held a frame 20 ms (24 Dec 2026). */
+export function box(l: number, h: number, w: number, x: number, y: number, z: number, ang: number, hex: number): THREE.BufferGeometry {
+  if (!unit) { const u = new THREE.BoxGeometry(1, 1, 1).toNonIndexed(); unit = { p: u.attributes.position.array, n: u.attributes.normal.array }; }
+  const { p, n } = unit, c = Math.cos(ang), s = Math.sin(ang), P = new Float32Array(108), N = new Float32Array(108), C = new Float32Array(108), U = new Float32Array(72); paint.set(hex);
+  for (let i = 0; i < 108; i += 3) {
+    const a = p[i] * l, b = p[i + 2] * w; P[i] = a * c + b * s + x; P[i + 1] = p[i + 1] * h + y; P[i + 2] = b * c - a * s + z;
+    N[i] = n[i] * c + n[i + 2] * s; N[i + 1] = n[i + 1]; N[i + 2] = n[i + 2] * c - n[i] * s; C[i] = paint.r; C[i + 1] = paint.g; C[i + 2] = paint.b;
+  }
+  for (let i = 0; i < 72; i += 2) { U[i] = 0.01; U[i + 1] = 0.6; }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.BufferAttribute(U, 2)); g.setAttribute('color', new THREE.BufferAttribute(C, 3)); return g;
+}
 /** A plain shape painted one colour, with texture coordinates on a blank spot so no facade shows on it. */
 export function solid(geo: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
   const g = geo.index ? geo.toNonIndexed() : geo, n = g.attributes.position.count, c = new THREE.Color(hex), col = new Float32Array(n * 3), uv = new Float32Array(n * 2);
@@ -294,8 +307,7 @@ export function goanDetails(out: THREE.BufferGeometry[], p: [number, number][], 
   front: number, roof: THREE.Color, seed: number, clear = 99) {
   const n = p.length, cx = p.reduce((a, q) => a + q[0], 0) / n, cz = p.reduce((a, q) => a + q[1], 0) / n;
   const WHITE = 0xf6f2e8, ROOF = roof.getHex();
-  const piece = (l: number, hh: number, w: number, x: number, y: number, z: number, ang: number, col: number) =>
-    out.push(solid(new THREE.BoxGeometry(l, hh, w).rotateY(ang).translate(x, y, z), col));
+  const piece = (l: number, hh: number, w: number, x: number, y: number, z: number, ang: number, col: number) => out.push(box(l, hh, w, x, y, z, ang, col));
   const edge = (i: number) => {
     const [ax, az] = p[i], [bx, bz] = p[(i + 1) % n], L = Math.hypot(bx - ax, bz - az), dx = (bx - ax) / (L || 1), dz = (bz - az) / (L || 1);
     let nx = -dz, nz = dx; const mx = (ax + bx) / 2, mz = (az + bz) / 2;
@@ -362,7 +374,7 @@ export function* buildingSteps(d: PanjimData, g: Ground, segs: { ax: number; az:
   // buildings are merged by map squares (CHUNK metres across), one mesh each: squares off-screen are skipped by the
   // camera's frustum test, and far ones are hidden (cullChunks), so a big map costs little more than a small one
   const buckets = new Map<number, THREE.BufferGeometry[]>(), list: Building[] = [];
-  const jobs = new Map<THREE.BufferGeometry[], (() => void)[]>();
+  const jobs = new Map<THREE.BufferGeometry[], (() => void | Generator<void, void>)[]>();
   const jobsFor = (bk: THREE.BufferGeometry[]) => { let j = jobs.get(bk); if (!j) jobs.set(bk, j = []); return j; };
   // each square's light version, drawn from 500 m off: the houses' shells, roofs and landmark forms, without the porches,
   // balconies, water tanks and roof kit nobody can make out from there (they were most of a far square's triangles)
@@ -452,7 +464,7 @@ export function* buildingSteps(d: PanjimData, g: Ground, segs: { ax: number; az:
     const modern = REAL && !tiled && !kind && !quarter && !cls && style !== 'pub' && style !== 'temple' && style !== 'church' && (style === 'modern' || storeys >= 3 || area > 400 || !!btype);
     if (modern && style !== 'modern' && !ov?.color) wall.set(BLOCK_COLS[(idx * 7 + p.length) % BLOCK_COLS.length]).lerp(LIME, 0.1);
     const into = geos;   // this building's square
-    jobsFor(geos).push(() => {
+    jobsFor(geos).push(function* () {   // (a big one is a few steps: the walls, the roof, what stands on it)
       const geos = into, loL = loOf(into), k0 = geos.length;
     const shape = new THREE.Shape(p.map(([x, z]) => new THREE.Vector2(x, -z)));
       const geo = new THREE.ExtrudeGeometry(shape, { depth: h + (base - lo) + 1.5, bevelEnabled: false });   // down to 1.5 m below the lowest corner, so slopes never show a gap
@@ -462,6 +474,7 @@ export function* buildingSteps(d: PanjimData, g: Ground, segs: { ax: number; az:
       if (cls === 'church' || cls === 'chapel' || cls === 'temple' || cls === 'mosque' || cls === 'market') { const uv = geo.attributes.uv as THREE.BufferAttribute; for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.01, 0.6); }   // no house windows on these
       colorGeo(geo, wall, tiled ? (CLEAR ? new THREE.Color(TILES[((idx * 2654435761) >>> 8) % TILES.length]) : NEW_LOOK ? roofTile.clone().offsetHSL(((idx * 37) % 11 - 5) * 0.004, 0, ((idx * 53) % 9 - 4) * 0.02) : roofTile) : style === 'modern' ? new THREE.Color(0x9a9c9e) : kind === 1 ? white : roofFlat);
       geos.push(geo);
+      yield;
       // which side faces the street, and how much room there is before the road's edge
       let front = 0, fd = 1e9; for (let i = 0; i < p.length; i++) { const a = p[i], b2 = p[(i + 1) % p.length]; const dd = streetDist((a[0] + b2[0]) / 2, (a[1] + b2[1]) / 2); if (dd < fd) { fd = dd; front = i; } }
       const roofCol = CLEAR && !(satRoof === 'tarp' && !look) ? new THREE.Color(TILES[((idx * 2654435761) >>> 8) % TILES.length]) : satRoof === 'tarp' && !look ? new THREE.Color(0x2f62a8) : NEW_LOOK ? roofTile.clone().offsetHSL(((idx * 37) % 11 - 5) * 0.003, 0, ((idx * 53) % 9 - 4) * 0.012) : roofTile;   // (a monsoon tarpaulin left on)
@@ -488,7 +501,9 @@ export function* buildingSteps(d: PanjimData, g: Ground, segs: { ax: number; az:
         }
       }
       const cx = p.reduce((a, q) => a + q[0], 0) / p.length, cz = p.reduce((a, q) => a + q[1], 0) / p.length;
+      yield;
       if (look) civicForm(geos, { cls, rec, name: rec?.[4] || nm?.[1] || '', p, base, h, area, idx, wall, roof: roofCol, look, g, street: segs.length ? streetDist : () => 99 });
+      yield;
       const k1 = geos.length;   // (from here: the small details, near only)
       if (!look && NEW_LOOK && !kind && !quarter && style !== 'church' && style !== 'temple' && convex(p) && p.length <= 8) {   // (Fontainhas: the house kit instead)
         const flats = style === 'modern' || storeys >= 3 && area > 250;
@@ -499,11 +514,13 @@ export function* buildingSteps(d: PanjimData, g: Ground, segs: { ax: number; az:
           if (tk < 0.5) { const q = p[Math.floor(p.length / 2)], rx = cx + (q[0] - cx) * 0.35, rz = cz + (q[1] - cz) * 0.35; geos.push(solid(new THREE.BoxGeometry(2.6, 2.5, 2.6).translate(rx, base + h + 1.25, rz), wall.getHex())); }
         }
       }
+      yield;
       if (REAL && !tiled && !look && !kind && style !== 'church' && style !== 'temple') {
         const detailed = NEW_LOOK && convex(p) && p.length <= 8, flats = style === 'modern' || storeys >= 3 && area > 250;
         const hasParapet = detailed && flats, hasTank = detailed && !flats && area > 40 && area < 700;   // what goanDetails already put up there
         roofKit(geos, p, base + h, hasTank ? 0 : area, idx, !hasParapet);
       }
+      yield;
       const k2 = geos.length;   // (from here: the church fronts, temple towers and modern blocks' forms, far too)
       if (style === 'church') {
         // as St. Inez and the Panjim chapels: a white baroque front at the end of the nave, a scrolled gable with a cross
@@ -573,14 +590,14 @@ export function* buildingSteps(d: PanjimData, g: Ground, segs: { ax: number; az:
   for (const [k, all] of buckets) {
     const cx = (Math.floor(k / 4096) + 0.5) * CHUNK, cz = ((k % 4096 + 4096) % 4096 + 0.5) * CHUNK;
     lazy.add(k, cx, cz, function* () {   // a house at a time (a busy square took tens of milliseconds in one go on a phone)
-      for (const job of jobs.get(all) ?? []) { job(); yield; }
+      for (const job of jobs.get(all) ?? []) { const r = job(); if (r) yield* r; yield; }
       const bucket = all.filter(gg => gg && gg.attributes?.position && gg.attributes.position.count > 0);   // an odd footprint can give no geometry: leave it out
       if (!bucket.length) return;
-      const merged = yield* mergeStepped(bucket);
+      yield; const merged = yield* mergeStepped(bucket);
       if (!merged) { console.warn('buildings: a square could not be merged', k, bucket.length); return; }
       const loList = (loBuckets.get(all) ?? []).filter(gg => gg && gg.attributes?.position && gg.attributes.position.count > 0);
       const loMerged = loList.length && loList.length < bucket.length ? yield* mergeStepped(loList) : null;
-      for (const gg of bucket) gg.dispose();
+      yield; for (const gg of bucket) gg.dispose();
       all.length = 0; loBuckets.delete(all);
       const mesh = new THREE.Mesh(merged, mat);
       mesh.castShadow = true; mesh.receiveShadow = true;
