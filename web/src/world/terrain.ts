@@ -241,10 +241,12 @@ function watchWaterPast(d: PanjimData) {
   });
 }
 
-export function buildWater(d: PanjimData, g?: Ground, pad = 2000): THREE.Mesh {   // pad: metres of sea past the map's edges
+export function buildWater(d: PanjimData, g?: Ground, pad = 2000): THREE.Mesh { const it = waterSteps(d, g, pad); for (;;) { const r = it.next(); if (r.done) return r.value; } }
+/** The same in small steps (a neighbouring block's water was 74 ms in one frame). */
+export function* waterSteps(d: PanjimData, g?: Ground, pad = 2000): Generator<void, THREE.Mesh> {   // pad: metres of sea past the map's edges
   const geo = new THREE.PlaneGeometry(d.W * T + pad * 2, d.H * T + pad * 2);
   geo.rotateX(-Math.PI / 2); geo.translate((d.W * T) / 2, WATER_Y, (d.H * T) / 2);
-  if (NEW_LOOK && g) { if (pad > 0) watchWaterPast(d); const m = new THREE.Mesh(geo, newWater(d, g)); m.receiveShadow = true; m.name = 'water'; return m; }
+  if (NEW_LOOK && g) { if (pad > 0) watchWaterPast(d); const m = new THREE.Mesh(geo, yield* newWater(d, g)); m.receiveShadow = true; m.name = 'water'; return m; }
   // moving waves: bands of lighter and darker water drifting with the current, and small sparkling crests
   const mat = new THREE.MeshLambertMaterial({ color: 0x2f7a9a });
   mat.onBeforeCompile = sh => {
@@ -447,19 +449,19 @@ ${CLEAR ? `      {   // the clear look, close up: real rough ground instead of p
 
 /** The new look's sea and river: turquoise over the shallows by the shore, deep blue further out, a band of foam where
  *  the waves meet the land, small waves catching the sun, and the far water paling into the haze. */
-function newWater(d: PanjimData, g: Ground): THREE.MeshPhongMaterial {
+function* newWater(d: PanjimData, g: Ground): Generator<void, THREE.MeshPhongMaterial> {
   // how near the land is, from each tile (blurred out a few tiles): drives the shallows and the foam
   const { W, H } = g; let f = new Float32Array(W * H);
   for (let i = 0; i < W * H; i++) f[i] = g.wet[i] === 1 ? 0 : 1;
   for (let pass = 0; pass < 4; pass++) {
     const o = blurWeighted(f, W, H, [1, 1, 1]);   // the mean of the 3 x 3 round each tile, kept up on the land
     for (let i = 0; i < W * H; i++) o[i] = Math.max(f[i] * (g.wet[i] === 1 ? 0 : 1), o[i]);
-    f = o;
+    f = o; yield;
   }
   const data = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) data[i] = Math.round(Math.min(1, f[i]) * 255);
   const tex = new THREE.DataTexture(data, W, H, THREE.RedFormat); tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true;
   // exactly which tiles are water (for a lake map, where the land below the lake must stay dry)
-  const soft = landField(g), wd = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) wd[i] = Math.round((1 - soft[i]) * 255);   // the same smoothed shore as the ground's
+  yield; const soft = landField(g); yield; const wd = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) wd[i] = Math.round((1 - soft[i]) * 255);   // the same smoothed shore as the ground's
   const wetTex = new THREE.DataTexture(wd, W, H, THREE.RedFormat); wetTex.magFilter = wetTex.minFilter = THREE.LinearFilter; wetTex.needsUpdate = true;
   // the sea off a sandy beach (a few hundred metres out): where the waves come in in lines and break white, not along
   // the rivers' banks or under the rocky headlands
@@ -468,11 +470,11 @@ function newWater(d: PanjimData, g: Ground): THREE.MeshPhongMaterial {
   for (let pass = 0; pass < 2; pass++) {   // spread out to sea: a box blur 7 tiles wide, twice
     const m = spreadMax(bf, W, H, [-3, -1, 1, 3], [-3, -2, -1, 0, 1, 2, 3]), o = new Float32Array(W * H);   // the most beach 3 tiles round (every other column)
     for (let k = 0; k < W * H; k++) o[k] = m[k] * 0.85 + bf[k] * 0.15;
-    bf = o;
+    bf = o; yield;
   }
   const bd = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) bd[i] = Math.round(Math.min(1, bf[i]) * 255);
   const beachTex = new THREE.DataTexture(bd, W, H, THREE.RedFormat); beachTex.magFilter = beachTex.minFilter = THREE.LinearFilter; beachTex.needsUpdate = true;
-  const riverTex = riverness(g), shoreTex = shoreDistance(g, soft);
+  yield; const riverTex = riverness(g); yield; const shoreTex = shoreDistance(g, soft); yield;
   // sea walls standing in the surf (the bastion of Fort Aguada), too narrow for the 20 m tiles: their edges, one by one
   const aw = aguadaWalls(d), walls = Array.from({ length: WALLS }, () => new THREE.Vector4()), wallAt = new THREE.Vector3(0, 0, 0);
   if (aw && aw.ring.length <= WALLS) { aw.ring.forEach((p, i) => { const q = aw.ring[(i + 1) % aw.ring.length]; walls[i].set(p[0], p[1], q[0], q[1]); }); const r = aw.ring.reduce((m, p) => Math.max(m, Math.hypot(p[0] - aw.x, p[1] - aw.z)), 0); wallAt.set(aw.x, aw.z, r + 60); }

@@ -83,11 +83,17 @@ float joint(vec2 q, float w, vec2 px) { vec2 f = min(fract(q), 1.0 - fract(q)), 
   return m;
 }
 
+/** Which half metres are taken, in tiles of 32 m (one set of them all grew to hundreds of thousands, and each time it outgrew itself a frame stood still 45 ms). */
+class Marks {
+  private tiles = new Map<number, Uint8Array>();
+  has(x: number, z: number) { const i = Math.floor(x * 2), j = Math.floor(z * 2), t = this.tiles.get((i >> 6) * 65536 + (j >> 6)); return !!t && t[(i & 63) * 64 + (j & 63)] === 1; }
+  add(x: number, z: number) { const i = Math.floor(x * 2), j = Math.floor(z * 2), k = (i >> 6) * 65536 + (j >> 6); let t = this.tiles.get(k); if (!t) this.tiles.set(k, t = new Uint8Array(4096)); t[(i & 63) * 64 + (j & 63)] = 1; }
+}
 export class Plots {
   readonly group = new THREE.Group();
   readonly lazy = new LazyChunks();
   /** Every cell's houses, and the ground already taken by a plot (half-metre cells). */
-  private taken = new Set<number>();
+  private taken = new Marks();
   private roads = new Map<number, Seg[]>();
   private plots = new Map<number, Plot[]>();
   private by = new Map<number, Building[]>();
@@ -106,7 +112,7 @@ export class Plots {
     for (const k of by.keys()) this.lazy.add(k, (Math.floor(k / 4096) + 0.5) * PLOT_CELL, (k % 4096 + 0.5) * PLOT_CELL, () => this.make(k));
   }
   /** Open ground: no house, plot, street or water within r metres. */
-  private open(x: number, z: number, r: number) { if (this.wet(x, z) || this.kept(x, z) || this.bi.solid(x, z, r) || this.street(x, z) < r * 0.5) return false; for (const [i, j] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]]) if (this.taken.has(this.tk(x + i, z + j))) return false; return true; }
+  private open(x: number, z: number, r: number) { if (this.wet(x, z) || this.kept(x, z) || this.bi.solid(x, z, r) || this.street(x, z) < r * 0.5) return false; for (const [i, j] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]]) if (this.taken.has(x + i, z + j)) return false; return true; }
   private rk(x: number, z: number) { return Math.floor(x / 25) * 65536 + Math.floor(z / 25); }
   /** How far from the nearest pavement's outer edge (negative: on it), up to 20 m. */
   private street(x: number, z: number) {
@@ -117,7 +123,6 @@ export class Plots {
     }
     return best;
   }
-  private tk(x: number, z: number) { return Math.floor(x * 2) * 65536 + Math.floor(z * 2); }
 
   /** The house's plot: its box along its own walls, let out on each side until it meets the pavement, water, another plot, or half way to a neighbour. */
   private lay(h: Building): Plot | null {
@@ -138,7 +143,7 @@ export class Plots {
       for (let k = 0.5; k <= most; k += 0.5) {
         for (let q = -half + 0.3; q <= half - 0.29 && !hit; q += Math.min(1.5, Math.max(0.5, half * 2 - 0.6))) {
           const [x, z] = along ? at(sg * (from + k), q) : at(q, sg * (from + k));
-          if (this.street(x, z) < 0.15 || this.wet(x, z)) hit = 1; else if (this.taken.has(this.tk(x, z))) hit = 3; else if (k > 0.6 && !inPoly(p, x, z) && this.bi.solid(x, z, 0.3)) hit = 2;
+          if (this.street(x, z) < 0.15 || this.wet(x, z)) hit = 1; else if (this.taken.has(x, z)) hit = 3; else if (k > 0.6 && !inPoly(p, x, z) && this.bi.solid(x, z, 0.3)) hit = 2;
         }
         if (hit) break; m = k;
       }
@@ -147,11 +152,11 @@ export class Plots {
     }
     // the corners, let out both ways, may still run into something: draw the longer sides in until they are clear
     for (let tries = 0; tries < 24; tries++) {
-      let bad = -1; for (const [i, j] of [[0, 2], [0, 3], [1, 2], [1, 3]]) { const [x, z] = at(e[i], e[j]); if (this.street(x, z) < 0.05 || this.wet(x, z) || this.taken.has(this.tk(x, z)) || (!inPoly(p, x, z) && this.bi.solid(x, z, 0.2))) { bad = Math.abs(e[i]) - a > Math.abs(e[j]) - b ? i : j; break; } }
+      let bad = -1; for (const [i, j] of [[0, 2], [0, 3], [1, 2], [1, 3]]) { const [x, z] = at(e[i], e[j]); if (this.street(x, z) < 0.05 || this.wet(x, z) || this.taken.has(x, z) || (!inPoly(p, x, z) && this.bi.solid(x, z, 0.2))) { bad = Math.abs(e[i]) - a > Math.abs(e[j]) - b ? i : j; break; } }
       if (bad < 0) break; const lim = bad < 2 ? a : b; if (Math.abs(e[bad]) <= lim + 0.4) break; e[bad] -= Math.sign(e[bad]) * 0.5;
     }
     const room = [-e[0] - a, e[1] - a, -e[2] - b, e[3] - b];
-    for (let s = e[0]; s <= e[1]; s += 0.45) for (let t = e[2]; t <= e[3]; t += 0.45) { const [x, z] = at(s, t); this.taken.add(this.tk(x, z)); }
+    for (let s = e[0]; s <= e[1]; s += 0.45) for (let t = e[2]; t <= e[3]; t += 0.45) { const [x, z] = at(s, t); this.taken.add(x, z); }
     let front = -1, fd = 6; for (let k = 0; k < 4; k++) if (near[k] < fd && room[k] > 0.8) { fd = near[k]; front = k; }
     return { h, cx, cz, ux, uz, s0: e[0], s1: e[1], t0: e[2], t1: e[3], a, b, front, room: Math.max(...room), seed };
   }
@@ -171,19 +176,19 @@ export class Plots {
         if (rnd() < 0.45 && this.open(mx, mz, 3)) trees.push([mx, mz, 0.5 + rnd() * 0.55, 0, rnd()]);
         for (let k = 0; k < n; k++) { const x = mx + (rnd() - 0.5) * spread * 2, z = mz + (rnd() - 0.5) * spread * 2; if (this.open(x, z, 0.6)) (rnd() < 0.55 ? bushes : lows).push([x, z, 0.7 + rnd() * 1.1, rnd() < 0.7 ? 0x4a6630 : hex, rnd()]); } if (due()) yield; } }
     const cell = new THREE.Group(); cell.userData.at = [(Math.floor(key / 4096) + 0.5) * PLOT_CELL, (key % 4096 + 0.5) * PLOT_CELL]; void g;
-    if (G.I.length) { const m = new THREE.Mesh(G.build(), this.groundMat); m.receiveShadow = true; m.renderOrder = 1; cell.add(m); }
+    if (G.I.length) { const m = new THREE.Mesh(G.build(), this.groundMat); m.receiveShadow = true; m.renderOrder = 1; cell.add(m); yield; }
     if (S.I.length) { const m = new THREE.Mesh(S.build(), this.wallMat); m.castShadow = m.receiveShadow = true; cell.add(m); }
     yield;
     const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), U = new THREE.Vector3(0, 1, 0), cl = new THREE.Color();
     for (const [geo, l] of [[this.shrub, bushes], [this.low, lows]] as const) if (l.length) {
       const im = new THREE.InstancedMesh(geo, this.leafMat, l.length);
       l.forEach(([x, z, s, hex, r], i) => { M.compose(new THREE.Vector3(x, this.g.heightAt(x, z), z), Q.setFromAxisAngle(U, r * 6.28), new THREE.Vector3(s, s * (0.8 + r * 0.4), s)); im.setMatrixAt(i, M); im.setColorAt(i, cl.set(hex)); });
-      im.castShadow = im.receiveShadow = true; im.computeBoundingSphere(); cell.add(im);
+      im.name = 'shrub'; yield; im.castShadow = im.receiveShadow = true; im.computeBoundingSphere(); cell.add(im); yield;
     }
     yield;
     for (const [n, geo] of this.kinds().entries()) { const l = trees.filter((_, i) => i % 3 === n); if (!l.length) continue;
       const im = new THREE.InstancedMesh(geo, this.leafMat, l.length); l.forEach(([x, z, s, , r], i) => { M.compose(new THREE.Vector3(x, this.g.heightAt(x, z), z), Q.setFromAxisAngle(U, r * 6.28), new THREE.Vector3(s, s, s)); im.setMatrixAt(i, M); im.setColorAt(i, cl.setScalar(0.85 + r * 0.3)); });
-      im.castShadow = im.receiveShadow = true; im.computeBoundingSphere(); cell.add(im); }
+      im.castShadow = im.receiveShadow = true; im.computeBoundingSphere(); cell.add(im); yield; }
     this.group.add(cell);
   }
 
@@ -336,9 +341,9 @@ export class Plots {
   }
 
   /** Every frame: build the nearest waiting square a little, and show the squares round the view. */
-  near(x: number, z: number, r: number, budget = 2.5) {
-    this.lazy.ensureOne(x, z, r + 60, budget);
-    for (const c of this.group.children) { const [cx, cz] = c.userData.at as [number, number]; c.visible = Math.hypot(cx - x, cz - z) < r + 70; }
+  near(x: number, z: number, r: number, budget = 2.5, air = false) {
+    if (budget > 0) this.lazy.ensureOne(x, z, r + 60, budget);
+    for (const c of this.group.children) { const [cx, cz] = c.userData.at as [number, number]; const q = Math.hypot(cx - x, cz - z); c.visible = q < r + 70; if (c.visible) { const sh = !air || q < 90; if (c.userData.sh !== sh) { c.userData.sh = sh; for (const m of c.children) if (m.name === 'shrub') m.castShadow = sh; } } }   // (from the air a shrub's own shadow, two hundred metres down, is not seen; they were the most of the shadow pass)
   }
 }
 void T;

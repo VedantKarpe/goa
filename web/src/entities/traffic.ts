@@ -1,6 +1,7 @@
 // Traffic on Panjim's real streets: cars, motorcycle pilots and Kadamba buses keep left, turn at junctions, queue
 // behind each other, slow for potholes and for the child. Walk into a moving one and there is an accident; stand
 // beside one and press F to take a lift, F again to get down.
+import { FAST } from '../world/look'; import { roughFar } from '../world/rough';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Network } from '../world/network';
@@ -59,6 +60,7 @@ export class Traffic {
   constructor(private net: Network, private g: Ground, public count = 42) {
     this.group.name = 'traffic';
     this.mids = net.edges.map((E, e) => { const m = E.line[Math.floor(E.line.length / 2)]; return { e, x: m[0], z: m[1] }; });
+    for (const m of this.mids) { const k = Math.floor(m.x / 160) * 65536 + Math.floor(m.z / 160), l = this.squares.get(k); if (l) l.push(m); else this.squares.set(k, [m]); }
     for (const m of this.mids) { this.box[0] = Math.min(this.box[0], m.x); this.box[1] = Math.min(this.box[1], m.z); this.box[2] = Math.max(this.box[2], m.x); this.box[3] = Math.max(this.box[3], m.z); }
     // potholes: dark patches on a few streets (vehicles slow down for them)
     const potGeo = new THREE.CircleGeometry(1.4, 10).rotateX(-Math.PI / 2), potMat = new THREE.MeshLambertMaterial({ color: 0x1e1c1a, polygonOffset: true, polygonOffsetFactor: -4 });
@@ -70,27 +72,32 @@ export class Traffic {
     }
   }
 
+  private squares = new Map<number, { e: number; x: number; z: number }[]>();   // the roads' middles by 160 m square
   private spawn(cx: number, cz: number, far: boolean): boolean {
     if (cx < this.box[0] - 320 || cz < this.box[1] - 320 || cx > this.box[2] + 320 || cz > this.box[3] + 320) return false;   // (each look was every street in town, four times a frame)
-    // a road's middle in the ring round the child, picked at random: counted, then found again, with no list made (this
-    // runs up to four times a frame while the roads are short of cars, over every road in town: the list and Math.hypot
-    // were half the game's garbage in Corlim, 18 Dec 2026)
-    const lo = far ? 180 * 180 : -1, hi = far ? 320 * 320 : 300 * 300, ms = this.mids;
+    // a road's middle in the ring round the child, picked at random from the 160 m squares near them: counted, then found
+    // again, with no list made (this runs up to four times a frame while the roads are short of cars; looking over every
+    // road in town took 6 ms of each frame in Panjim, 24 Dec 2026)
+    const lo = far ? 180 * 180 : -1, R = far ? 320 : 300, hi = R * R, G = 160, x0 = Math.floor((cx - R) / G), x1 = Math.floor((cx + R) / G), z0 = Math.floor((cz - R) / G), z1 = Math.floor((cz + R) / G);
     const ok = (m: { x: number; z: number }) => { const dx = m.x - cx, dz = m.z - cz, d2 = dx * dx + dz * dz; return d2 > lo && d2 < hi; };
-    let n = 0; for (let i = 0; i < ms.length; i++) if (ok(ms[i])) n++;
+    let n = 0; for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) { const l = this.squares.get(i * 65536 + j); if (l) for (let k = 0; k < l.length; k++) if (ok(l[k])) n++; }
     if (!n) return false;
-    let pick = Math.floor(this.rnd() * n), m = ms[0];
-    for (let i = 0; i < ms.length; i++) if (ok(ms[i]) && pick-- === 0) { m = ms[i]; break; }
+    let pick = Math.floor(this.rnd() * n), m: { e: number; x: number; z: number } | null = null;
+    for (let i = x0; i <= x1 && !m; i++) for (let j = z0; j <= z1 && !m; j++) { const l = this.squares.get(i * 65536 + j); if (l) for (let k = 0; k < l.length; k++) if (ok(l[k]) && pick-- === 0) { m = l[k]; break; } }
+    if (!m) return false;
     const E = this.net.edges[m.e];
     const r = this.rnd(), kind: Kind = E.width < 9 ? (r < 0.6 ? 'pilot' : 'car') : r < 0.12 ? 'bus' : r < 0.5 ? 'pilot' : 'car';
     const e = E.oneWay || this.rnd() < 0.5 ? m.e : ~m.e;
     const vmax = (kind === 'pilot' ? 30 : kind === 'bus' ? 13 : 18) * (E.width < 9 ? 0.75 : 1) * (0.85 + this.rnd() * 0.3);   // pilots zoom; buses lumber
-    const obj = makeVehicle(kind, this.rnd); this.group.add(obj);
-    this.list.push({ kind, obj, e, s: this.rnd() * E.len, v: vmax * 0.6, vmax, len: kind === 'bus' ? 17 : kind === 'car' ? 7.5 : 3.2, x: 0, z: 0, hx: 1, hz: 0, honk: 0 });
+    let at = this.rnd() * E.len; { const p = this.net.at(e, at); if (Math.hypot(p.x - cx, p.z - cz) > 400) at = E.len / 2; }   // (put down past 420 m it was taken away the next frame, and another one made, for ever)
+    const spare = FAST ? this.spare[kind].pop() : undefined, obj = spare ?? makeVehicle(kind, this.rnd); this.group.add(obj); if (FAST && !spare) roughFar(obj, 0.09, 45);
+    this.list.push({ kind, obj, e, s: at, v: vmax * 0.6, vmax, len: kind === 'bus' ? 17 : kind === 'car' ? 7.5 : 3.2, x: 0, z: 0, hx: 1, hz: 0, honk: 0 });
     return true;
   }
 
-  private remove(v: Vehicle) { this.group.remove(v.obj); this.list.splice(this.list.indexOf(v), 1); }
+  /** Vehicles left behind, driven back in further on: flying over a town made and threw away several a second. */
+  private spare: Record<Kind, THREE.Group[]> = { pilot: [], bus: [], car: [] };
+  private remove(v: Vehicle) { this.group.remove(v.obj); this.list.splice(this.list.indexOf(v), 1); if (FAST && this.spare[v.kind].length < 10) this.spare[v.kind].push(v.obj); }
 
   /** The vehicle within reach of (x, z), for taking a lift. */
   nearbyFor(x: number, z: number): Vehicle | null {
@@ -106,7 +113,8 @@ export class Traffic {
     // (after a try that found nowhere, wait half a second: trying four times every frame, each a look over every road in
     // town, never stopped where the roads round the child were full or out of reach)
     this.spawnWait -= dt;
-    if (this.spawnWait <= 0) for (let k = 0; k < 4 && this.list.length < this.count; k++) if (!this.spawn(cx, cz, this.list.length > this.count / 2 && this.list.length > 0)) { this.spawnWait = 0.5; break; }
+    if (this.spawnWait <= 0) for (let k = 0; k < (FAST ? 1 : 4) && this.list.length < this.count; k++) if (!this.spawn(cx, cz, this.list.length > this.count / 2 && this.list.length > 0)) { this.spawnWait = 0.5; break; }
+    if (FAST && this.spawnWait <= 0 && this.list.length > this.count / 3) this.spawnWait = 0.12;   // (the last ones come in one by one)
     let hit: { kx: number; kz: number } | null = null;
     for (const v of [...this.list]) {
       if (v !== this.riding && Math.hypot(v.x - cx, v.z - cz) > 420 && v.x !== 0) { this.remove(v); continue; }

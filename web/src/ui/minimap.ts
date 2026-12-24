@@ -11,7 +11,10 @@ const COL: Record<string, string> = { G: '#5c7a40', F: '#3d6b38', M: '#2a4a30', 
 
 /** A map's picture at S pixels a tile: the ground, water, houses and every road at its width (the minimap's own piece,
  *  and each block of the neighbouring pieces as it loads, so the map is as sharp there as here). */
-export function paintMap(cv: HTMLCanvasElement, d: PanjimData, S: number) {
+export function paintMap(cv: HTMLCanvasElement, d: PanjimData, S: number) { const it = paintSteps(cv, d, S); while (!it.next().done); }
+/** The same in small steps, for a block that comes in while you play. */
+export function* paintSteps(cv: HTMLCanvasElement, d: PanjimData, S: number): Generator<void, void> {
+  let n = 0;
   cv.width = d.W * S; cv.height = d.H * S;
   const c = cv.getContext('2d')!;
   // the ground: one pixel a tile, then scaled up sharp (a fillRect per tile took half a second on a big piece)
@@ -20,12 +23,12 @@ export function paintMap(cv: HTMLCanvasElement, d: PanjimData, S: number) {
     const ch = row[x]; let v = rgb.get(ch); if (!v) rgb.set(ch, v = hex(COL[ch] ?? '#5c7a40'));
     const o = (y * d.W + x) * 4; px.data[o] = v[0]; px.data[o + 1] = v[1]; px.data[o + 2] = v[2]; px.data[o + 3] = 255;
   } }
-  const tiles = document.createElement('canvas'); tiles.width = d.W; tiles.height = d.H; tiles.getContext('2d')!.putImageData(px, 0, 0);
+  const tiles = document.createElement('canvas'); tiles.width = d.W; tiles.height = d.H; tiles.getContext('2d')!.putImageData(px, 0, 0); yield;
   c.imageSmoothingEnabled = false; c.drawImage(tiles, 0, 0, d.W * S, d.H * S); c.imageSmoothingEnabled = true;
   c.fillStyle = '#2b6a8a'; for (const f of d.water) { c.beginPath(); pts(f).forEach(([x, y], i) => i ? c.lineTo(x * S, y * S) : c.moveTo(x * S, y * S)); c.fill(); }
-  c.fillStyle = '#c9b89a'; for (const [f] of d.b) { c.beginPath(); pts(f).forEach(([x, y], i) => i ? c.lineTo(x * S, y * S) : c.moveTo(x * S, y * S)); c.fill(); }
+  c.fillStyle = '#c9b89a'; for (const [f] of d.b) { if (++n % 300 === 0) yield; c.beginPath(); pts(f).forEach(([x, y], i) => i ? c.lineTo(x * S, y * S) : c.moveTo(x * S, y * S)); c.fill(); }
   c.strokeStyle = '#ece4cf'; c.lineCap = 'round';
-  for (const [f, w] of d.r) { c.lineWidth = Math.max(1, w * 1.5 / T * S); c.beginPath(); pts(f).forEach(([x, y], i) => i ? c.lineTo(x * S, y * S) : c.moveTo(x * S, y * S)); c.stroke(); }
+  yield; for (const [f, w] of d.r) { if (++n % 150 === 0) yield; c.lineWidth = Math.max(1, w * 1.5 / T * S); c.beginPath(); pts(f).forEach(([x, y], i) => i ? c.lineTo(x * S, y * S) : c.moveTo(x * S, y * S)); c.stroke(); }
 }
 
 export class Minimap {

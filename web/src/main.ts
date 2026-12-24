@@ -2,7 +2,7 @@
 // townspeople, the day and its street lights, tasks from people, the minimap with fog of war.
 import * as THREE from 'three';
 import './world/shadowDepth';   // (first: each kind of mesh its own shadow material, before anything is made)
-import { CLEAR, STREET_DETAIL, detailView, QUALITY, saveQuality } from './world/look';
+import { CLEAR, FAST, STREET_DETAIL, detailView, viewUp, QUALITY, saveQuality } from './world/look'; import { cullView, drawShown, shadePass } from './world/cull'; import { placeShown } from './world/place'; import { room } from './world/slice'; import { Pace } from './world/pace';
 import { loadPanjim, T, pieceKey } from './world/data';
 import { showLoader, loaderStep, loaderBar, hideLoader } from './ui/loader';
 import { buildTerrain, groundShade, buildWater, buildStreams, waterTime, ringFade, satHooks } from './world/terrain';
@@ -110,7 +110,7 @@ async function start() {
   const app = document.getElementById('app')!;
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   // draw at least 1.5x the screen's pixels (2x on phones) so edges come out smooth
-  const basePR = LIGHT ? Math.min(1.5, devicePixelRatio) : Math.min(2, Math.max(1.5, devicePixelRatio));   // phones: a quarter of the pixels of 2x (they were getting hot)
+  const basePR = FAST ? Math.min(2, Math.max(1.25, devicePixelRatio)) : LIGHT ? Math.min(1.5, devicePixelRatio) : Math.min(2, Math.max(1.5, devicePixelRatio));   // phones: a quarter of the pixels of 2x (they were getting hot)
   renderer.setPixelRatio(basePR);
   let pixelMode = location.search.includes('pixel');   // ?pixel only: the button and the saved choice are gone (17 Dec 2026)
   const pixelPR = () => Math.min(1, 360 / Math.max(1, app.clientHeight));   // about 360 pixels from top to bottom, whatever the screen
@@ -214,7 +214,7 @@ async function start() {
   const inPiece = (x: number, z: number) => x >= 0 && z >= 0 && x < d.W * T && z < d.H * T;
   await loaderStep(88, 'Parking the cars, waking up the people…');
 
-  const child = new Child(); scene.add(child.obj);
+  const child = new Child(); scene.add(child.obj, child.hand);
   const move = new Movement(g, bi, si);
   if (nbrs) move.beyond = nbrs;   // the next pieces of Goa are walked on as this one is: no edge, no loading (one Goa)
   /** The ground's height anywhere: this piece, or the rest of Goa streamed in round it. */
@@ -812,7 +812,7 @@ async function start() {
     obs.moving.push(() => lives.flatMap(w => w.ready ? w.traffic.list.flatMap(v => carCircles(v.x + w.ox, v.z + w.oz, Math.atan2(v.hz, v.hx), v.len, R[v.kind] ?? 0.6, v)) : []));
     obs.moving.push(() => drive.list.flatMap(c => carCircles(c.x, c.z, c.h, 7, 1.4, c)));
     obs.moving.push(() => lives.flatMap(w => w.ready ? w.cows.list.map(c => ({ x: c.x + w.ox, z: c.z + w.oz, r: 1 })) : []));
-    if (nbrs) { nbrs.onBlock = (t, _k, all) => { warm(renderer, all, rig.camera, scene, look.clipPlanes); obs.addFrom(t, 0.5); }; nbrs.onDrop = t => obs.forget(t); }   // the trunks on the next pieces of Goa too (forgotten again when the block is dropped)
+    if (nbrs) { nbrs.onBlock = (t, _k, all) => { const w = warm(renderer, all, rig.camera, scene, look.clipPlanes); if (FAST) void w.finally(() => requestAnimationFrame(() => { if (all.parent) obs.addFrom(t, 0.5); })); else obs.addFrom(t, 0.5); }; nbrs.onDrop = t => obs.forget(t); }   // the trunks on the next pieces of Goa too (forgotten again when the block is dropped)
     move.obs = obs; move.alive = c => !(c.tag && typeof c.tag === 'object' && 'start' in (c.tag as object)) || (c.tag as { mesh: unknown }).mesh !== null;   // a kerb car driven away is gone
   }
   void railReady.then(() => { warm(renderer, rail.group, rig.camera, scene, look.clipPlanes); warmMaterials(renderer, (rail as unknown as { mats: THREE.Material[] }).mats, rig.camera, scene, look.clipPlanes); });   // (the tracks come a little later, a stretch at a time as you near it: theirs too)
@@ -872,7 +872,7 @@ async function start() {
     if (!making) return;
     const t0 = performance.now();
     for (;;) {
-      const t1 = performance.now(), r = making.it.next(), dt = performance.now() - t1; making.steps++; making.worst = Math.max(making.worst, dt); if (dt > 40 && lifeStats.slow.length < 30) lifeStats.slow.push([lifeStage.now, Math.round(dt)]); lifeStats.worst = Math.max(lifeStats.worst, dt);
+      const t1 = performance.now(); const r = making.it.next(), dt = performance.now() - t1; making.steps++; making.worst = Math.max(making.worst, dt); if (dt > 40 && lifeStats.slow.length < 30) lifeStats.slow.push([lifeStage.now, Math.round(dt)]); lifeStats.worst = Math.max(lifeStats.worst, dt);
       if (r.done) {
         const w = r.value; scene.add(w.group); hookWorld(w);
         lives.push(w); lifeStats.made.push({ key: w.key, town: w.name, ms: Math.round(performance.now() - making.t0), worst: Math.round(making.worst), steps: making.steps });
@@ -911,7 +911,11 @@ async function start() {
   };
   // (a distance without Math.hypot, which makes garbage on every call: these loops run over thousands of things a frame)
   const hyp = (a: number, b: number, c = 0) => Math.sqrt(a * a + b * b + c * c);
-  const frame = (dt: number) => {
+  const cells = { n: -1, at: new Float64Array(0), was: new Uint8Array(0) };   // the squares of trees: where each is, and whether it was in reach
+  const was = { x: 0, z: 0, dx: 0, dz: 0 }; let behind = false, aheadN = 0;   // (which way the plane goes; whether squares in reach still wait to be built)
+  let ownWork = 0, buildT = 0;   // ms a frame: the game's work without the building of what comes into view, and that building
+  const frame = (dt: number) => { const f0 = performance.now(); buildT = room.used = 0; room.at = f0; const save = FAST && !PACE && f0 - startedAt > 4000, share = Math.max(plane.flying ? 4 : 2.5, 22 - ownWork); room.credit = save ? Math.min(share, room.credit + share) : 1; room.ms = save ? Math.max(0.6, room.credit) : Infinity; step(dt); ownWork += (performance.now() - f0 - buildT - room.used - ownWork) * 0.1; if (save) room.credit = Math.max(-60, room.credit - buildT - room.used); };
+  const step = (dt: number) => {
     if (title) rig.turn(dt * 0.07);   // the start screen: the camera circles slowly
     photo.update(dt); rain.update(dt, rig.camera.position); look.wet += ((rain.on ? 1 : 0) - look.wet) * Math.min(1, dt * 0.5); day.wet = look.wet;
     const night = day.night;
@@ -1136,8 +1140,9 @@ async function start() {
     sun.position.set(px + Math.cos(sa) * 260, py + sh * 260, pz + 80); sun.target.position.set(px, py, pz);
     if (lampLight) { day.useMap(); lampLight.update(day.dark, px, pz, () => day.litLamps().map(p => new THREE.Vector3(p.x + ox, p.y, p.z + oz)), day.litKey + ox + ',' + oz); }
     if (CLEAR) { const s = goaSun(day.min); sun.position.set(px + s.x * 330, py + s.y * 330, pz + s.z * 330); { const lit = 1 - day.dark; sun.intensity *= 1 + 0.75 * lit; hemi.intensity *= 1 - 0.38 * lit; } }   // where the sun really stands over Goa: in December low in the south even at noon, long shadows all day
-    plots?.near(px, pz, plane.flying && plane.above > 350 ? 60 : PACE ? 160 : 300);
-    if (STREET_DETAIL) detailView.high = rig.camera.position.y - py > 45;   // (the pilot's detail reaches out to the edge of the high view)
+    plots?.near(px, pz, plane.flying && plane.above > 350 ? 60 : PACE ? 160 : FAST && plane.flying ? 200 : 300, room.credit > 0 && !(plane.flying && behind) ? 2.5 : 0, FAST && plane.flying);
+    viewUp.on = rig.camera.position.y - py > 45; viewUp.far = plane.flying || (viewUp.on && rig.tilt < 0.42);   // (looking down on the town, the top of the picture is still well under the horizon)
+    if (STREET_DETAIL) detailView.high = viewUp.on;   // (the pilot's detail reaches out to the edge of the high view)
     if (STREET_DETAIL) { const want = rig.span < 45 ? 70 : rig.span < 130 && !detailView.high ? 110 : SHADOW_FAR, sc = sun.shadow.camera; if (CLEAR) { sun.shadow.normalBias = want / 2048 * 1.7; sun.shadow.bias = -0.0003; }   // (a texel or so: at the old 1.4 m a shadow stood clear of what cast it, and small things had none)
       if (sc.right !== want) { sc.left = sc.bottom = -want; sc.right = sc.top = want; sc.updateProjectionMatrix(); renderer.shadowMap.needsUpdate = true; } }   // the close-up pilot: close in, the shadow map spent on the nearest 70 m (twice as sharp); the high view, the nearest 110 m
     if (day.dark > 0.5 && moon.up > 0) { const md = moon.dir; sun.position.set(px + md.x * 260, py + Math.max(0.6, md.y) * 260, pz + md.z * 260); }   // at night the light is the moon's, from where it is
@@ -1197,7 +1202,7 @@ async function start() {
       for (const w of lives) if (w.ready) w.areaMgr.refresh(px - w.ox, pz - w.oz);
       lifeTick();   // the next piece's living layer: made as you near it, handed over once you are well inside, dropped far behind
       const far = cullFar, near = 320;
-      cullInstances(LIGHT ? 380 : 520); map.loadedR = far; for (const w of lives) if (w !== W0 && w.ready) w.cullInstances(px - w.ox, pz - w.oz, LIGHT ? 380 : 520);
+      cullInstances(LIGHT ? 380 : 520); if (FAST) day.thinHeads(px, pz, 520); map.loadedR = far; for (const w of lives) if (w !== W0 && w.ready) w.cullInstances(px - w.ox, pz - w.oz, LIGHT ? 380 : 520);
       lazyFar = far;   // the squares coming into view are built a few at a time, every frame (below)
       cullChunks(blds.group, px, pz, far); lodBuildings(blds.group, rig.camera.position.x, rig.camera.position.y, rig.camera.position.z); for (const sq of roads.group.children) cullChunks(sq, px, pz, far + 640);   // (road squares are 1200 m across, 850 m from middle to corner: at the houses' margin a street went while its near end was still in view, its cars left driving on grass; flying, a road square is built before the houses round it)
       nbrs?.lodBuildings(rig.camera.position);   // houses: near, every porch and tank; far, the light version
@@ -1226,7 +1231,12 @@ async function start() {
       const camP = rig.camera.position, farOff = (x: number, z: number) => hyp(x - camP.x, z - camP.z, camP.y * 0.4) > 450 + 170;   // (a square's middle; 170: half a square) past this, the trees' far kind
       const fine = (x: number, z: number) => hyp(x - bx, z - bz) < (LIGHT ? 240 : 320) || hyp(x - px, z - pz) < (LIGHT ? 180 : 260);
       const groundReady = terrain.userData.ready as (x: number, z: number, half: number) => boolean;   // (trees wait for their ground)
-      for (const m of treeGroup.children) { const c = m.userData.cell as [number, number] | undefined; if (!c) continue; m.visible = hyp(c[0] - tcx, c[1] - tcz) < treeR + 170 && groundReady(c[0], c[1], 119); const lod = m.userData.lod as THREE.BufferGeometry[] | undefined; if (lod && m.visible) { const f = fine(c[0], c[1]); (m as THREE.Mesh).geometry = f ? lod[1] : farOff(c[0], c[1]) ? lod[2] ?? lod[0] : lod[0]; m.castShadow = f; } }   // (only the near trees cast shadows: the rest were half the frame's triangles again in the shadow pass)
+      // (where each square is, kept in a list: to ask forty thousand squares one by one was a 10 ms frame, three times a second. Only
+      // those in reach, or shown the last time, are looked at; the ground is asked once for all the kinds of tree on a square)
+      const tk = treeGroup.children; if (cells.n !== tk.length) { cells.n = tk.length; cells.at = new Float64Array(tk.length * 2).fill(NaN); cells.was = new Uint8Array(tk.length).fill(1); tk.forEach((m, i) => { const c = m.userData.cell as [number, number] | undefined; if (c) { cells.at[i * 2] = c[0]; cells.at[i * 2 + 1] = c[1]; } }); }
+      const treeR2 = treeR + 170; let gx = NaN, gz = NaN, gr = false;
+      for (let i = 0; i < tk.length; i++) { const cx = cells.at[i * 2], cz = cells.at[i * 2 + 1]; if (cx !== cx) continue; const inR = Math.abs(cx - tcx) < treeR2 && hyp(cx - tcx, cz - tcz) < treeR2; if (!inR && !cells.was[i]) continue;
+        if (inR && (cx !== gx || cz !== gz)) { gx = cx; gz = cz; gr = groundReady(cx, cz, 119); } const c = [cx, cz], m = tk[i]; m.visible = inR && gr; cells.was[i] = inR ? 1 : 0; const lod = m.userData.lod as THREE.BufferGeometry[] | undefined; if (lod && m.visible) { const f = fine(c[0], c[1]); (m as THREE.Mesh).geometry = f ? lod[1] : farOff(c[0], c[1]) ? lod[2] ?? lod[0] : lod[0]; m.castShadow = f; } }   // (only the near trees cast shadows: the rest were half the frame's triangles again in the shadow pass)
       // far off, the simple canopies: from just inside where the full trees end, out to the haze (none above 500 m: the overview)
       const farTree = plane.flying && plane.above > 500 ? 0 : far;
       farTrees.eye.value.set(tcx, tcz); farTrees.near.value = treeR; farTrees.band.value = LIGHT ? 90 : 130; farTrees.clear.value = !plane.flying && rig.span < 260 && jungleHere(px, pz) ? camP.distanceTo(new THREE.Vector3(px, g.groundAt(px, pz), pz)) : 0;   // the graphics card folds away the canopies nearer than this
@@ -1241,19 +1251,27 @@ async function start() {
     }
     // the squares of houses and ground coming into view: one at a time, nearest first, while the frame has time (phones:
     // one a frame; a burst of them every few frames, tens of milliseconds each on a phone, was the lag)
-    if (!(PACE && map.busy)) { const t0 = performance.now(), early = performance.now() - startedAt < 4000, budget = PACE ? (early ? 6 : 0) : early ? 14 : plane.flying ? 7 : 4, slice = PACE ? 3 : 4;   // (a square is built a slice of a few ms at a time; phones one slice a frame: several were the stutter flying over a town; in the first seconds more, for the squares left out of the start)
+    if (!(PACE && map.busy)) { const t0 = performance.now(), early = performance.now() - startedAt < 4000, most = PACE ? (early ? 6 : 0) : early ? 14 : plane.flying ? (FAST ? 6 : 7) : 4, budget = PACE ? most : Math.max(1.5, Math.min(most, room.ms)), used0 = room.used, slice = PACE ? 3 : Math.min(4, budget);   // (a square is built a slice of a few ms at a time; phones one slice a frame: several were the stutter flying over a town; in the first seconds more, for the squares left out of the start)
       // whichever square is nearest the child, here or past this piece's edge (the ground a little ahead of the houses)
-      const list = [{ lz: terrain.userData.lazy as LazyChunks, x: px, z: pz, r: lazyFar + 600, bias: 150, shade: groundShade.at }, { lz: blds.lazy, x: px, z: pz, r: lazyFar + 300, bias: 0, shade: groundShade.at }, { lz: roads.lazy, x: px, z: pz, r: lazyFar + 850, bias: plane.flying ? 700 : 120, shade: groundShade.at }, ...lives.filter(w => w.ready).map(w => ({ lz: w.crowd.lazy, x: px - w.ox, z: pz - w.oz, r: w.crowd.buildR, bias: -60, shade: groundShade.at })), ...(nbrs?.waiting() ?? [])];
+      // flying, what lies ahead comes first: the land behind the plane is out of sight before it is built. On foot, with nothing left
+      // to build round you, the squares farther out are made in the spare time, so the town is there when you take off
+      const air = FAST && !PACE && plane.flying; if (air) { const v = Math.hypot(px - was.x, pz - was.z); if (v > 0.05 && v < 60) { was.dx += ((px - was.x) / v - was.dx) * 0.1; was.dz += ((pz - was.z) / v - was.dz) * 0.1; } } was.x = px; was.z = pz;
+      const ax = px + (air ? was.dx * 260 : 0), az = pz + (air ? was.dz * 260 : 0), spare = FAST && !PACE && !plane.flying && !behind && !early, more = spare && ownWork < 20 && aheadN++ % 3 === 0 ? Math.max(0, 1250 - lazyFar) : 0;   // (one frame in three, and not where the frame is full already)
+      const list = [{ lz: terrain.userData.lazy as LazyChunks, x: ax, z: az, r: lazyFar + 600 + more, bias: 150, shade: groundShade.at }, { lz: blds.lazy, x: ax, z: az, r: lazyFar + 300 + more, bias: 0, shade: groundShade.at }, { lz: roads.lazy, x: ax, z: az, r: lazyFar + 850 + more, bias: plane.flying ? 700 : 120, shade: groundShade.at }, ...lives.filter(w => w.ready).map(w => ({ lz: w.crowd.lazy, x: px - w.ox, z: pz - w.oz, r: w.crowd.buildR, bias: -60, shade: groundShade.at })), ...(nbrs?.waiting() ?? [])];
+      behind = false;
       for (;;) {
         let best = null as (typeof list)[number] | null, bd = Infinity;
         for (const c of list) { const dd = c.lz.nearest(c.x, c.z, c.r) - c.bias; if (dd < bd) { bd = dd; best = c; } }
-        if (!best) break;
+        if (best && (bd + best.bias < lazyFar + 300)) behind = true;   // (still something in reach to build)
+        if (!best || (room.credit <= 0 && (plane.flying || bd + best.bias > 150))) break;   // (overspent: only what the child is about to stand on)
         const prev = groundShade.at; groundShade.at = best.shade; best.lz.ensureOne(best.x, best.z, best.r, slice); groundShade.at = prev;
-        if (performance.now() - t0 >= budget) break;
+        if (performance.now() - t0 >= budget || (more && !behind)) break;
       }
-      lifeStep(PACE ? 3 : 5); }   // (and a slice of the next piece's living layer, when one is being made)
+      if (room.credit > 0 && !(air && behind)) lifeStep(PACE ? 3 : Math.min(5, Math.max(1.5, room.ms))); buildT = performance.now() - t0; room.used = used0; }   // (and a slice of the next piece's living layer, when one is being made)
     if (horizon) { const c = rig.camera.position, over = c.y - horizon.userData.heightAt(c.x, c.z); look.farNear = 60 + 1400 * Math.max(0, Math.min(1, (260 - over) / 200)) * Math.max(0, Math.min(1, (g.groundAt(px, pz) - 40) / 60)); }   // (down in a valley of the Ghats the far land's coarse hills would hang over the camera)
-    if (!(PACE && map.busy && ++mapSkip % 8)) look.render();   // (a phone: while the big map moves, the town behind it is drawn only now and then)
+    child.carry();
+    if (FAST) cullView(scene, rig.camera, px, pz, sun.shadow.camera.right, dt);   // (only what is in sight, or throws a shadow into it)
+    if (!(PACE && map.busy && ++mapSkip % 8)) { if (FAST) drawShown(treeGroup, () => look.render()); else look.render(); }   // (a phone: while the big map moves, the town behind it is drawn only now and then)
     // the things you can tap, a few times a second
     bubT -= dt;
     if (bubT <= 0) {
@@ -1312,7 +1330,8 @@ async function start() {
   };
   (window as unknown as { rkFrame: (dt: number) => void }).rkFrame = frame;   // for tests: run one frame by hand
   // adaptive resolution: draw fewer pixels when frames run slow, more when there is room, so it stays smooth
-  let pr = renderer.getPixelRatio(), slow = 0, fast = 0;
+  let pr = renderer.getPixelRatio(), slow = 0, fast = 0, odd = false;
+  const pace = FAST && !PACE && !pixelMode ? new Pace(renderer, look) : null; if (FAST) { placeShown(scene); shadePass(renderer, scene); }
   const maxPR = LIGHT ? Math.min(1.75, devicePixelRatio) : Math.min(2, Math.max(1.5, devicePixelRatio)), minPR = LIGHT ? 1.25 : Math.min(1.25, devicePixelRatio);   // never so low it looks blurry
   // phones: 30 frames a second is smooth enough here and runs the GPU half as hard (they were getting hot)
   let fxMade = !above.on, wasUp = false, acc = 0, still = 0, shadowT = 0, lastPx = 0, lastPz = 0;
@@ -1330,10 +1349,14 @@ async function start() {
     const dt = PACE ? acc : clock.getDelta(); acc = 0;
     if (above.on !== wasUp) { wasUp = above.on; look.rest(wasUp); if (!LIGHT) { renderer.setPixelRatio(wasUp ? Math.min(pr, Math.max(1, devicePixelRatio * 0.8)) : pr); resize(); } slow = fast = 0; }   // (from above: fewer pixels, for a smooth slide over the town)
     for (const w of lives) for (const o of w.group.children) if (o.children[0]?.name === 'street detail') o.children[0].visible = !above.high;
-    if (!PACE) { const high = CLEAR && detailView.high; renderer.shadowMap.autoUpdate = !above.on && !high; if ((above.on || high) && (shadowT -= dt) <= 0) { shadowT = above.on ? 0.25 : 0.12; renderer.shadowMap.needsUpdate = true; } }   // (from above the shadows hardly move: four times a second)
+    if (!PACE) { const high = CLEAR && detailView.high; renderer.shadowMap.autoUpdate = !above.on && !high; if ((above.on || high) && (shadowT -= dt) <= 0) { shadowT = above.on ? 0.25 : 0.12; renderer.shadowMap.needsUpdate = true; }
+      if (FAST && !above.on && !high) { renderer.shadowMap.autoUpdate = false; if (odd = !odd) renderer.shadowMap.needsUpdate = true; } }   // (from above the shadows hardly move: four times a second; in the street, every other frame)
     // one bad frame must not stop the game: three.js asks for the next frame only after this one returns, so a single
     // error (a phone short of memory, a rare case somewhere) froze everything, the minimap too, for good
+    const t0 = performance.now(); pace?.open();
     try { frame(Math.min(0.05, dt)); above.drawn(); } catch (e) { frameError(e); }
+    pace?.close();
+    if (pace) { if (!above.on) pace.tick(dt, performance.now() - t0); return; }   // (30 frames a second at least: world/pace.ts)
     if (dt > (PACE ? 1 / 22 : 1 / 28)) { slow++; fast = 0; } else if (dt < (PACE ? 1 / 29 : 1 / 57)) { fast++; slow = 0; }
     if (slow > 60 && !above.on && look.degrade()) slow = 0;   // too slow: first drop an effect, then draw fewer pixels
     if (pixelMode || above.on) { slow = fast = 0; return; }   // pixel-art mode has its own fixed resolution

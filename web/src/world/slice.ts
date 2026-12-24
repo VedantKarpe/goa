@@ -4,12 +4,16 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 // A clock for the stepped builders (the next piece of Goa is made a few milliseconds a frame while you play): `due()`
 // is true once `ms` have gone since the builder last started again, and the builder then yields. A single long step
 // was a held frame on the way into a big town (18 Dec 2026: Corlim's streets, 40-60 ms a step).
+export const room = { ms: Infinity, used: 0, credit: 0, at: 0 };   // (at: when this frame started: a builder that rests of its own accord was charged for the whole frames between)   // (credit: what is saved up; a single step can overrun its frame, and the next frames then build nothing until it is paid back)
+// (ms: what this frame has left for building, shared by all the builders (each with 3 ms of its own, five at work at once made 15); main.ts sets it as each frame starts)
 export function slicer(ms = 3): () => boolean {
   let t = performance.now(), resumed = false;
   return () => {
     const now = performance.now();
     if (resumed) { resumed = false; t = now; return false; }   // (the first look after a yield: the clock starts again)
-    if (now - t < ms) return false;
+    if (room.at > t) t = room.at;
+    if (now - t < Math.min(ms, room.ms)) return false;
+    room.used += now - t; room.ms = Math.max(0.6, room.ms - (now - t));
     resumed = true; return true;
   };
 }

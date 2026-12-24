@@ -1,6 +1,7 @@
 // The game's look (soft, painterly, warm Goan light); ?look=old still shows the old cartoon one. The new look: filmic colour, a real sky the sun moves across, soft contact shadows in the
 // corners (ambient occlusion), a gentle glow on bright lamps at night, and no hard cel bands or ink outlines.
 import * as THREE from 'three';
+import './noise'; import './quickLight';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 
 // The haze, as it really is over Goa: thick close by, then hardly thicker for tens of kilometres, so the far hills
@@ -22,12 +23,24 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
  *  hand-painted city-builder. One full-screen pass, nine taps. */
 const PaintShader = {
   uniforms: { tDiffuse: { value: null }, px: { value: new THREE.Vector2(1, 1) }, ink: { value: 0.7 }, levels: { value: 0 }, lo: { value: 0.14 }, hi: { value: 0.38 }, sat: { value: 0.78 },
-    tint: { value: new THREE.Vector3(0.95, 0.94, 0.86) }, lift: { value: new THREE.Vector3(0.07, 0.065, 0.045) }, con: { value: 0 }, vig: { value: 0 } },
+    tint: { value: new THREE.Vector3(0.95, 0.94, 0.86) }, lift: { value: new THREE.Vector3(0.07, 0.065, 0.045) }, con: { value: 0 }, vig: { value: 0 }, up: { value: 0 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 px; uniform float ink; uniform float levels; uniform float lo; uniform float hi; uniform float sat; uniform vec3 tint; uniform vec3 lift; uniform float con; uniform float vig; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 px; uniform float ink; uniform float levels; uniform float lo; uniform float hi; uniform float sat; uniform vec3 tint; uniform vec3 lift; uniform float con; uniform float vig; uniform float up; varying vec2 vUv;
     float L(vec2 o){ return dot(texture2D(tDiffuse, vUv + o * px).rgb, vec3(.299, .587, .114)); }
+    /** From the drawn size up to the screen's: a Catmull-Rom curve through the pixels and a touch of sharpening, never brighter
+        or darker than what is there (plain stretching looks soft). */
+    vec3 UP(){
+      vec2 p = vUv / px, m = floor(p - 0.5) + 0.5, f = p - m, w0 = f * (-0.5 + f * (1. - 0.5 * f)), w1 = 1. + f * f * (-2.5 + 1.5 * f), w2 = f * (0.5 + f * (2. - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f), w12 = w1 + w2;
+      vec2 a = (m - 1.) * px, b = (m + w2 / w12) * px, d = (m + 2.) * px;
+      vec3 C = texture2D(tDiffuse, b).rgb, l = texture2D(tDiffuse, vec2(a.x, b.y)).rgb, r = texture2D(tDiffuse, vec2(d.x, b.y)).rgb, u = texture2D(tDiffuse, vec2(b.x, a.y)).rgb, v = texture2D(tDiffuse, vec2(b.x, d.y)).rgb;
+      float k = w12.x * w12.y, kl = w0.x * w12.y, kr = w3.x * w12.y, ku = w12.x * w0.y, kv = w12.x * w3.y;
+      vec3 o = (C * k + l * kl + r * kr + u * ku + v * kv) / (k + kl + kr + ku + kv);
+      vec3 A = texture2D(tDiffuse, vUv + vec2(px.x, 0.)).rgb, B = texture2D(tDiffuse, vUv - vec2(px.x, 0.)).rgb, D = texture2D(tDiffuse, vUv + vec2(0., px.y)).rgb, E = texture2D(tDiffuse, vUv - vec2(0., px.y)).rgb;
+      vec3 lo = min(C, min(min(A, B), min(D, E))), hi = max(C, max(max(A, B), max(D, E)));
+      return clamp(o + (o - (A + B + D + E) * 0.25) * 0.35, lo, hi);
+    }
     void main(){
-      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      vec3 c = up > 0. ? UP() : texture2D(tDiffuse, vUv).rgb;
       float edge = 0.;
       if (ink > 0.) {   // (the realistic look draws no lines: it skips the eight extra taps)
         float a = L(vec2(-1., -1.)), b = L(vec2(0., -1.)), d = L(vec2(1., -1.)), e = L(vec2(-1., 0.)), f = L(vec2(1., 0.)), g = L(vec2(-1., 1.)), h = L(vec2(0., 1.)), i = L(vec2(1., 1.));
@@ -103,6 +116,10 @@ export const STREET_DETAIL = QUALITY === 'high';
 /** (the pilot) Is the camera up high (the reel's view, 45 m or more over the child)? main.ts sets it every frame; the
  *  detail is then drawn out to the edge of that view instead of only near the child. */
 export const detailView = { high: false };
+/** The faster drawing (24 December 2026, 30 frames a second everywhere): the same picture for less work. ?speed=old draws as before, to compare. */
+export const FAST = REAL && !LIGHT && !q.includes('speed=old');
+/** Is the camera well up over the child (45 m or more)? main.ts sets it every frame, at every detail setting. */
+export const viewUp = { on: false, far: false };   // far: from there, does the far land show?
 
 export class Look {
   sky: Sky | null = null;
@@ -171,6 +188,7 @@ export class Look {
     }
     this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.35, 0.6, 0.92);
     this.bloom.enabled = !LIGHT;   // phones: no glow (five extra passes over the screen)
+    if (FAST) { const b = this.bloom, size = b.setSize.bind(b); b.setSize = (w: number, h: number) => size(Math.round(w / 2), Math.round(h / 2)); }   // (the glow is a blur anyway: worked out at half the size)
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
     if (!q.includes('paint=off')) { this.paint = new ShaderPass(PaintShader); this.composer.addPass(this.paint); }
@@ -270,6 +288,10 @@ export class Look {
   setSize(w: number, h: number, pr: number) {
     if (!this.composer) return;
     this.size = [w, h, pr];
+    if (FAST) {   // up to 1.25 pixels a point, fewer when frames run slow (never under 0.7), sharpened up to the screen's
+      const full = Math.min(1.25, pr), r = Math.max(0.7, full * Math.sqrt(this.share)); this.composer.setPixelRatio(r); this.composer.setSize(w, h);
+      this.paint?.uniforms.px.value.set(1 / Math.floor(w * r), 1 / Math.floor(h * r)); if (this.paint) this.paint.uniforms.up.value = r < full - 0.01 ? 1 : 0; this.tilt?.uniforms.px.value.set(1 / (w * r), 1 / (h * r)); return;
+    }
     // phones have 2-3 pixels per point: drawing at 1 made them blurry. Phones (no occlusion pass) get up to 2, other
     // screens up to 1.25; frames running slow lower `scale`
     this.composer.setPixelRatio(Math.max(LIGHT ? 0 : Math.min(1, pr), Math.min(LIGHT ? 1.75 : 1.25, pr) * this.scale));   // a desktop never drops below its own pixels (blocky)
@@ -277,9 +299,28 @@ export class Look {
     { const r = Math.max(LIGHT ? 0 : Math.min(1, pr), Math.min(LIGHT ? 1.75 : 1.25, pr) * this.scale); this.paint?.uniforms.px.value.set(1 / (w * r), 1 / (h * r)); this.tilt?.uniforms.px.value.set(1 / (w * r), 1 / (h * r)); }
   }
 
+  private share = 1;            // of its pixels (FAST)
+  /** There is time to spare: give back what was given up, the last thing first. False: nothing was missing. */
+  improve(): boolean {
+    if (this.resting) return false;
+    if (this.share < 0.6) { this.share = this.share < 0.55 ? this.share + 0.1 : 0.61; this.setSize(...this.size); return true; }
+    if (this.bloom && !this.bloom.enabled) { this.bloom.enabled = true; return true; }
+    if (this.ao && !this.ao.enabled) { this.ao.enabled = true; return true; }
+    if (this.share < 1) { this.share = Math.min(1, this.share + 0.13); this.setSize(...this.size); return true; }
+    return false;
+  }
+  /** What is drawn now, for tests. */
+  get state() { return { share: this.share, ao: !!this.ao?.enabled, bloom: !!this.bloom?.enabled }; }
   /** Frames are running slow: give up the costliest effect still on (the occlusion first, then the glow). Returns false
    *  when there is nothing left to drop. */
   degrade(): boolean {
+    if (FAST) {
+      if (this.share > 0.62) { this.share -= 0.13; this.setSize(...this.size); return true; }   // a few pixels fewer before any effect goes
+      if (this.ao?.enabled) { this.ao.enabled = false; return true; }
+      if (this.bloom?.enabled) { this.bloom.enabled = false; return true; }
+      if (this.share > 0.4) { this.share -= 0.1; this.setSize(...this.size); return true; }
+      return false;
+    }
     if (this.ao?.enabled) { this.ao.enabled = false; return true; }
     if (this.bloom?.enabled) { this.bloom.enabled = false; return true; }
     if (this.composer && this.scale > (LIGHT ? 0.8 : 0.5)) { this.scale -= 0.1; this.setSize(...this.size); return true; }   // phones: never below 80% (it went blurry)
@@ -331,9 +372,39 @@ export class Look {
     this.dome.renderOrder = -10; this.dome.frustumCulled = false; far.add(this.dome);
     if (this.scene.background) { far.background = this.scene.background; this.scene.background = null; }
     if (this.composer && this.mainPass) {
-      this.composer.insertPass(new RenderPass(far, this.farCam), 0);
+      this.farPass = new RenderPass(far, this.farCam); this.composer.insertPass(this.farPass, 0);
       this.mainPass.clear = false; this.mainPass.clearDepth = true;
     }
+  }
+
+  private sceneRT: THREE.WebGLRenderTarget | null = null; private smooth = 4;
+  /** Only the game's own picture needs smooth edges: it gets a target of its own with 4x smoothing,
+   *  and the effects after it take turns between two plain ones (drawing each of them four times over showed nothing). */
+  private targets() {
+    const c = this.composer as unknown as { renderTarget1: THREE.WebGLRenderTarget; renderTarget2: THREE.WebGLRenderTarget; readBuffer: THREE.WebGLRenderTarget; writeBuffer: THREE.WebGLRenderTarget; swapBuffers: () => void };
+    const a = c.renderTarget1, b = c.renderTarget2;
+    if (!this.sceneRT) {
+      this.sceneRT = new THREE.WebGLRenderTarget(a.width, a.height, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(a.width, a.height) });
+      for (const t of [a, b]) { t.dispose(); t.depthTexture?.dispose(); t.depthTexture = null as unknown as THREE.DepthTexture; t.depthBuffer = false; }
+      c.swapBuffers = () => { const w = c.writeBuffer; c.writeBuffer = w === a ? b : a; c.readBuffer = w; };
+    }
+    for (const t of [a, b]) if (t.samples) { t.samples = 0; t.dispose(); }
+    const s = this.sceneRT, n = this.paint && this.paint.uniforms.levels.value > 0 ? 0 : this.smooth; if (s.samples !== n) { s.samples = n; s.dispose(); }
+    if (s.width !== a.width || s.height !== a.height) s.setSize(a.width, a.height);
+    c.readBuffer = s; c.writeBuffer = a;
+  }
+  private farPass: RenderPass | null = null; private farRT: THREE.WebGLRenderTarget | null = null;
+  /** Down in the streets the far land and the sky are nearly all behind houses, yet at full quality
+   *  they were two fifths of the frame: drawn first at half the size instead, and laid in as the backdrop. */
+  private backdrop() {
+    const low = !viewUp.far; if (!this.far || !this.farPass || !this.composer) return;
+    this.farPass.enabled = !low; if (this.mainPass) this.mainPass.clear = low;   // (three.js clears the depth alone before it turns to this pass's own picture: with no far pass before it, that cleared the wrong one)
+    if (!low) { this.scene.background = null; return; }
+    const r = this.renderer, t = (this.composer as unknown as { renderTarget1: THREE.WebGLRenderTarget }).renderTarget1, w = Math.max(1, t.width >> 1), h = Math.max(1, t.height >> 1);
+    this.farRT ??= new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType }); if (this.farRT.width !== w || this.farRT.height !== h) this.farRT.setSize(w, h);
+    const o = r.getRenderTarget(), nu = r.shadowMap.needsUpdate, au = r.shadowMap.autoUpdate, ac = r.autoClear; r.shadowMap.needsUpdate = r.shadowMap.autoUpdate = false; r.autoClear = true;
+    r.setRenderTarget(this.farRT); r.render(this.far, this.farCam); r.setRenderTarget(o); r.shadowMap.needsUpdate = nu; r.shadowMap.autoUpdate = au; r.autoClear = ac;
+    this.scene.background = this.farRT.texture;
   }
 
   render() {
@@ -342,6 +413,7 @@ export class Look {
       f.position.copy(c.position); f.quaternion.copy(c.quaternion); this.dome?.position.copy(c.position); f.fov = c.fov; f.aspect = c.aspect; f.near = this.farNear; f.far = 400000; f.updateProjectionMatrix(); f.updateMatrixWorld();   // (a nearer near-plane makes the far layers fight: flicker)
     }
     if (this.composer) {
+      if (FAST) { this.targets(); this.backdrop(); }
       if (this.ao && this.aoFromDepth) {   // the depth the game's pass draws into this frame (the composer's buffers take turns)
         const t = (this.composer as unknown as { readBuffer: THREE.WebGLRenderTarget }).readBuffer.depthTexture;
         if (t && t !== this.aoDepth) { this.aoDepth = t; this.ao.setGBuffer(t, undefined); }

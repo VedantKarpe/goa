@@ -45,23 +45,32 @@ export class LampLight {
   /** Each frame: how dark it is, the view's middle, and the lamps that are lit. */
   update(dark: number, x: number, z: number, lamps: () => THREE.Vector3[], key: string) {
     const k = Math.max(0, Math.min(1, (dark - 0.3) / 0.35)); this.light.intensity = 2.7 * k; if (k === 0) return;
-    if (key !== this.key || !(Math.hypot(x - this.cx, z - this.cz) < 70)) { this.key = key; this.cx = Math.round(x / 4) * 4; this.cz = Math.round(z / 4) * 4; this.draw(lamps()); }
+    if (key !== this.key || !(Math.hypot(x - this.cx, z - this.cz) < 70)) {
+      // the new picture of the light is painted over a few frames, the old one shown until it is ready (in one go it held a frame 70 ms, every 70 m of a walk at night)
+      const first = !this.key || !(Math.hypot(x - this.cx, z - this.cz) < 200); if (key !== this.key) this.job = null; this.key = key;
+      if (!this.job) this.job = this.draw(lamps(), Math.round(x / 4) * 4, Math.round(z / 4) * 4);
+      if (first) while (!this.job.next().done);
+    }
+    if (this.job?.next().done !== false) this.job = null;
     this.light.position.set(this.cx, TOP, this.cz); this.light.target.position.set(this.cx, 0, this.cz + 0.01); this.light.target.updateMatrixWorld();
   }
 
-  private draw(lamps: THREE.Vector3[]) {
+  private job: Generator<void, void> | null = null;
+  private *draw(lamps: THREE.Vector3[], cx: number, cz: number): Generator<void, void> {
+    let t = performance.now(); const due = () => performance.now() - t > 2.5;
     const D = this.data, px = 2 * R / N; D.fill(0);
     const put = (x: number, z: number, top: number, r: number, cr: number, cg: number, cb: number) => {
-      const u = (x - this.cx + R) / px, v = (z - this.cz + R) / px, q = r / px; if (u < -q || v < -q || u > N + q || v > N + q) return;
+      const u = (x - cx + R) / px, v = (z - cz + R) / px, q = r / px; if (u < -q || v < -q || u > N + q || v > N + q) return;
       for (let j = Math.max(0, Math.ceil(v - q)); j <= Math.min(N - 1, v + q); j++) for (let i = Math.max(0, Math.ceil(u - q)); i <= Math.min(N - 1, u + q); i++) {
         const d2 = ((i + 0.5 - u) ** 2 + (j + 0.5 - v) ** 2) / (q * q); if (d2 >= 1) continue;
         const f = (1 - d2) * (1 - d2) / (1 + 7 * d2), o = (j * N + i) * 4; D[o] += cr * f; D[o + 1] += cg * f; D[o + 2] += cb * f; D[o + 3] = Math.max(D[o + 3], top);   // bright under the lamp, a long soft fall to nothing
       }
     };
-    for (const p of lamps) put(p.x, p.z, p.y, 28, 1.0, 0.64, 0.29);   // sodium-warm, as Panjim's streets are
-    for (let a = Math.floor((this.cx - R) / 80); a <= Math.floor((this.cx + R) / 80); a++) for (let b = Math.floor((this.cz - R) / 80); b <= Math.floor((this.cz + R) / 80); b++)
-      for (const [x, z, y, s, t] of this.cells.get(a * 4096 + b) ?? []) put(x, z, y, 7.5, s * 2, s * (t > 0.9 ? 1.9 : 1.35), s * (t > 0.9 ? 1.8 : 0.72));   // (a tubelight's white here and there)
-    const to = THREE.DataUtils.toHalfFloat, H = this.half; for (let i = 0; i < H.length; i += 4) { if (D[i] === 0 && D[i + 3] === 0) { H[i] = H[i + 1] = H[i + 2] = 0; H[i + 3] = 0x5800; continue; } H[i] = to(Math.min(3, D[i])); H[i + 1] = to(Math.min(3, D[i + 1])); H[i + 2] = to(Math.min(3, D[i + 2])); H[i + 3] = to(D[i + 3]); }
-    this.tex.needsUpdate = true;
+    for (const p of lamps) { put(p.x, p.z, p.y, 28, 1.0, 0.64, 0.29); if (due()) { yield; t = performance.now(); } }   // sodium-warm, as Panjim's streets are
+    for (let a = Math.floor((cx - R) / 80); a <= Math.floor((cx + R) / 80); a++) for (let b = Math.floor((cz - R) / 80); b <= Math.floor((cz + R) / 80); b++) {
+      if (due()) { yield; t = performance.now(); }
+      for (const [x, z, y, s, t] of this.cells.get(a * 4096 + b) ?? []) put(x, z, y, 7.5, s * 2, s * (t > 0.9 ? 1.9 : 1.35), s * (t > 0.9 ? 1.8 : 0.72)); }   // (a tubelight's white here and there)
+    const to = THREE.DataUtils.toHalfFloat, H = this.half; for (let i = 0; i < H.length; i += 4) { if ((i & 16383) === 0 && due()) { yield; t = performance.now(); } if (D[i] === 0 && D[i + 3] === 0) { H[i] = H[i + 1] = H[i + 2] = 0; H[i + 3] = 0x5800; continue; } H[i] = to(Math.min(3, D[i])); H[i + 1] = to(Math.min(3, D[i + 1])); H[i + 2] = to(Math.min(3, D[i + 2])); H[i + 3] = to(D[i + 3]); }
+    this.cx = cx; this.cz = cz; this.tex.needsUpdate = true;
   }
 }

@@ -7,11 +7,12 @@
 import { hasOwnModel, loadPatch } from './patch'; import { oldGoaSites, underSite } from '../areas/oldgoaSites'; import { siteSolids } from '../areas/siteSolids';
 import * as THREE from 'three';
 import { Ground, T, type PanjimData } from './data';
-import { buildTerrain, buildWater, buildStreams, groundShade } from './terrain';
+import { room } from './slice';
+import { buildTerrain, waterSteps, buildStreams, groundShade } from './terrain';
 import { roadSteps, StreetIndex } from './roads';
 import { buildingSteps, BuildingIndex, cullChunks, lodBuildings } from './buildings';
 import { treeSteps } from './trees';
-import { paintMap } from '../ui/minimap';
+import { paintSteps } from '../ui/minimap';
 import type { LazyChunks } from './lazy';
 
 export interface PieceInfo { key: string; r: number; c: number; name: string; W: number; H: number; centre: [number, number] }
@@ -41,11 +42,13 @@ const note = (step: string, t: number) => { const dt = performance.now() - t; nb
 const later = () => new Promise<void>(r => { let done = false; const go = () => { if (!done) { done = true; r(); } }; requestAnimationFrame(go); setTimeout(go, 120); });
 /** Run a stepped builder a few milliseconds at a time, letting the game draw its frames in between. */
 async function run<R>(it: Generator<void, R>, budget: number, step: string): Promise<R> {
-  let n = 0;
+  let n = 0, waited = 0;
   for (;;) {
-    const t = performance.now();
-    while (performance.now() - t < budget) { const t1 = performance.now(), r = it.next(), dt = performance.now() - t1; if (dt > 40 && nbStats.slow.length < 20) nbStats.slow.push([step, n, Math.round(dt)]); n++; if (r.done) { note(step, t); return r.value; } }
-    note(step, t); await later();
+    // (from the frame's one allowance for building, slice.ts; but never kept waiting more than four frames, or the land ahead of a plane would not come)
+    if (room.credit <= 0 && waited++ < 4) { await later(); continue; } waited = 0;
+    const t = performance.now(), most = Math.min(budget, Math.max(2, room.ms));
+    while (performance.now() - t < most) { const t1 = performance.now(), r = it.next(), dt = performance.now() - t1; if (dt > 40 && nbStats.slow.length < 20) nbStats.slow.push([step, n, Math.round(dt)]); n++; if (r.done) { note(step, t); return r.value; } }
+    note(step, t); room.credit -= performance.now() - t; await later();
   }
 }
 
@@ -53,8 +56,20 @@ async function run<R>(it: Generator<void, R>, budget: number, step: string): Pro
 type Prepared = { d: PanjimData; wet: Uint8Array; corner: Float32Array; error?: string };
 let worker: Worker | null = null, jobN = 0;
 const jobs = new Map<number, (m: Prepared) => void>();
+// what the worker sends is only unpacked when its `data` is looked at: a few milliseconds of it at a time, frames in between
+const post: MessageEvent[] = [], parts = new Map<number, Record<string, unknown[]>>();
+function readPost() {
+  const t0 = performance.now();
+  while (post.length && performance.now() - t0 < 3) {
+    const m = post.shift()!.data as Prepared & { id: number; k?: string; part?: unknown[] };
+    if (m.part) { let p = parts.get(m.id); if (!p) parts.set(m.id, p = {}); const l = p[m.k!] ??= []; for (const x of m.part) l.push(x); continue; }
+    const p = parts.get(m.id); parts.delete(m.id); if (p && m.d) Object.assign(m.d, p);
+    const f = jobs.get(m.id); jobs.delete(m.id); f?.(m);
+  }
+  if (post.length) setTimeout(readPost, 4);
+}
 export function prepare(url: string, x0: number, y0: number, x1: number, y1: number, whole = false) {
-  if (!worker) { worker = new Worker(new URL('./groundWorker.ts', import.meta.url), { type: 'module' }); worker.onmessage = e => { const f = jobs.get(e.data.id); jobs.delete(e.data.id); f?.(e.data); }; }
+  if (!worker) { worker = new Worker(new URL('./groundWorker.ts', import.meta.url), { type: 'module' }); worker.onmessage = e => { post.push(e); if (post.length === 1) setTimeout(readPost, 0); }; }
   const id = ++jobN; worker.postMessage({ id, url: new URL(url, location.href).href, x0, y0, x1, y1, whole });
   return new Promise<Prepared>(r => jobs.set(id, r));
 }
@@ -194,23 +209,22 @@ export class Neighbours {
       let t = performance.now();
       const d = m.d, g = Ground.from(d, m.wet, m.corner); note('ground', t);
       const budget = this.phone ? 3 : 6, roads = await run(roadSteps(d, g), budget, 'roads');
-      const si = new StreetIndex(roads.segs), og = oldGoaSites(d);
+      const si = new StreetIndex(roads.segs); const og = oldGoaSites(d);
       const plain = { ...d, b: d.b.filter(([f]) => { const ch = d.rows[Math.floor(f[1])]?.[Math.floor(f[0])]; return ch !== 'S' && ch !== 'B' && !hasOwnModel(d, f) && !underSite(og, f); }) };
       const blds = await run(buildingSteps(plain, g, roads.segs), budget, 'buildings');
-      const bi = new BuildingIndex([...blds.list, ...siteSolids(d, g)]);
+      const bi = new BuildingIndex([...blds.list, ...siteSolids(d, g)]); 
       const solid = (X: number, Z: number) => { const s = si.at(X, Z); return (!!s && s.deck === null) || bi.solid(X, Z, 9); };
       const shade = (X: number, Z: number) => bi.solid(X, Z, 3) ? 0.35 : bi.solid(X, Z, 6) ? 0.6 : bi.solid(X, Z, 10) ? 0.84 : 1;
       t = performance.now(); const prev = groundShade.at; groundShade.at = shade;
       const terrain = buildTerrain(d, g, solid, (X, Z) => si.surface(X, Z, g), { key: p.key, ox: i * BX * T, oz: j * BY * T, w: p.W * T, h: p.H * T });
       groundShade.at = prev; note('terrain', t); await later();
-      const water = buildWater(d, g, 0); water.position.y = -0.05;   // just under this piece's own sea where the two overlap
+      const water = await run(waterSteps(d, g, 0), budget, 'water');  water.position.y = -0.05;   // just under this piece's own sea where the two overlap
       const trees = await run(treeSteps(d, g, bi, si, blds.list, [p.c * PW + i * BX * T, -p.r * PH + j * BY * T]), budget, 'trees');   // (placed by where they are in Goa: the same trees as when you play that piece)
       const group = new THREE.Group(); group.name = 'block ' + key; group.position.set(ox, 0, oz);
       group.add(terrain, water, roads.group, blds.group, trees); if (d.streams?.length) group.add(buildStreams(d, g));
-      this.group.add(group);
-      const pic = document.createElement('canvas'); paintMap(pic, d, this.light ? 3 : 4); await later();   // its map picture, once
-      this.live.set(key, { key, group, ox, oz, w: d.W * T, h: d.H * T, g, terrain, roads: roads.group, blds, trees, shade, si, bi, places: d.places ?? [], pic });
-      this.onBlock(trees, key, group);
+      const pic = document.createElement('canvas'); await run(paintSteps(pic, d, this.light ? 3 : 4), budget, 'picture'); await later();   // its map picture, once
+      this.group.add(group); this.live.set(key, { key, group, ox, oz, w: d.W * T, h: d.H * T, g, terrain, roads: roads.group, blds, trees, shade, si, bi, places: d.places ?? [], pic });
+      this.onBlock(trees, key, group); 
     } catch (e) { console.warn('block', key, e); }
     this.loading = '';
   }

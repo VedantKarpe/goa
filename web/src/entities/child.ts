@@ -9,6 +9,11 @@ export class Child {
   readonly obj = new THREE.Group();
   private legL: THREE.Object3D; private legR: THREE.Object3D; private armL: THREE.Object3D;
   private lamp: THREE.SpotLight;
+  /** What holds the torch: goes where the child goes, but stays in the scene when the child is hidden (flying, driving, in a bus). How many
+   *  lamps there are is written into every shader: hiding this one had all of them made again, 0.4 seconds at each take-off. */
+  readonly hand = new THREE.Group();
+  /** Before the picture is drawn. */
+  carry() { this.hand.position.copy(this.obj.position); this.hand.quaternion.copy(this.obj.quaternion); this.hand.scale.copy(this.obj.scale); if (!this.obj.visible) this.lamp.intensity = 0; }
   private t = 0;
   heading = 0;
   private model: THREE.Object3D | null = null;                      // radians, 0 = facing +X (east)
@@ -37,7 +42,7 @@ export class Child {
     if (m) { body.visible = false; this.obj.add(m); this.model = m; }
     // the torch: a beam thrown forward and down from the child's hand
     this.lamp = new THREE.SpotLight(0xfff2d8, 0, 45, 0.45, 0.5, 1.4); this.lamp.position.set(0.39 * CHILD_SCALE, 0.54 * CHILD_SCALE, -0.21 * CHILD_SCALE);
-    this.lamp.target.position.set(14, -2, -0.21 * CHILD_SCALE); this.obj.add(this.lamp, this.lamp.target);
+    this.lamp.target.position.set(14, -2, -0.21 * CHILD_SCALE); this.hand.add(this.lamp, this.lamp.target);
   }
 
   /** Walk animation and facing; `speed` in m/s. */

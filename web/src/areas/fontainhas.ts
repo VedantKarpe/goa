@@ -3,7 +3,7 @@
 // white azulejo name plate. By St. Sebastian Chapel stands a white wayside cross. Uncle Agnelo sits out on his balcão:
 // talk to him and he sends you looking for one particular azulejo.
 import * as THREE from 'three';
-import { mergeStepped, slicer } from '../world/slice';
+import { mergeStepped, room, slicer } from '../world/slice';
 import type { Building } from '../world/buildings';
 import type { Seg } from '../world/roads';
 import { T, type Ground } from '../world/data';
@@ -31,7 +31,7 @@ export class Fontainhas {
   /** Still building the kit? */
   get building() { return this.steps !== null; }
   /** Each frame: build a little more of the kit, and show its squares near the child. */
-  near(px: number, pz: number) { if (this.steps && this.steps.next().done) this.steps = null; const R = STREET_DETAIL ? reach(SHOW) : SHOW; for (const c of this.kitCells) { const [x, z] = c.userData.at as [number, number]; c.visible = Math.hypot(x - px, z - pz) < R; } }   // (?detail=street: out to the edge of the high view)
+  near(px: number, pz: number) { if (this.steps && room.credit > 0 && this.steps.next().done) this.steps = null; const R = STREET_DETAIL ? reach(SHOW) : SHOW; for (const c of this.kitCells) { const [x, z] = c.userData.at as [number, number]; c.visible = Math.hypot(x - px, z - pz) < R; } }   // (?detail=street: out to the edge of the high view)
   private plates: { name: string; x: number; z: number; wall: string }[] = [];
   task: 'none' | 'seek' | 'done' = 'none';
   private target: { x: number; z: number; wall: string } | null = null;

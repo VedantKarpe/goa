@@ -4,6 +4,7 @@
 // you start on gets one at the start (main.ts); the next piece gets its own as you near its edge, made a slice at a time
 // while you play, in a group placed where that piece lies on the one Goa grid. Every system inside keeps working in its
 // own piece's metres, as it always has: main.ts turns the child's position into them (`ox`, `oz`).
+import { FAST } from './look';
 import * as THREE from 'three';
 import { T, Ground, type PanjimData } from './data';
 import { roadSteps, StreetIndex, type Seg } from './roads';
@@ -122,6 +123,7 @@ export class PieceWorld {
   /** The lamps and signals are instanced over the whole piece (thousands): draw only the ones near the child. */
   private cull: THREE.InstancedMesh[] | null = null; private cullAt: [number, number] = [-1e9, -1e9];
   cullInstances(px: number, pz: number, r: number) {
+    if (FAST) this.lamps.thinHeads(px, pz, r);
     if (Math.hypot(px - this.cullAt[0], pz - this.cullAt[1]) < 40) return; this.cullAt = [px, pz];
     if (!this.cull) { this.cull = []; for (const g of [this.lamps.lamps, this.signals.group]) g.traverse(o => { const m = o as THREE.InstancedMesh; if (m.isInstancedMesh && m.count > 400 && !m.instanceColor) this.cull!.push(m); }); }   // (lamp heads and glow pools are recoloured by index at dusk: left whole)
     for (const m of this.cull) {

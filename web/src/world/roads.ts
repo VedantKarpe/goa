@@ -162,17 +162,20 @@ const plazaSegs = new WeakMap<Seg[], Plaza[]>();
 const KERB_GAP = 0.3;   // between a carriageway's edge and the paving of the square beside it: the kerb stone
 const preps = new WeakMap<PanjimData, Prep>();
 function* prepSteps(d: PanjimData, g: Ground): Generator<void, Prep> {
-  const profiles = bridgeProfiles(d, g); yield;
+  const due = slicer(2), profiles = bridgeProfiles(d, g); yield;
   // squares and promenades: no road is drawn over one. A road running beside a square is as wide as the ground between
   // its middle line and the square's edge (Panjim's Church Square: its two one-way carriageways either side of the
   // promenade), and two halves of a road with a square between them are two roads, not one wide one.
   const plazas = plazasOf(d), cap = new Map<number, number>();
   if (plazas.length) for (let ri = 0; ri < d.r.length; ri++) {
-    if (ri % 200 === 199) yield;
+    if (due()) yield;
     const [f, w, fl] = d.r[ri]; if (fl & 9) continue;   // (bridges and Atal Setu keep theirs)
     const h = w * ROAD_K / 2, q = pts(f).map(([x, y]) => [x * T, y * T] as [number, number]); if (q.length < 2) continue;
+    // only the squares this road comes near (every road against every square was a second and a half of work, on the way into Panjim)
+    let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (const [x, z] of q) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+    const by = plazas.filter(p => x1 >= p.x0 - h && x0 <= p.x1 + h && z1 >= p.z0 - h && z0 <= p.z1 + h); if (!by.length) continue;
     const S = resample(q, 3), near: number[] = [];
-    for (const [x, z] of S) { let e = Infinity; for (const p of plazas) if (!inPlaza(p, x, z)) e = Math.min(e, plazaEdge(p, x, z, h)); if (e < h) near.push(e); }
+    for (const [x, z] of S) { let e = Infinity; for (const p of by) if (!inPlaza(p, x, z)) e = Math.min(e, plazaEdge(p, x, z, h)); if (e < h) near.push(e); }
     if (near.length >= Math.max(3, S.length * 0.3)) { near.sort((a, b) => a - b); cap.set(ri, Math.max(3, 2 * (near[Math.floor(near.length * 0.1)] - KERB_GAP))); }
   }
   const across = (x: number, z: number, nx: number, nz: number) => plazas.some(p => inPlaza(p, (x + nx) / 2, (z + nz) / 2));
@@ -180,7 +183,7 @@ function* prepSteps(d: PanjimData, g: Ground): Generator<void, Prep> {
   // road actually underneath keeps its markings: otherwise every road's dashes are painted across the others
   const C = 25, grid = new Map<number, [number, number, number, number, number, number][]>();
   for (let ri = 0; ri < d.r.length; ri++) {   // (a step every 60 roads: Panjim's block was one 150 ms step, flying in)
-    if (ri % 60 === 59) yield;
+    if (ri % 8 === 7 && due()) yield;
     const [f, w] = d.r[ri], q = pts(f).map(([x, y]) => [x * T, y * T]);
     for (let i = 1; i < q.length; i++) {
       const sg: [number, number, number, number, number, number] = [q[i - 1][0], q[i - 1][1], q[i][0], q[i][1], Math.min(w * ROAD_K, cap.get(ri) ?? Infinity) / 2, ri];
@@ -193,7 +196,7 @@ function* prepSteps(d: PanjimData, g: Ground): Generator<void, Prep> {
   // the two halves are sized to fit side by side, with a raised median between them.
   const pair = new Map<number, { D: number; side: number }>();
   let work = 0;   // (a step every so many points looked at, not every so many roads: a long main road is hundreds)
-  for (let i = 0; i < d.r.length; i++) { const [f, , fl, cl] = d.r[i]; if (i % 40 === 39 || work > 300) { work = 0; yield; }
+  for (let i = 0; i < d.r.length; i++) { const [f, , fl, cl] = d.r[i]; if (work > 40) { work = 0; if (due()) yield; }
     if (!(fl & 4) || cl > 7 || cl % 2 === 1 || (fl & 3)) continue;   // main roads only, not their slip roads
     const q = pts(f).map(([x, y]) => [x * T, y * T] as [number, number]); if (q.length < 2) continue;
     const S = resample(q, 20), Ds: number[] = []; let side = 0; work += S.length;

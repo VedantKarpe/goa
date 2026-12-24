@@ -6,8 +6,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { Ground, T, type PanjimData } from './data';
 import type { BuildingIndex, Building } from './buildings';
 import type { StreetIndex } from './roads';
-import { NEW_LOOK, REAL, CLEAR } from './look';
-import { leaves } from './leaves';
+import { NEW_LOOK, REAL, CLEAR, FAST } from './look';
+import { leaves } from './leaves'; import { slicer } from './slice';
 import { modelGeo, modelCards } from './models';
 import { seaDistance, BEACH_WIDTH } from './beachSand';
 import { hasCountry, saltAt, farmAt, saltScenery, saltHeapGeo, saltBunds } from './country';
@@ -48,7 +48,7 @@ function palmGeo(): THREE.BufferGeometry {
  *  rounded crown of several soft clumps. */
 /** (the attributes a clump has, for an empty stand-in) */
 let _c0: THREE.BufferGeometry | null = null;
-function clump0() { if (!_c0) { const f = FAR; FAR = false; _c0 = clump(1, 0, 0, 0, 0x336633); FAR = f; } return _c0; }
+function clump0() { if (!_c0) { const f = FAR, m = MID; FAR = MID = false; _c0 = clump(1, 0, 0, 0, 0x336633); FAR = f; MID = m; } return _c0; }
 /** A round crown clump, shaded light on top and darker underneath like a painted tree. */
 /** How finely the leaf clumps are made: 1 (eighty faces) or 0 (twenty, for the trees some way off on a phone). */
 let DET = 1;
@@ -58,12 +58,14 @@ function both(make: () => THREE.BufferGeometry): THREE.BufferGeometry {
   DET = 1; const hi = make();
   DET = 0; const lo = make();
   FAR = true; farN = 0; const far = make(); FAR = false; DET = 1;   // and a third, for trees some 450 m off and more
-  if (CLEAR) { FAR = LEAFY = true; farN = 0; lo.userData.wild = make(); FAR = LEAFY = false; }   // the same for a steep jungle seen from across a valley (Dudhsagar), with leaves on it: there the bare balls showed as green crystals
+  if (CLEAR) { FAR = LEAFY = true; farN = 0; lo.userData.wild = make(); FAR = LEAFY = false; if (FAST) { MID = true; farN = 0; lo.userData.mid = make(); MID = false; } }   // the same for a steep jungle seen from across a valley (Dudhsagar), with leaves on it: there the bare balls showed as green crystals
   lo.userData.hi = hi; lo.userData.far = far; return lo;
 }
 /** Making the far kind: only the first two clumps of a crown, a little larger (the same outline from far off, a
  *  quarter of the faces: full trees out to 700 m were most of what a phone drew over a town). */
 let FAR = false, LEAFY = false, farN = 0;
+/** Making the middle kind, for the woods from high up: five clumps of the crown, their leaves nearly as small as close by (world/cull.ts). */
+let MID = false;
 function emptyLike(g: THREE.BufferGeometry): THREE.BufferGeometry {
   const e = new THREE.BufferGeometry();
   for (const k of Object.keys(g.attributes)) e.setAttribute(k, new THREE.BufferAttribute(new Float32Array(0), (g.attributes[k] as THREE.BufferAttribute).itemSize));
@@ -75,6 +77,7 @@ const muted = (hex: number) => new THREE.Color(hex).offsetHSL(-0.012, -0.1, -0.0
 let bloomShare = 0;
 
 function clump(r: number, x: number, y: number, z: number, hex: number, sy = 0.94): THREE.BufferGeometry {
+  if (MID) return ++farN > 5 ? emptyLike(clump0()) : leaves(r * 1.1, x, y, z, muted(hex), Math.round(5.2 * r * r), 0.92, x * 3.1 + y * 7.7 + z * 5.3 + 1, sy, bloomShare, 0xd2472a);
   if (FAR && ++farN > 2) return emptyLike(clump0());
   if (FAR) r *= 1.3;
   if (CLEAR && DET && !FAR) return leaves(r, x, y, z, muted(hex), Math.round(26 * r * r * (sy < 0.8 ? 0.8 : 1)), 0.44, x * 3.1 + y * 7.7 + z * 5.3 + 1, sy, bloomShare, 0xd2472a);   // real leaf sprays close by
@@ -425,9 +428,9 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
   const jungle = jungleOf(d), onRoad = roadClear(d);
   let calls = 0; const country = hasCountry(d);
   const spots = function* (letter: string, per: number): Generator<void, [number, number][]> {
-    const out: [number, number][] = [], salt = 1000 + calls++;   // (the calls come in the same order every time)
+    const due = slicer(2), out: [number, number][] = [], salt = 1000 + calls++;   // (the calls come in the same order every time)
     for (let y = 0; y < d.H; y++) for (let x = 0; x < d.W; x++) {
-      if (x === 0 && y % 24 === 23) yield;
+      if (x === 0 && due()) yield;
       const own = d.rows[y][x], wild = !!jungle && (own === 'F' || own === 'G') && jungle((x + 0.5) * T, (y + 0.5) * T) > 0.5;   // the jungle round Dudhsagar and along its jeep road: a closed canopy, no coconut palms
       if (wild ? letter !== 'F' || per < 0.9 : own !== letter) continue;
       const rnd = stream(hash3(x + tx0, y + tz0, salt));   // this tile's own
@@ -619,5 +622,7 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
 
 /** The broadleaf trees of a yard, for the compounds (plots.ts): two mangoes' and jackfruits' greens and a yellowing one. */
 export function yardTrees(coarse: boolean): THREE.BufferGeometry[] {
-  DET = coarse ? 0 : 1; const k = [leafyGeo(0x55803a), mangoGeo(), leafyGeo(0x83903a)]; DET = 1; return k;
+  const make = (d: number) => { DET = d; const k = [leafyGeo(0x55803a), mangoGeo(), leafyGeo(0x83903a)]; DET = 1; return k; }, k = make(coarse ? 0 : 1);
+  if (!coarse) make(0).forEach((g, i) => { k[i].userData.simple = g; });   // (for their shade from high up: world/cull.ts)
+  return k;
 }

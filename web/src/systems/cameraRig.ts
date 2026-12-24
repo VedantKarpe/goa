@@ -65,6 +65,7 @@ export class CameraRig {
     this.tilt += (this.tiltTarget - this.tilt) * k;
     this.target.lerp(at, Math.min(1, dt * 8));
     const c = this.camera;
+    aspect = Math.max(0.2, aspect);   // (a window shrunk to nothing for a moment: the camera went infinitely far away and drawing threw an error)
     c.aspect = aspect;
     // distance so `span` metres fit across the screen at the child
     const d = (this.span / 2) / (Math.tan(THREE.MathUtils.degToRad(this.FOV) / 2) * aspect);

@@ -17,7 +17,7 @@ import { roofRise, type Building } from '../world/buildings';
 import { CLEAR } from '../world/look';
 import type { RoofRect } from '../world/roofs';
 import { BAY } from '../world/facade';
-import { slicer } from '../world/slice';
+import { room, slicer } from '../world/slice';
 import { Geo, PHONE, painted, reach, type StreetDetail } from './streetDetail';
 
 const CELL = 120;   // (big squares: few draw calls, and the high view sees far anyway)
@@ -37,7 +37,7 @@ export function buildHighDetail(d: PanjimData, g: Ground, houses: Building[], fr
   return {
     group,
     near(px, pz, build = true) {
-      if (!done && build) done = !!it.next().done;
+      if (!done && build && room.credit > 0) done = !!it.next().done;
       const R = reach(130) + CELL * 0.4;
       for (const c of groups) { const [x, z] = c.userData.at as [number, number]; c.visible = Math.hypot(x - px, z - pz) < R; }
     },

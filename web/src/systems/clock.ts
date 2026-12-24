@@ -145,6 +145,20 @@ export class Clock {
     this.lampsNow(cx, cz);
   }
 
+  private thin: { m: THREE.InstancedMesh; all: Float32Array; col: Float32Array; n: number; at: [number, number] }[] | null = null;
+  /** Draw only the lamp heads within `r` metres of (x, z): a district's were 600,000 triangles. At night, when they shine from afar, three times as far. */
+  thinHeads(x: number, z: number, r: number) {
+    if (!this.heads.instanceColor && !this.tubes.instanceColor) return;   // (not coloured yet)
+    this.thin ??= [this.heads, this.tubes].filter(m => m.count > 200 && m.instanceColor).map(m => ({ m, all: (m.instanceMatrix.array as Float32Array).slice(), col: (m.instanceColor!.array as Float32Array).slice(), n: m.count, at: [1e9, 1e9] as [number, number] }));
+    if (this.dark > 0.3) r *= 3;
+    for (const t of this.thin) {
+      if (Math.hypot(x - t.at[0], z - t.at[1]) < 40 && t.m.userData.r === r) continue; t.at = [x, z]; t.m.userData.r = r;
+      const M = t.m.instanceMatrix.array as Float32Array, C = t.m.instanceColor!.array as Float32Array; let k = 0;
+      for (let i = 0; i < t.n; i++) { const dx = t.all[i * 16 + 12] - x, dz = t.all[i * 16 + 14] - z; if (dx * dx + dz * dz < r * r) { M.set(t.all.subarray(i * 16, i * 16 + 16), k * 16); C.set(t.col.subarray(i * 3, i * 3 + 3), k * 3); k++; } }
+      t.m.count = k; t.m.instanceMatrix.needsUpdate = true; t.m.instanceColor!.needsUpdate = true;
+    }
+  }
+
   /** The street lights at this hour: lit or not, and the nearest few casting real light. */
   lampsNow(cx: number, cz: number) {
     const on = this.dark > (this.mapped ? 0.42 : 0.55);
@@ -154,7 +168,7 @@ export class Clock {
       this.shown = key;
       const c = new THREE.Color();
       const warm = new THREE.Color(0.55, 0.42, 0.24), off = new THREE.Color(0);
-      this.spotHead.forEach(([im, i], k) => { const lit = on && (!this.allowed || this.allowed.has(this.spotEdge[k])); c.set(lit ? (im === this.heads ? 0xfff2cc : 0xf2fbff) : 0x8a8a88); im!.setColorAt(i, c); this.glow?.setColorAt(k, lit ? warm : off); });
+      this.spotHead.forEach(([im, i], k) => { const lit = on && (!this.allowed || this.allowed.has(this.spotEdge[k])); c.set(lit ? (im === this.heads ? 0xfff2cc : 0xf2fbff) : 0x8a8a88); { const T = this.thin?.find(q => q.m === im); if (T) { T.col[i * 3] = c.r; T.col[i * 3 + 1] = c.g; T.col[i * 3 + 2] = c.b; T.at[0] = 1e9; } else im!.setColorAt(i, c); } this.glow?.setColorAt(k, lit ? warm : off); });
       if (this.glow) { this.glow.visible = on && !this.mapped; if (this.glow.instanceColor) this.glow.instanceColor.needsUpdate = true; }
       for (const im of [this.heads, this.tubes]) if (im.instanceColor) im.instanceColor.needsUpdate = true;
     }

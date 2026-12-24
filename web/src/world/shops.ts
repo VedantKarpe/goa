@@ -2,6 +2,7 @@
 // well-known places to eat a big board you can read from down the street. Walk near a shop and what it sells shows.
 // Never a real business's name: only what kind of shop it is.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { T, type PanjimData, type Ground } from './data';
 import type { Seg } from './roads';
 
@@ -96,10 +97,9 @@ export function buildLoveSign(x: number, y: number, z: number, ang: number): THR
     const side = new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide, color: 0xc8c8c8 });
     const front = new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.25 });
     // block letters: the same cut-out stacked in thin layers, the outer faces lit brighter
-    for (let k = 0; k <= 10; k++) {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(3, 3), k === 0 || k === 10 ? front : side);
-      m.position.set(px, 2.9, -0.4 + k * 0.08); m.castShadow = k === 5; o.add(m);
-    }
+    // (two draws a letter, not eleven: the sign was 56 of the 600 draws of every frame anywhere in town)
+    const layer = (k: number) => new THREE.PlaneGeometry(3, 3).translate(px, 2.9, -0.4 + k * 0.08);
+    const outer = new THREE.Mesh(mergeGeometries([layer(0), layer(10)])!, front), inner = new THREE.Mesh(mergeGeometries([1, 2, 3, 4, 5, 6, 7, 8, 9].map(layer))!, side); inner.castShadow = true; o.add(outer, inner);
   }
   const plinth = new THREE.Mesh(new THREE.BoxGeometry(13, 1.1, 2.2), new THREE.MeshLambertMaterial({ color: 0x8a8076 })); plinth.position.y = 0.55; plinth.castShadow = plinth.receiveShadow = true; o.add(plinth);
   o.position.set(x, y, z); o.rotation.y = ang; o.scale.setScalar(1.6);

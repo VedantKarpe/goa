@@ -17,7 +17,7 @@ import type { Building } from '../world/buildings';
 import { carParts } from '../entities/carBody';
 import { SPECS } from '../entities/cars';
 import { LIGHT, detailView } from '../world/look';
-import { slicer } from '../world/slice';
+import { room, slicer } from '../world/slice';
 
 export { STREET_DETAIL } from '../world/look';   // the pilot is behind a flag until it is approved: ?detail=street
 export const PHONE = LIGHT || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
@@ -223,7 +223,7 @@ export function buildStreetDetail(d: PanjimData, g: Ground, houses: Building[], 
   return {
     group,
     near(px, pz, build = true) {
-      if (!done && build) done = !!it.next().done;   // (built a few milliseconds a frame: in one go it held a frame 40 ms)
+      if (!done && build && room.credit > 0) done = !!it.next().done;   // (built a few milliseconds a frame: in one go it held a frame 40 ms)
       const R = reach(SHOW);
       for (const c of groups) { const [x, z] = c.userData.at as [number, number]; const dd = Math.hypot(x - px, z - pz); c.visible = Math.abs(x - px) < R + CELL / 2 && Math.abs(z - pz) < R + CELL / 2 && dd < R + CELL * 0.4; if (c.visible) for (const f of c.userData.fine as THREE.Object3D[]) f.visible = dd < SHOW + CELL * 0.4; }   // (the wires and name plates: near only, from up high the wires were a scribble)
     },
