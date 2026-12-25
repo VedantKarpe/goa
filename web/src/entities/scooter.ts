@@ -10,6 +10,7 @@ import { DESIGNS, ScooterModel, lighter, type Kind } from './scooters';
 import { parked } from './scooters/parked';
 
 const S = 1;                         // its real size, as everything is with the ride (world/lifeSize.ts)
+const EYE_TALL = new THREE.Vector3(-0.17, 0.05, 0);   // (upright: further back, for both mirrors)
 const EYE = new THREE.Vector3(-0.06, 0.02, 0);   // (a touch back from the rider's eyes, to have the hands in the picture)
 /** How each of them rides. `top`: m/s; `go`, `brake`: m/s2; `turn`: how readily it turns; `quick`: how fast it answers the bars. */
 interface Feel { top: number; go: number; brake: number; turn: number; quick: number }
@@ -43,19 +44,23 @@ export class Scooter {
   readonly model: ScooterModel; readonly seat = new THREE.Object3D(); private readonly R: number; readonly feel: Feel; private bar = 0;
 
   /** One of the four (entities/scooters); `weak`: cut less finely, for a weak phone. */
-  constructor(readonly kind: Kind, colour: string, weak: boolean) {
-    const d = weak ? lighter(kind) : DESIGNS[kind], hex = d.paints[colour] ?? Object.values(d.paints)[0], m = this.model = new ScooterModel(d, hex); this.R = d.wheels[0][1];
+  private hex: number;
+  constructor(readonly kind: Kind, colour: string, private weak: boolean) {
+    const d = weak ? lighter(kind) : DESIGNS[kind], hex = d.paints[colour] ?? Object.values(d.paints)[0], m = this.model = new ScooterModel(d, hex); this.R = d.wheels[0][1]; this.hex = hex;
     this.feel = FEEL[kind]; this.obj.name = 'ride vehicle'; this.obj.add(this.body); this.body.scale.setScalar(S); this.body.rotation.order = 'YXZ'; m.obj.traverse(o => { o.receiveShadow = false; }); this.body.add(m.obj, this.seat);   // (as the first one was: under the balconies' shade every colour went navy)
     this.seat.position.set(...d.seat);
     this.obj.add(blobs([new THREE.Matrix4().makeTranslation(0, 0.03, 0)]));
     // the mirrors: the street behind, and drops of rain on them and on the dial
-    const mm = this.glass = new THREE.MeshBasicMaterial({ map: behind(), side: THREE.DoubleSide });
-    m.glass.forEach((g, i) => { g.material = mm; Mirrors.lay(g.geometry, i === 1); g.geometry.computeBoundingBox(); const b = g.geometry.boundingBox!, w = wetGlass((b.max.z - b.min.z) * 0.47, (b.max.y - b.min.y) * 0.47, 1 + i * 2); w.rotation.y = -Math.PI / 2; w.position.set(b.min.x, (b.min.y + b.max.y) / 2, (b.min.z + b.max.z) / 2); g.add(w); });
+    this.glass = new THREE.MeshBasicMaterial({ map: behind(), side: THREE.DoubleSide });
+    this.dress(m.glass);
     m.dialObj.add(wetGlass(d.dial.w * 0.42, d.dial.h * 0.42, 1)); m.dialObj.traverse(o => { const q = (o as THREE.Mesh).material as THREE.MeshBasicMaterial | undefined; if (q?.isMeshBasicMaterial) this.plainFace.push([q, q.color.clone()]); });
     // from further off, the light shape it has at a kerb
     const l = this.light = new THREE.Group(), pk = parked(kind), a = new THREE.Mesh(pk.paint, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, color: hex })), b = new THREE.Mesh(pk.rest, parkedMat()); a.castShadow = b.castShadow = true; l.add(a, b); l.visible = false; this.body.add(l);
     this.obj.traverse(o => { o.userData.hasInk = true; });
   }
+  private dress(glass: THREE.Mesh[]) { const mm = this.glass; glass.forEach((g, i) => { g.material = mm; Mirrors.lay(g.geometry, i === 1); g.geometry.computeBoundingBox(); const b = g.geometry.boundingBox!, w = wetGlass((b.max.z - b.min.z) * 0.47, (b.max.y - b.min.y) * 0.47, 1 + i * 2); w.rotation.y = -Math.PI / 2; w.position.set(b.min.x, (b.min.y + b.max.y) / 2, (b.min.z + b.max.z) / 2); g.add(w); }); }
+  /** A phone held upright: the mirrors come in to where it can see them. */
+  private tall = false; private upright(on: boolean) { if (on === this.tall) return; this.tall = on; const g = this.model.upright(on, this.weak, this.hex); if (g) this.dress(g); }
   /** Standing: the full shape only for who is near enough to see it. */
   seen(d: number) { const far = !this.on && d > 14; this.light.visible = far; this.model.obj.visible = !far; }
 
@@ -105,9 +110,9 @@ export class Scooter {
     if (this.glass.map === back) this.glass.color.setRGB(1 - 0.58 * wet, 1 - 0.52 * wet, 1 - 0.46 * wet).multiplyScalar(1 - 0.85 * dark); else this.glass.color.setScalar(0.92);   // (the live picture has the hour and the weather in it)
     for (const [q, c0] of this.plainFace) q.color.copy(c0).multiplyScalar(1 - 0.35 * dark);
     this.look = Math.max(-1.9, Math.min(1.9, this.look + turn)); if (Math.abs(turn) < 1e-4) this.look *= Math.pow(0.12, dt);
-    const sp = Math.abs(this.v), k = sp / this.feel.top, tall = c.aspect < 0.8; this.obj.updateMatrixWorld(true);
+    const sp = Math.abs(this.v), k = sp / this.feel.top, tall = c.aspect < 0.8; this.upright(tall); this.obj.updateMatrixWorld(true);
     if (this.first) {
-      const e = this.body.localToWorld(new THREE.Vector3(...this.model.d.eye).add(EYE)), h = this.h + this.look, r = this.shake(sp); c.position.copy(e); c.position.y += r * 0.008;
+      const e = this.body.localToWorld(new THREE.Vector3(...this.model.d.eye).add(tall ? EYE_TALL : EYE)), h = this.h + this.look, r = this.shake(sp); c.position.copy(e); c.position.y += r * 0.008;
       // the head stays nearer upright than the scooter, turns into the bend, nods with the brakes
       const hd = h + this.yaw * 0.22, p = (tall ? -0.04 : -0.27) + this.pitch * 1.6 + r * 0.0022; c.up.set(0, 1, 0); c.lookAt(e.x + Math.cos(hd) * 10, c.position.y + Math.tan(p) * 10, e.z + Math.sin(hd) * 10); c.rotateZ(-this.lean * 0.5); c.near = 0.08;
       c.fov = (tall ? 78 : 66) + k * k * 7;

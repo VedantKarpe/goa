@@ -110,7 +110,10 @@ export const lens = (shape: [number, number][], at: V3, lean: number, deep: numb
 /** A mirror's place, its outline on the right side ([outward, up] from its middle), and how far it is turned in to the rider. */
 export interface Mirror { at: V3; shape: [number, number][]; yaw: number; tip: number }
 /** Puts something made at the origin, facing back, where a mirror is. */
-export const mirrorAt = (m: Mirror, s: 1 | -1) => new THREE.Matrix4().makeTranslation(m.at[0], m.at[1], m.at[2] * s).multiply(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0, -s * m.yaw, m.tip, 'YZX')));
+let folded = false;
+/** Runs `make` with the mirrors folded in: straight above their boots, a little higher, so that an upright phone's narrow view has them. */
+export const foldedIn = <T>(make: () => T): T => { folded = true; try { return make(); } finally { folded = false; } };
+export const mirrorAt = (m: Mirror, s: 1 | -1) => new THREE.Matrix4().makeTranslation(m.at[0] + (folded ? 0.05 : 0), m.at[1] + (folded ? 0.035 : 0), (folded ? 0.142 : m.at[2]) * s).multiply(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0, -s * m.yaw, m.tip, 'YZX')));
 /** Handlebar ends, each side: a ribbed grip from `inner` to `outer`; a long lever in front of it, `reach` ahead and `drop` below;
  *  and a flat-backed mirror on a stalk out of a rubber boot. */
 export function bars(o: { inner: V3; outer: V3; root: V3; boot: V3; mirror: Mirror; reach?: number; drop?: number; stalk?: number; lever?: number; collar?: number }): Part[] {

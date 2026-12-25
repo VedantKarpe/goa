@@ -1,7 +1,7 @@
 // Four scooters the town knows, each drawn in code and made only when asked for.
 import { buildDial, type Dial } from './dials';
 import * as THREE from 'three';
-import { detail, gloss, join, matt, mirrorAt, soft, type Mirror, type Part, type V3 } from './kit';
+import { detail, foldedIn, gloss, join, matt, mirrorAt, soft, type Mirror, type Part, type V3 } from './kit';
 import { activa } from './activa';
 import { chetak } from './chetak';
 import { dio } from './dio';
@@ -33,13 +33,24 @@ export class ScooterModel {
     const mat = this.material = o.material ?? (o.env ? gloss(o.env) : matt()), mesh = (p: Part[]) => { const m = new THREE.Mesh(join(p, paint), mat); m.receiveShadow = true; return m; };
     const [rx, ry] = d.wheels[0], [fx, fy] = d.wheels[1], a = new THREE.Vector3(...d.steer.at, 0), b = new THREE.Vector3(...d.steer.down, 0); this.axis = a.clone().sub(b).normalize(); this.obj.name = 'scooter';
     this.rearWheel = mesh(d.rear); this.rearWheel.position.set(rx, ry, 0); this.foreWheel = mesh(d.fore); this.foreWheel.position.set(fx, fy, 0).sub(a);
-    const f = mesh(d.front); f.position.copy(a).negate(); this.stem.position.copy(a); this.stem.add(this.front); this.front.add(f, this.foreWheel); this.obj.add(mesh(d.body), this.rearWheel, this.stem);
+    const f = mesh(d.front); f.position.copy(a).negate(); this.stem.position.copy(a); this.stem.add(this.front); this.front.add(this.foreWheel); this.obj.add(mesh(d.body), this.rearWheel, this.stem);
     const sh = new THREE.Mesh(shade(d.name as Kind), unseen ??= new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false })); sh.castShadow = true; sh.name = 'shade'; this.obj.add(sh);   // one plain shape throws the shadow for all of it
     const g = new THREE.Group(); g.position.set(...d.dial.at).sub(a); g.rotation.set(0, -Math.PI / 2, 0); g.rotateX(-Math.PI / 2 + d.dial.tilt); this.front.add(g);
     const dl = buildDial(d.dial); g.add(dl.obj); this.dialObj = dl.obj; this.dial = dl.speed; this.speed(0);
-    const off = new THREE.Matrix4().makeTranslation(-a.x, -a.y, -a.z), lo = [0, 1].map(i => Math.min(...d.mirror.shape.map(p => p[i]))), hi = [0, 1].map(i => Math.max(...d.mirror.shape.map(p => p[i])));
+    this.glass.push(...this.glasses(this.wide)); this.wide.add(f); this.front.add(this.wide);
+  }
+  private wide = new THREE.Group(); private tall: THREE.Group | null = null;
+  private glasses(at: THREE.Group): THREE.Mesh[] {
+    const d = this.d, out: THREE.Mesh[] = [], off = new THREE.Matrix4().makeTranslation(-d.steer.at[0], -d.steer.at[1], 0), lo = [0, 1].map(i => Math.min(...d.mirror.shape.map(p => p[i]))), hi = [0, 1].map(i => Math.max(...d.mirror.shape.map(p => p[i])));
     for (const s of [1, -1] as const) { const g = new THREE.ShapeGeometry(new THREE.Shape(soft(d.mirror.shape, 2).map(p => new THREE.Vector2(p[0] * 0.93 * -s, p[1] * 0.93)))), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) * -s - lo[0]) / (hi[0] - lo[0]), (uv.getY(i) - lo[1]) / (hi[1] - lo[1]));
-      const m = new THREE.Mesh(g.rotateY(-Math.PI / 2).translate(-0.0078, 0, 0), new THREE.MeshBasicMaterial({ map: behind(), side: THREE.DoubleSide })); m.applyMatrix4(mirrorAt(d.mirror, s).premultiply(off)); this.front.add(m); this.glass.push(m); }
+      const m = new THREE.Mesh(g.rotateY(-Math.PI / 2).translate(-0.0078, 0, 0), new THREE.MeshBasicMaterial({ map: behind(), side: THREE.DoubleSide })); m.applyMatrix4(mirrorAt(d.mirror, s).premultiply(off)); at.add(m); out.push(m); }
+    return out;
+  }
+  /** The bars with the mirrors folded in, for a phone held upright; made when first asked for: gives the new glasses to dress. */
+  upright(on: boolean, weak: boolean, paint: number): THREE.Mesh[] | null {
+    let fresh: THREE.Mesh[] | null = null;
+    if (on && !this.tall) { const g = this.tall = new THREE.Group(), k = this.d.name as Kind; fresh = foldedIn(() => { const d = weak ? lighter(k) : KINDS[k](), f = new THREE.Mesh(join(d.front, paint), this.material); f.position.set(-d.steer.at[0], -d.steer.at[1], 0); f.userData.hasInk = true; g.add(f); return this.glasses(g); }); this.front.add(g); }
+    this.wide.visible = !on; if (this.tall) this.tall.visible = on; return fresh;
   }
   /** Turns the bars (radians, + to the left) about the real, raked stem. */
   turn(a: number) { this.front.quaternion.setFromAxisAngle(this.axis, a); }

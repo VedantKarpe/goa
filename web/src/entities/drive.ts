@@ -9,7 +9,7 @@ import { ROAD, settle } from './settle';
 import type { Network } from '../world/network';
 import type { ParkedCar } from '../world/streetlife';
 
-interface Car { obj: THREE.Group; wheels: THREE.Object3D[]; x: number; z: number; h: number; taxi: boolean }
+interface Car { obj: THREE.Group; wheels: THREE.Object3D[]; x: number; z: number; h: number; taxi: boolean; model: CarModel; col: number }
 
 
 /** Headlamps, tail lights and the pool of light the lamps throw on the road ahead (all unlit materials: no real lights,
@@ -72,7 +72,7 @@ export class Drive {
       }
       const h = Math.atan2(p.dz, p.dx) + (rnd() < 0.5 ? 0 : Math.PI);
       settle(c.obj, x, z, h, 2.4 * CAR_K, 1.3 * CAR_K, this.top);
-      this.group.add(c.obj); this.list.push({ obj: c.obj, wheels: c.wheels, x, z, h, taxi });
+      this.group.add(c.obj); this.list.push({ obj: c.obj, wheels: c.wheels, x, z, h, taxi, model, col: 0x161616 });
     }
   }
 
@@ -89,7 +89,19 @@ export class Drive {
     pc.mesh!.setVisibleAt(pc.start, false); pc.mesh = null;   // its copy in the parked cars taken away
     const c = buildCar(pc.model, pc.col, 'private', { spinWheels: true });
     settle(c.obj, pc.x, pc.z, pc.h, 2.1 * CAR_K, 1.2 * CAR_K, this.top); this.group.add(c.obj);
-    const car: Car = { obj: c.obj, wheels: c.wheels, x: pc.x, z: pc.z, h: pc.h, taxi: false }; this.list.push(car); return car;
+    const car: Car = { obj: c.obj, wheels: c.wheels, x: pc.x, z: pc.z, h: pc.h, taxi: false, model: pc.model, col: pc.col }; this.list.push(car); return car;
+  }
+
+  /** A car of your own, set down here (the ride's own address for it). */
+  bring(model: CarModel, col: number, x: number, z: number, h: number): Car { const c = buildCar(model, col, 'private', { spinWheels: true }), car: Car = { obj: c.obj, wheels: c.wheels, x, z, h, taxi: false, model, col }; settle(c.obj, x, z, h, 2.1 * CAR_K, 1.2 * CAR_K, this.top); this.group.add(c.obj); this.list.push(car); return car; }
+
+  /** One frame from the driver's seat: a small car's own pace and turning circle (`update` is quick, to be seen from above). */
+  drive(dt: number, go: number, brake: number, steer: number, step: (x: number, z: number, dx: number, dz: number) => [number, number], standY: (x: number, z: number) => number) {
+    const c = this.riding; if (!c) return; const MAX = 20, v = this.v, sp = Math.abs(v); this.bump = 0;
+    if (brake > 0) this.v = v > 0.2 ? Math.max(0, v - 8 * brake * dt) : Math.max(-3.5, v - 2.4 * brake * dt); else if (go > 0) this.v += (v < 0 ? 7 : 4.2 * Math.max(0, 1 - v / MAX)) * go * dt; else this.v -= Math.sign(v) * Math.min(sp, (0.7 + 0.03 * sp) * dt);
+    c.h += steer * Math.min(sp * 0.235, 4.4 / Math.max(sp, 1)) * Math.sign(v || 1) * dt; const dx = Math.cos(c.h) * this.v * dt, dz = Math.sin(c.h) * this.v * dt, [nx, nz] = step(c.x, c.z, dx, dz), moved = Math.hypot(nx - c.x, nz - c.z), want = Math.hypot(dx, dz);
+    if (want > 0.005 && moved < want * 0.4) { this.bump = Math.min(1, sp / 18); this.v *= -0.15; } else if (want > 0.005 && moved < want * 0.92) { this.v *= 0.97; this.bump = Math.min(0.25, sp / 80); }
+    c.x = nx; c.z = nz; this.set(c, dt, standY); for (const w of c.wheels) w.rotation.z -= rolled(this.v * dt) / (CARS * w.position.y);
   }
 
   enter(c: Car | ParkedCar): Car { const car = 'obj' in c ? c : this.take(c); this.riding = car; this.v = 0; if (!car.obj.getObjectByName('headlights')) headlights(car.obj); return car; }

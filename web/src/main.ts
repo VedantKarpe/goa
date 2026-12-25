@@ -1,6 +1,7 @@
 // Rakhondar in three.js: Panjim from the map data, the child, the turning view, and the game: traffic and lifts,
 // townspeople, the day and its street lights, tasks from people, the minimap with fog of war.
 import { CAR_K } from './world/lifeSize';
+import { SPECS } from './entities/cars';
 import './systems/hypot';
 import * as THREE from 'three';
 import { AAA, aaaTick, aaaPlain } from './world/aaa'; import { RIDE, eye, onLine } from './entities/rideFlag'; import type { Scooter } from './entities/scooter'; import type { RideRain } from './areas/rideRain';
@@ -382,11 +383,18 @@ async function start() {
   // the car you drive is car-sized: its four corners must be on open ground and its body clear of trees, posts and other
   // cars; a hit at an angle slides along, as walking does
   let shake = 0;
+  /** The scooter's and the car's controls: W or a held finger to go, S or a finger slid down to brake, A/D or a slide to steer. */
+  let tooted = false;
+  const saddle = () => {
+    const f = input.held(), ax = (input.has('d') || input.has('arrowright') ? 1 : 0) - (input.has('a') || input.has('arrowleft') ? 1 : 0), dead = (v: number, n: number) => Math.sign(v) * Math.max(0, Math.abs(v) - n);
+    const stop = f ? Math.max(0, Math.min(1, (f.dy - 50) / 50)) : input.has('s') || input.has('arrowdown') || input.has(' ') ? 1 : 0;
+    return { f, stop, go: stop ? 0 : f ? 1 : input.has('w') || input.has('arrowup') ? 1 : 0, steer: f ? Math.max(-1, Math.min(1, dead(f.dx, 10) / 85)) : ax };
+  };
   const carStep = (x: number, z: number, dx: number, dz: number): [number, number] => {
     const c = drive.riding, h = c ? c.h : Math.atan2(dz, dx), hx = Math.cos(h), hz = Math.sin(h);
     const ok = (X: number, Z: number) => {
-      for (const [a, b] of [[3, 1.2], [3, -1.2], [-3, 1.2], [-3, -1.2], [3.4, 0]]) if (!move.free(X + hx * a - hz * b, Z + hz * a + hx * b)) return false;
-      for (const k of carCircles(X, Z, h, 7, 1.35)) if (move.obs?.hit(k.x, k.z, k.r, c ?? undefined, move.alive)) return false;
+      for (const [a, b] of [[3, 1.2], [3, -1.2], [-3, 1.2], [-3, -1.2], [3.4, 0]].map(q => [q[0] * CAR_K, q[1] * CAR_K])) if (!move.free(X + hx * a - hz * b, Z + hz * a + hx * b)) return false;
+      for (const k of carCircles(X, Z, h, 7 * CAR_K, 1.35 * CAR_K)) if (move.obs?.hit(k.x, k.z, k.r, c ?? undefined, move.alive)) return false;
       return true;
     };
     if (!ok(x, z)) return [x + dx, z + dz];   // already wedged in (just got in beside a wall): let it drive out
@@ -449,7 +457,11 @@ async function start() {
   const rideOn = () => { if (!scoot) return; walkTo = null; scoot.mount(); scoot.seen(0); child.ride(scoot.model); eye.on = true; look.riding(true); pace?.fresh(); viewBtn.style.display = hornBtn.style.display = 'block'; document.body.classList.add('scoot'); rig.aim(40, null, null); hud.whisper(LIGHT || matchMedia('(pointer: coarse)').matches ? 'Hold anywhere to go, slide to steer, slide down to brake.' : 'W to go, S to brake, A/D to lean into the turns. V for the view from behind.', 6); };
   let hornKit!: typeof import('./entities/scooters/horns'); let pace: Pace | null = null;   // (30 frames a second at least: world/pace.ts; made at the end)
   let rideStart: (() => void) | null = null;
-  const rideView = () => { if (scoot?.on) scoot.first = !scoot.first; };
+  const rideView = () => { if (scoot?.on) scoot.first = !scoot.first; else if (seat?.on) seat.swap(); };
+  // (with the ride) a car is driven from its driver's seat, as the scooter is ridden from the saddle
+  let seat: import('./entities/cockpit').Seat | null = null;
+  const seatOn = () => { const c = drive.riding; if (!seat || !c) return; walkTo = null; seat.enter(c.obj, SPECS[c.model], c.col, c.h); eye.on = true; look.riding(true); pace?.fresh(); viewBtn.style.display = hornBtn.style.display = 'block'; document.body.classList.add('scoot', 'incar'); rig.aim(40, null, null); hud.whisper(LIGHT || matchMedia('(pointer: coarse)').matches ? 'Hold anywhere to go, slide to steer, slide down to brake.' : 'W to go, S to brake, A/D to steer, H for the horn. V for the view from behind.', 6); };
+  const seatOff = () => { if (!seat?.on) return; seat.leave(); look.riding(false); eye.on = false; viewBtn.style.display = hornBtn.style.display = 'none'; document.body.classList.remove('scoot', 'incar'); const c = rig.camera; c.fov = 32; c.near = 1; c.up.set(0, 1, 0); c.updateProjectionMatrix(); rig.reset(); };
   const lift = () => {
     if (scoot?.on) { rideOff(); hud.whisper('Parked. Keys in your pocket, patrao.', 3); return; }
     if (scoot?.near(px, pz) && !drive.riding && !traffic.riding && !bikes.riding) { rideOn(); return; }
@@ -457,7 +469,7 @@ async function start() {
     adoptHere();   // (a lift from the next piece's traffic: it is the one you are in now)
     if (drive.riding) { drive.lights(0); const o = drive.park(); if (o && move.free(o.x, o.z)) { px = o.x; pz = o.z; } child.obj.visible = true; pets.hopOut(px - ox, pz - oz); hud.whisper('Parked. Pull the handbrake, patrao, this is Goa, everything rolls downhill.', 3); return; }
     const car = traffic.riding || bikes.riding ? null : drive.near(px, pz);
-    if (car) { const cc = drive.enter(car); passport.give('drive'); guide.did('drive'); rig.driveView(); child.obj.visible = false; hud.whisper(cc.taxi ? 'Taxi uncle is having tea, he says take it, bring it back full tank! W to go, S to brake, A/D to steer, H to honk.' : 'Keys in the ignition! W to go, S to brake, A/D to steer, H to honk. Drive slow, no?', 6); return; }
+    if (car) { const cc = drive.enter(car); passport.give('drive'); guide.did('drive'); rig.driveView(); child.obj.visible = false; if (seat) { seatOn(); return; } hud.whisper(cc.taxi ? 'Taxi uncle is having tea, he says take it, bring it back full tank! W to go, S to brake, A/D to steer, H to honk.' : 'Keys in the ignition! W to go, S to brake, A/D to steer, H to honk. Drive slow, no?', 6); return; }
     if (bikes.riding) { bikes.park(px - ox, pz - oz); hud.whisper('Parked. Lock it, no? Somebody will take it otherwise.', 2); return; }
     const bk = traffic.riding ? null : bikes.near(px - ox, pz - oz);
     if (bk) { bikes.mount(bk); hud.whisper(bk.kind === 'scooter' ? 'Vroom! Keys were in it only. Go slow near the church, men.' : 'Tring tring! Pedal, patrao, pedal!', 3); return; }
@@ -483,7 +495,7 @@ async function start() {
     if (k === 'p') document.getElementById('bWhat')!.click();
     if (k === '0' || k === 'home') rig.reset();
     if (k === 'm') document.getElementById('map')!.click();
-    if (k === 'h' && drive.riding) sfx.honk();
+    if (k === 'h' && drive.riding && !seat?.on) sfx.honk();
     if (k === 'v') rideView();
     if (k === 'k') keysEl.classList.toggle('open');
     if (k === 'escape') closeTop();
@@ -708,16 +720,16 @@ async function start() {
   let mirrors: import('./entities/mirrors').Mirrors | null = null;
   if (RIDE && home) {
     const [mi2, st2, sc2, rn2, hk, lit] = await Promise.all([import('./entities/mirrors'), import('./areas/rideStreet'), import('./entities/scooter'), import('./areas/rideRain'), import('./entities/scooters/horns'), import('./areas/rideLight.bin?url').then(m => fetch(m.default)).then(r => r.arrayBuffer()).then(b => new Uint8Array(b)).catch(() => null)]), it = st2.buildRideStreet(d, g, blds.list, PACE, /[?&]soft=0/.test(location.search) ? null : lit); let r = it.next(); while (!r.done) r = it.next();
-    hornKit = hk; scene.add(r.value.group); kerbed = r.value.parked; rideRain = new rn2.RideRain(r.value.group, g, PACE); scene.add(rideRain.group); if (/[?&]rain=1(&|$)/.test(location.search)) { rainByHand = true; rain.set(true); look.wet = 1; } console.info('ride street', JSON.stringify(r.value.stats)); scoots = ([['activa', 'grey'], ['dio', 'red'], ['fascino', 'yellow'], ['chetak', 'green']] as const).map(([k, c]) => new sc2.Scooter(k, c, PACE)); scene.add(...scoots.map(o => o.obj)); mirrors = /[?&]mirrors=0/.test(location.search) ? null : new mi2.Mirrors(renderer, scene, PACE ? 3 : 2, PACE ? 256 : 512); scoot = scoots.find(o => location.search.includes('scooter=' + o.kind)) ?? scoots[0]; scoot.obj.userData.stats = r.value.stats;
+    hornKit = hk; scene.add(r.value.group); kerbed = r.value.parked; rideRain = new rn2.RideRain(r.value.group, g, PACE); scene.add(rideRain.group); if (/[?&]rain=1(&|$)/.test(location.search)) { rainByHand = true; rain.set(true); look.wet = 1; } console.info('ride street', JSON.stringify(r.value.stats)); scoots = ([['activa', 'grey'], ['dio', 'red'], ['fascino', 'yellow'], ['chetak', 'green']] as const).map(([k, c]) => new sc2.Scooter(k, c, PACE)); scene.add(...scoots.map(o => o.obj)); mirrors = /[?&]mirrors=0/.test(location.search) ? null : new mi2.Mirrors(renderer, scene, PACE ? 3 : 2, PACE ? 256 : 512); scoot = scoots.find(o => location.search.includes('scooter=' + o.kind)) ?? scoots[0]; scoot.obj.userData.stats = r.value.stats; seat = new (await import('./entities/cockpit')).Seat();
     // parked at the left kerb, just in from Church Square, with you beside it (unless the address says where you are)
     const q = onLine(8878, 7080), hd = Math.atan2(q.dz, q.dx); [scoot, ...scoots.filter(o => o !== scoot)].forEach((o, i) => o.place(q.x + q.dz * 2.6 - q.dx * i * 2.7, q.z - q.dx * 2.6 - q.dz * i * 2.7, hd, rideY));   // (all four in a row, take the one you like)
     if (!/[?&]at=/.test(location.search)) { px = q.x + q.dz; pz = q.z - q.dx; }   // (known now, so the town is built round here and nowhere else first)
-    if (!/[?&]at=/.test(location.search)) rideStart = () => { day.min = Number(new URLSearchParams(location.search).get('t') ?? 600); px = q.x + q.dz * 1; pz = q.z - q.dx * 1; child.heading = hd; opening = null; rig.aim(34, 0.2, hd + Math.PI - 0.35, true); if (/[?&]on=1(&|$)/.test(location.search)) rideOn(); };   // (mid-morning; on=1: already on it)
-    const css = document.createElement('style'); css.textContent = 'body.scoot .btns, body.scoot .act > :not(#bLift):not(#bRain), body.scoot #help, body.scoot #guide, body.scoot #bubbles, body.scoot #stick, body.scoot #stickGhost, body.scoot #objective { display: none !important } body.scoot #say { bottom: auto !important; top: 64px !important } @media (max-width: 700px) { body.scoot #say { top: 182px !important } }'; document.head.append(css);
+    if (!/[?&]at=/.test(location.search)) rideStart = () => { day.min = Number(new URLSearchParams(location.search).get('t') ?? 600); px = q.x + q.dz * 1; pz = q.z - q.dx * 1; child.heading = hd; opening = null; rig.aim(34, 0.2, hd + Math.PI - 0.35, true); const cm = new URLSearchParams(location.search).get('car') as keyof typeof SPECS | null; if (cm && SPECS[cm]) { drive.enter(drive.bring(cm, SPECS[cm].colours[0], q.x + q.dz * 2 + q.dx * 6, q.z - q.dx * 2 + q.dz * 6, hd)); child.obj.visible = false; seatOn(); } else if (/[?&]on=1(&|$)/.test(location.search)) rideOn(); };   // (mid-morning; on=1: already on it)
+    const css = document.createElement('style'); css.textContent = 'body.scoot .btns, body.scoot .act > :not(#bLift):not(#bRain), body.scoot #help, body.scoot #guide, body.scoot #bubbles, body.scoot #stick, body.scoot #stickGhost, body.scoot #objective { display: none !important } body.scoot #say { bottom: auto !important; top: 64px !important } @media (max-width: 700px) { body.scoot #say { top: 182px !important } body.incar #say { top: auto !important; bottom: 150px !important } } @media (min-width: 701px) { body.incar #say { translate: 150px 0 } }'; document.head.append(css);
     viewBtn.textContent = '👁 View'; viewBtn.id = 'bRide'; viewBtn.style.cssText = 'position:fixed;right:12px;bottom:26px;z-index:6;display:none;font:700 14px Mukta,sans-serif;padding:9px 13px;border:0;border-radius:18px;background:rgba(20,24,34,.72);color:#fff4d8'; viewBtn.addEventListener('click', () => { viewBtn.blur(); rideView(); }); document.body.append(viewBtn);
     hornBtn.textContent = '📣 Horn'; hornBtn.id = 'bHorn'; hornBtn.style.cssText = viewBtn.style.cssText; hornBtn.style.bottom = '78px'; hornBtn.addEventListener('pointerdown', e => { e.stopPropagation(); hornBtn.setPointerCapture(e.pointerId); hornDown = true; }); for (const k of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) hornBtn.addEventListener(k, () => { hornDown = false; hornBtn.blur(); }); document.body.append(hornBtn);
   }
-  (window as unknown as { rk: unknown }).rk = { eye, room, get work() { return ownWork; }, get scoot() { return scoot; }, rideOn, rideOff, jeeps, storm, kula, happenings, map, weather, clouds, birds, trawlers, rail, spray, disc, blist: blds.list, segs: roads.segs, farTrees, treeGroup, places2, nbrs, nbStats, plane, ferries, bubbles, guide, passport, get walkTo() { return walkTo; }, look, get rentals() { return rentals; }, get areaMgr() { return areaMgr; }, get cows() { return cows; }, THREE, d, g, si, bi, get signals() { return signals; }, scene, renderer, rig, child, day, get traffic() { return traffic; }, get people() { return people; }, get crowd() { return crowd; }, get quests() { return quests; }, lives, get cur() { return cur; }, get off() { return [ox, oz]; }, st, move, get drive() { return drive; }, carStep: (x: number, z: number, dx: number, dz: number) => carStep(x, z, dx, dz), get pos() { return [px, pz]; }, set pos(v: number[]) { px = v[0]; pz = v[1]; } };
+  (window as unknown as { rk: unknown }).rk = { get seat() { return seat; }, eye, room, get work() { return ownWork; }, get scoot() { return scoot; }, rideOn, rideOff, jeeps, storm, kula, happenings, map, weather, clouds, birds, trawlers, rail, spray, disc, blist: blds.list, segs: roads.segs, farTrees, treeGroup, places2, nbrs, nbStats, plane, ferries, bubbles, guide, passport, get walkTo() { return walkTo; }, look, get rentals() { return rentals; }, get areaMgr() { return areaMgr; }, get cows() { return cows; }, THREE, d, g, si, bi, get signals() { return signals; }, scene, renderer, rig, child, day, get traffic() { return traffic; }, get people() { return people; }, get crowd() { return crowd; }, get quests() { return quests; }, lives, get cur() { return cur; }, get off() { return [ox, oz]; }, st, move, get drive() { return drive; }, carStep: (x: number, z: number, dx: number, dz: number) => carStep(x, z, dx, dz), get pos() { return [px, pz]; }, set pos(v: number[]) { px = v[0]; pz = v[1]; } };
   // (development only: ?audit=r0c0,r1c0,...: run the roads/buildings/ground audit on each piece in turn, results to the local receiver)
   if (import.meta.env.DEV && location.search.includes('audit=')) setTimeout(async () => {
     const list = (new URLSearchParams(location.search).get('audit') ?? '').split(',').filter(Boolean), src = localStorage.getItem('goaAuditSrc');
@@ -1042,6 +1054,11 @@ async function start() {
       else if (drive.stepAuto(dt, (x, z) => move.standY(x, z))) { sfx.done(); hud.whisper(`Reached ${places2.target?.name ?? 'the place'}! Press Park to get out.`, 6, true); }
       px = drive.riding.x; pz = drive.riding.z; child.heading = drive.riding.h;
       drive.lights(day.dark);
+    } else if (drive.riding && seat?.on) {
+      // from the driver's seat: the same keys and the same finger as the scooter
+      const { go, stop, steer: s0, f } = saddle(), s = seat.steer(dt, s0, !!f), n = Math.max(1, Math.ceil(dt / 0.034)); let hit = 0; for (let i = 0; i < n; i++) { drive.drive(dt / n, go, stop, s, carStep, (x, z) => move.standY(x, z)); hit = Math.max(hit, drive.bump); }
+      const toot = hornDown || input.has('h'); if (toot && !tooted) sfx.honk(); tooted = toot; if (hit > 0.05) { sfx.thud(hit); shake = Math.max(shake, hit * 0.12); }
+      px = drive.riding.x; pz = drive.riding.z; child.heading = drive.riding.h; rig.chase(drive.riding.h, dt); drive.lights(day.dark);
     } else if (drive.riding) {
       // driving: up/down is the accelerator and brake, left/right steers; the camera swings round behind
       const m = input.move(), mag = Math.min(1, Math.hypot(m.x, m.y));
@@ -1059,9 +1076,7 @@ async function start() {
       drive.lights(day.dark);
     } else if (scoot?.on) {
       // the scooter: W or a held finger to go, A/D or a slide to steer (entities/scooter.ts)
-      const f = input.held(), ax = (input.has('d') || input.has('arrowright') ? 1 : 0) - (input.has('a') || input.has('arrowleft') ? 1 : 0), dead = (v: number, n: number) => Math.sign(v) * Math.max(0, Math.abs(v) - n);
-      const stop = f ? Math.max(0, Math.min(1, (f.dy - 50) / 50)) : input.has('s') || input.has('arrowdown') || input.has(' ') ? 1 : 0;
-      const go = stop ? 0 : f ? 1 : input.has('w') || input.has('arrowup') ? 1 : 0, steer = f ? Math.max(-1, Math.min(1, dead(f.dx, 10) / 85)) : ax;
+      const { go, stop, steer, f } = saddle();
       const n = Math.max(1, Math.ceil(dt / 0.034)); let hit = 0; for (let i = 0; i < n; i++) { scoot.update(dt / n, go, stop, steer, !!f, (x, z) => move.clear(x, z, 0.4) && !kerbed.some(k => Math.hypot(k.x - x, k.z - z) < 0.75) && !scoots.some(o => o !== scoot && Math.hypot(o.x - x, o.z - z) < 0.75), rideY, (x, z) => !!si.at(x, z)); hit = Math.max(hit, scoot.bump); }
       if (hornDown || input.has('h')) { const a = audio(); if (!horn && a) { horn = new hornKit.Horn(a.ctx, a.out, hornKit.HORNS[scoot.kind]); } horn?.press(); } else horn?.release();
       if (hit > 0.15) { sfx.thud(hit); shake = Math.max(shake, hit * 0.12); }
@@ -1153,7 +1168,7 @@ async function start() {
     if (!drive.riding && !traffic.riding && !up) { const call = assistants.update(dt, lx, lz, performance.now() / 1000); if (call) { const t = assistants.near(lx, lz) ?? assistants.list.reduce((a, b) => Math.hypot(a.x - lx, a.z - lz) < Math.hypot(b.x - lx, b.z - lz) ? a : b); say(call, 4, G(t)); passport.give('assistant'); } }
     { const c = rentals.closest(lx, lz); pets.update(dt, lx, lz, input.has('shift'), !!(drive.riding || traffic.riding || bikes.riding || up), c ? c.d : 1e9, sfx.bark); }
     // the rental cars: hit by one and you lose (safe while riding a pilot or the bus)
-    if (rentals.update(dt, lx, lz, night, !!traffic.riding || up || !!scoot?.on)) {
+    if (rentals.update(dt, lx, lz, night, !!traffic.riding || up || !!scoot?.on || !!seat?.on)) {
       sfx.crash(); rentals.clearNear(lx, lz); st.points = Math.max(0, st.points - 25); if (drive.riding) { drive.park(); child.obj.visible = true; }
       if (bikes.riding) bikes.park(lx, lz);
       // you wake up in one of the town's places: Panjim's, or the piece you are on (its own town)
@@ -1207,12 +1222,14 @@ async function start() {
     if (q) { st.points += q.pts; const big = q.msg.length > 40; (big ? sfx.done : sfx.pick)(); hud.whisper(q.msg, big ? 9 : 2); }
 
     // the view: held keys turn it steadily, the mouse turns it as it is dragged, it zooms in steps
-    const looked = scoot?.on ? (input.held() ? 0 : input.turnDelta * 0.6) + input.heldTurn() * 2 * dt : 0; if (!scoot?.on) rig.turn(input.heldTurn() * 2.2 * dt + input.turnDelta); input.turnDelta = 0;
+    if (seat?.on && !drive.riding) seatOff();   // (got out, one way or another)
+    const looked = scoot?.on || seat?.on ? (input.held() ? 0 : input.turnDelta * 0.6) + input.heldTurn() * 2 * dt : 0; if (!scoot?.on && !seat?.on) rig.turn(input.heldTurn() * 2.2 * dt + input.turnDelta); input.turnDelta = 0;
     if (input.tiltDelta) { rig.tiltBy(input.tiltDelta); input.tiltDelta = 0; }
     if (input.zoomDelta) { zoomOrClimb(input.zoomDelta); input.zoomDelta = 0; }
     above.jumped(child.obj.position);
     rig.update(dt, child.obj.position, app.clientWidth / Math.max(1, app.clientHeight));
-    if (scoot?.on) { opening = null; scoot.camera(rig.camera, dt, looked, (x, z) => move.free(x, z), day.dark, look.wet); if (mirrors && rig.camera.aspect > 1) { const e = scoot.eyeAt;   /* (on a phone held upright they are off the screen) */ if (mirrors.draw(e.x, e.y, e.z, scoot.h, scoot.lean, look.clipPlanes, [scoot.obj, child.obj], day.dark, look.wet, scoot.first ? 1 : 4)) scoot.mirror(mirrors.picture); } }
+    if (scoot?.on) { opening = null; scoot.camera(rig.camera, dt, looked, (x, z) => move.free(x, z), day.dark, look.wet); if (mirrors) { const e = scoot.eyeAt; if (mirrors.draw(e.x, e.y, e.z, scoot.h, scoot.lean, look.clipPlanes, [scoot.obj, child.obj], day.dark, look.wet, scoot.first ? 1 : 4)) scoot.mirror(mirrors.picture); } }
+    if (seat?.on && drive.riding) { const c = drive.riding; opening = null; seat.camera(rig.camera, dt, looked, c.x, c.z, c.h, drive.v, (x, z) => move.free(x, z), day.dark); if (mirrors && seat.first) { const e = seat.eyeAt; if (mirrors.draw(e.x, e.y, e.z, c.h, 0, look.clipPlanes, [c.obj, child.obj], day.dark, look.wet)) seat.mirror(mirrors.picture); } }
     if (opening) {   // the whole of it from the air, then a glide down to the usual view behind you (at once if you set off or turn the view)
       const c = rig.camera, o = opening, now = performance.now(), el = o.was ? Math.min(0.5, (now - o.was) / 1000) : 0; o.was = now;   // (by the clock: a slow phone does not wait longer)
       if (!document.getElementById('loading')) { o.wait -= el; if (Math.hypot(px - o.x, pz - o.z) > 0.5) o.wait = 0; if (o.wait <= 0) o.t = Math.min(1, o.t + el / 4); }
