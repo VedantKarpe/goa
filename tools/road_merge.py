@@ -9,6 +9,9 @@
     python tools/road_merge.py fetch      download the roads of the area (OpenStreetMap by Overpass, TomTom's by Overture)
     python tools/road_merge.py            merge them into web/public/data/panjim.json (run it again at any time)
     python tools/road_merge.py margao [fetch]   the same for another town (TOWNS below), into its piece of Goa
+    python tools/road_merge.py piece r1c0        the same for a whole piece of Goa (r0c0: Panjim's), from the roads of all Goa
+                                                 (tools/fetch_goa_roads.py). Outside the towns a street is only made wider
+                                                 where houses or walls line it: open fields say nothing of a road's width
 
 Map data (c) OpenStreetMap contributors (ODbL); Overture Maps Foundation, TomTom (ODbL).
 """
@@ -24,6 +27,15 @@ TOWNS = {'margao': ('r-2c1', (15.245, 73.93, 15.305, 73.99))}   # its piece of G
 AREA = (15.455, 73.795, 15.512, 73.86)   # south, west, north, east: Panjim, Miramar, Santa Inez, Altinho, Taleigao's edge, Ribandar's road
 RELEASE = '2026-11-18.0'
 TOWN = next((a for a in sys.argv[1:] if a in TOWNS), None)
+DLAT, DLON, DONE = 0.115795, 0.176752, [AREA, TOWNS['margao'][1]]   # a piece's size in degrees (tools/fetch_goa.py); the towns done first, whose streets keep the plainer rule
+PIECES = json.loads((ROOT / 'web/public/data/goa/index.json').read_text(encoding='utf-8'))
+def goa_bounds(): la, lo = [p['centre'][0] for p in PIECES], [p['centre'][1] for p in PIECES]; return min(la) - DLAT / 2, min(lo) - DLON / 2, max(la) + DLAT / 2, max(lo) + DLON / 2
+WHOLE = sys.argv[sys.argv.index('piece') + 1] if 'piece' in sys.argv[1:] else None
+if WHOLE:
+    la, lo = next(p['centre'] for p in PIECES if p['key'] == WHOLE); AREA = (la - DLAT / 2, lo - DLON / 2, la + DLAT / 2, lo + DLON / 2)
+    if WHOLE != 'r0c0': OUT, OLD = ROOT / f'web/public/data/goa/{WHOLE}.json', ROOT / f'data/goa/{WHOLE}.osm.json.gz'
+    OSM, OV = ROOT / 'data/roads/goa.osm-roads.json.gz', ROOT / 'data/roads/goa.overture-roads.json.gz'
+def load(p): return json.loads(gzip.decompress(p.read_bytes()) if p.suffix == '.gz' else p.read_text(encoding='utf-8'))
 if TOWN:
     PIECE, AREA = TOWNS[TOWN]
     OUT, OLD = ROOT / f'web/public/data/goa/{PIECE}.json', ROOT / f'data/goa/{PIECE}.osm.json.gz'
@@ -52,7 +64,7 @@ def fetch():
 
 
 def main():
-    d = json.loads(OUT.read_text(encoding='utf-8')); W, H, (LAT, LON), T = d['W'], d['H'], d['centre'], d['tile']
+    d = json.loads((pathlib.Path(sys.argv[sys.argv.index('from') + 1]) if 'from' in sys.argv[1:] else OUT).read_text(encoding='utf-8')); W, H, (LAT, LON), T = d['W'], d['H'], d['centre'], d['tile']
     kx, ky = 111320 * math.cos(math.radians(d.get('kxLat', LAT))) / T, 110540 / T
     tile = lambda la, lo: (round((lo - LON) * kx + W / 2, 3), round((LAT - la) * ky + H / 2, 3))
     flat = lambda e: [v for p in e.get('geometry') or [] if p for v in tile(p['lat'], p['lon'])]
@@ -64,8 +76,17 @@ def main():
         for r in d['r']: r[0] = [v for i in range(0, len(r[0]), 2) if (r[0][i], r[0][i + 1]) not in given for v in r[0][i:i + 2]]
 
     # 1. OpenStreetMap, then and now
-    new = json.loads(OSM.read_text(encoding='utf-8')); now = {e['id']: e for e in new['elements'] if e['type'] == 'way' and 'highway' in e.get('tags', {})}
-    was = {e['id']: e for e in json.loads(gzip.decompress(OLD.read_bytes()) if OLD.suffix == '.gz' else OLD.read_text(encoding='utf-8'))['elements'] if e['type'] == 'way' and 'highway' in e.get('tags', {})}
+    if not WHOLE: new = load(OSM)
+    if WHOLE:   # (what has been fetched so far: the bands of tools/fetch_goa_roads.py, and the towns done first; only what comes into this piece)
+        got, at_, bands = {}, '9', sorted((ROOT / 'data/roads/bands').glob('*.json.gz'))
+        for f in ('goa3', 'margao'):
+            got.update((e['id'], e) for e in load(ROOT / f'data/roads/{f}.osm-roads.json')['elements'] if e['type'] == 'way')
+        for f in bands: b = load(f); at_ = min(at_, b['at']); got.update((e['id'], e) for e in b['w'])
+        part = len(bands) < 24; new = dict(osm3s=dict(timestamp_osm_base=at_ if bands else '(not fetched)'), elements=list(got.values()))
+        S, W_, N, E_ = AREA; new['elements'] = [e for e in new['elements'] if (G := [p for p in e['geometry'] if p]) and min(p['lat'] for p in G) < N and max(p['lat'] for p in G) > S and min(p['lon'] for p in G) < E_ and max(p['lon'] for p in G) > W_]
+    now = {e['id']: e for e in new['elements'] if e['type'] == 'way' and 'highway' in e.get('tags', {})}
+    was = {e['id']: e for e in load(OLD)['elements'] if e['type'] == 'way' and 'highway' in e.get('tags', {})}
+    if WHOLE and part: now = {**was, **now}   # (not all of it is here yet: what is missing counts as unchanged)
     at = {}
     for kind in ('r', 'p'):
         for i, r in enumerate(d[kind]): at[tuple(r[0])] = (kind, i)
@@ -109,7 +130,9 @@ def main():
         if 2.5 <= w <= 25: mapped[tuple(flat(e))] = w
 
     # 3. widths, from the space between the walls
-    wider = same = 0; HW = {k: i for i, k in enumerate(KINDS)}
+    done = []
+    for a in DONE: (u0, v0), (u1, v1) = tile(a[2], a[1]), tile(a[0], a[3]); done.append(box(u0 * T, v0 * T, u1 * T, v1 * T))
+    done = unary_union(done); wider = same = 0; HW = {k: i for i, k in enumerate(KINDS)}
     for r in d['r']:
         L = line(r[0]); kind = KINDS[r[3]]
         if not L.intersects(area) or r[2] & 9: continue
@@ -126,6 +149,7 @@ def main():
                     if not x.is_empty: k = min(k, x.distance(c))
                 g.append(k)
             both.append(sum(g)); side.append(min(g))
+        if WHOLE and sum(k < 20 for k in side) < 0.5 * len(side) and not L.intersects(done): same += 1; continue
         both.sort(); side.sort(); room = both[int(len(both) * 0.15)] - 3.4; wall = 2 * (side[int(len(side) * 0.05)] - 1.2)   # (a footpath each side; and never up to a wall)
         w = round(max(WIDE[kind], min(ROOMY[kind], room, wall)) * 2) / 2
         if w > r[1]: wider += 1
@@ -138,8 +162,12 @@ def main():
     walks = unary_union([line(p[0]).buffer(5) for p in d['p'] if len(p[0]) >= 4 and line(p[0]).intersects(area)])
     wet = unary_union([Polygon([(w[i] * T, w[i + 1] * T) for i in range(0, len(w), 2)]).buffer(0) for w in d['water'] if len(w) >= 6])
     why = dict(there_already=0, a_footpath=0, joins_nothing=0, through_a_house=0, over_water=0); took = []; metres = 0
-    for o in json.loads(OV.read_text(encoding='utf-8')):
-        if o[8] != 'TomTom': continue
+    todo, again = [o for o in load(OV) if o[8] == 'TomTom'], []
+    if WHOLE: S, W_, N, E_ = AREA; todo = [o for o in todo if (C := json.loads(o[0])['coordinates']) and min(c[1] for c in C) < N and max(c[1] for c in C) > S and min(c[0] for c in C) < E_ and max(c[0] for c in C) > W_]
+    def queue():   # (a lane that joins only another new lane waits for it: over the whole of Goa they come in any order)
+        n = -1; yield from todo
+        while WHOLE and again and n != len(took): n = len(took); L = again[:]; again.clear(); why['joins_nothing'] = 0; yield from L
+    for o in queue():
         P = [tuple(v * T for v in tile(b, a)) for a, b in json.loads(o[0])['coordinates']]; L = LineString(P)
         if not L.intersects(area): continue
         t2 = STRtree([w[1] for w in ways]); close = unary_union([ways[k][1].buffer(9) for k in t2.query(L.buffer(10))])
@@ -149,7 +177,7 @@ def main():
         for end in (0, -1):
             pt = Point(P[end]); best = min(((ways[k][1].distance(pt), k) for k in t2.query(pt.buffer(14))), default=(99, -1))
             if best[0] < 14: joins.append((end, best[1]))
-        if not joins: why['joins_nothing'] += 1; continue
+        if not joins: why['joins_nothing'] += 1; again.append(o); continue
         body = LineString(P)
         if sum(near[k].intersection(body.buffer(1.2)).area for k in tree.query(body.buffer(1.2))) > 4: why['through_a_house'] += 1; continue
         if body.intersection(wet).length > 1: why['over_water'] += 1; continue
@@ -183,9 +211,14 @@ def main():
                 q = q.simplify(0.15); C = list(q.exterior.coords)[:-1]; b = d['b'][k]; b[0] = [round(v / T, 3) for p in C for v in p]; b[3] = round(q.area); houses[k] = q; cut += 1; continue
             w = max(2.5 if r[3] > 9 else 0.75 * WIDE[KINDS[r[3]]], math.floor((L.distance(h) - 0.2) * 4) / 2)
             if w < r[1]: r[1] = w; squeezed += 1
+            rib = L.buffer(r[1] / 2 + 0.3, cap_style='flat'); q = h.difference(rib)   # (squeezed and still in the way: then the house gives, down to a quarter of it)
+            if q.geom_type == 'MultiPolygon': q = max(q.geoms, key=lambda g: g.area)
+            if h.intersection(L.buffer(w / 2 - 0.2, cap_style='flat')).area > 3 and q.geom_type == 'Polygon' and q.area >= max(9, 0.25 * h.area):
+                q = q.simplify(0.15); C = list(q.exterior.coords)[:-1]; b = d['b'][k]; b[0] = [round(v / T, 3) for p in C for v in p]; b[3] = round(q.area); houses[k] = q; cut += 1; continue
             if h.intersection(L.buffer(w / 2 - 0.2, cap_style='flat')).area > 3: left.append([round(v) for v in h.centroid.coords[0]] + [f'{h.area:.0f} m2', KINDS[r[3]]])
     print(f'houses: {cut} cut back off the streets, {squeezed} streets squeezed past one; still in a street: {len(left)} {left[:8]}')
-    OUT.write_text(json.dumps(d, ensure_ascii=False, separators=(',', ':')), encoding='utf-8', newline='\n')
+    out = pathlib.Path(sys.argv[sys.argv.index('to') + 1]) / (OUT.name) if 'to' in sys.argv[1:] else OUT   # (to DIR: a trial, the game's own file left alone)
+    out.write_text(json.dumps(d, ensure_ascii=False, separators=(',', ':')), encoding='utf-8', newline='\n')
 
 
 if __name__ == '__main__':
