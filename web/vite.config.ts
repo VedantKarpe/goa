@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { defineConfig, type Plugin } from 'vite';
 
 /** The game's own files by their built names, put in the page for the map home to fetch ahead (src/home/ahead.ts). */
@@ -11,10 +14,16 @@ const gameFiles: Plugin = {
   } },
 };
 
+/** A gzipped copy of every 3D model beside the plain one (src/world/modelFile.ts unpacks it): Cloudflare sends .glb files uncompressed. */
+const packModels: Plugin = {
+  name: 'pack-models', apply: 'build',
+  writeBundle(o) { const dir = join(o.dir!, 'models'); for (const f of readdirSync(dir)) if (f.endsWith('.glb')) writeFileSync(join(dir, f + 'z'), gzipSync(readFileSync(join(dir, f)), { level: 9 })); },
+};
+
 // base './' so the built game runs from any folder (GitHub Pages, a phone app wrapper, a plain file server)
 export default defineConfig({
   base: './',
-  plugins: [gameFiles],
+  plugins: [gameFiles, packModels],
   build: { target: 'es2020', chunkSizeWarningLimit: 1500 },
   // keep a ||= b as it is (every es2020 browser we target has it): lowering it broke MapLibre's minified code (the map home trial)
   esbuild: { supported: { 'logical-assignment': true } },

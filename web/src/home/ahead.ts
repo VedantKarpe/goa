@@ -7,16 +7,17 @@ import type { Grid } from './geo';
 import type { Spot } from './spots';
 import { base, PHONE } from './ui';
 import type { AheadAsk } from './aheadWorker';
+import { modelFile } from '../world/modelFile';
 
-const MODELS = ['pilot.glb', 'bus.glb', 'coconut_v0_l2.glb', 'coconut_v0_l1.glb', 'coconut_v0_l0.glb', 'coconut_fronds.webp',
-  'casuarina_v0_l2.glb', 'casuarina_v0_l1.glb', 'casuarina_v0_l0.glb', 'casuarina_needles.webp'];
+const MODELS = [...['pilot', 'bus', 'coconut_v0_l2', 'coconut_v0_l1', 'coconut_v0_l0', 'casuarina_v0_l2', 'casuarina_v0_l1', 'casuarina_v0_l0'].map(modelFile),
+  'models/coconut_fronds.webp', 'models/casuarina_needles.webp'];
 
 export function fetchAhead(o: { grid: Grid; spots: Spot[]; last: string | null; settled: Promise<unknown> }) {
   const line = (navigator as unknown as { connection?: { saveData?: boolean; effectiveType?: string; type?: string } }).connection;
   const never = () => !!line?.saveData || /2g|3g/.test(line?.effectiveType ?? ''), all = () => !PHONE || line?.type === 'wifi';
   const done = new Set<string>();
   const files = (key: string) => [`${base}data/${key === 'r0c0' ? 'panjim' : 'goa/' + key}.json`, `${base}data/sat/${key}.jpg`];
-  const game = [...((window as unknown as { VG_CODE?: string[] }).VG_CODE ?? []).map(f => base + f), ...MODELS.map(f => `${base}models/${f}`), `${base}data/horizon.json`, `${base}data/crowd.json`, `${base}data/railways.json`];
+  const game = [...((window as unknown as { VG_CODE?: string[] }).VG_CODE ?? []).map(f => base + f), ...MODELS.map(f => base + f), `${base}data/horizon.json`, `${base}data/crowd.json`, `${base}data/railways.json`];
   const pins = new Map<string, number>();
   for (const s of o.spots) { const k = o.grid.nearestPiece(s.lat, s.lon)?.p.key; if (k) pins.set(k, (pins.get(k) ?? 0) + 1); }
   const rest = [...new Set([...(o.last ? [o.last] : []), 'r0c0', ...o.grid.idx.map(p => p.key).sort((a, b) => (pins.get(b) ?? 0) - (pins.get(a) ?? 0))])];

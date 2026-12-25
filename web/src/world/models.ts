@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { clearModel } from './facade';
 import { glowMaterial } from './nightGlow';
+import { modelBytes } from './modelFile';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
@@ -63,7 +64,7 @@ function verandah(g: THREE.BufferGeometry): [THREE.BufferGeometry, THREE.BufferG
   const l = pick(lit); l.setAttribute('aNight', new THREE.Float32BufferAttribute(night, 3)); return [pick(rest), l];
 }
 async function loadOne(name: ModelName): Promise<THREE.Group> {
-  const gltf = await new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/${name}.glb`);
+  const gltf = await new GLTFLoader().parseAsync(await modelBytes(name), `${import.meta.env.BASE_URL}models/`);
   gltf.scene.updateMatrixWorld(true);
   const byMat = new Map<THREE.Material, THREE.BufferGeometry[]>();
   gltf.scene.traverse(o => {
