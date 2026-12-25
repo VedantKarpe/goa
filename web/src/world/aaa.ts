@@ -10,7 +10,9 @@
 import * as THREE from 'three';
 
 const PHONE = typeof navigator !== 'undefined' && (/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent)));
-export const AAA = typeof location !== 'undefined' && /[?&](aaa|ride)=1(&|$)/.test(location.search) && !/[?&]aaa=0(&|$)/.test(location.search) && !PHONE;   // (the scooter ride's test street too)
+/** Only on our own computers and the test link, never on the live site, whatever the link says (the user, 25 Dec 2026: not ready, worked on apart). */
+const TRYOUT = typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1|(town-)?test\.virtual-goa\.pages\.dev)$/.test(location.hostname);
+export const AAA = TRYOUT && /[?&](aaa|ride)=1(&|$)/.test(location.search) && !/[?&]aaa=0(&|$)/.test(location.search) && !PHONE;   // (the scooter ride's test street too)
 /** (to see and time one step at a time: ?aaastep=1 light only, 2 and materials, 3 and trees, 4 and cars and people) */
 export const STEP = AAA ? Number(new URLSearchParams(location.search).get('aaastep') ?? 4) : 0;
 
