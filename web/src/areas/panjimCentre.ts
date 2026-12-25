@@ -20,5 +20,5 @@ export function build(ctx: AreaContext): AreaInstance {
   // what the high view sees of every building within the circle: roofs, ledges, shade, yards (Fontainhas' houses are its own)
   const high = buildHighDetail(ctx.d, ctx.g, ctx.houses, ctx.free, h => !h.quarter && Math.hypot((h.bb[0] + h.bb[2]) / 2 - CENTRE.x, (h.bb[1] + h.bb[3]) / 2 - CENTRE.z) < CENTRE.R, 83, { x: CENTRE.x, z: CENTRE.z, R: CENTRE.R });
   group.add(high.group);
-  return { group, update: (_dt, _t, px, pz) => { street.near(px, pz); high.near(px, pz); } };
+  return { group, update: (_dt, _t, px, pz) => { street.near(px, pz); high.near(px, pz, street.done); } };
 }

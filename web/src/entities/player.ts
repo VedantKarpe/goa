@@ -1,11 +1,12 @@
 // The player in the world: the teenage boy (teen.ts) behind the same calls the child had (obj, hand, heading, carry, update),
 // and three more: `ride` a scooter, `row` the canoe, `sitAt` a wheel. Changes of pose are eased, never a jump.
+import { PLAYER } from '../world/lifeSize';
 import * as THREE from 'three';
 import { gloss } from './scooters/kit';
 import type { ScooterModel } from './scooters';
 import { Teen } from './teen';
 
-export const PLAYER_SCALE = 1.5;   // larger than life, as the people and vehicles of the town are
+export const PLAYER_SCALE = PLAYER;   // (world/lifeSize.ts)
 type P3 = [number, number, number];
 export interface Seat { seat: P3; grips: [P3, P3] | null; feet: [P3, P3]; back?: number }
 /** At a wheel, in metres from the floor under the seat (life size): for a picture with the door open or an open jeep. */
@@ -38,7 +39,7 @@ export class Player {
   ride(m: ScooterModel | null) { if (m === this.on) return; const k = this.boy.obj.scale; if (m) { this.size ??= k.x; m.obj.add(this.boy.obj); k.setScalar(1); } else { this.obj.add(this.boy.obj); k.setScalar(this.size ?? PLAYER_SCALE); this.boy.own(false); } this.on = m; this.boy.helmet(!!m); this.fresh = true; }
   private size: number | undefined;
   /** Into the canoe: `paddle` is the paddle itself (its shaft along z), which his hands follow; null to stand up again. */
-  row(paddle: THREE.Object3D | null) { if (paddle !== this.paddle) { this.paddle = paddle; this.fresh = true; } }
+  row(paddle: THREE.Object3D | null) { if (paddle !== this.paddle) { this.paddle = paddle; this.fresh = true; if (PLAYER !== 1.5 && !this.on) this.boy.obj.scale.setScalar(paddle ? 1.5 : PLAYER); } }   // (the canoe was built for him at 1.5)
   /** At a wheel (SEATS), or null. */
   sitAt(s: Seat | null) { if (s !== this.at) { this.at = s; this.fresh = true; } }
 

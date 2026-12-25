@@ -110,7 +110,7 @@ async function loadOne(name: ModelName): Promise<THREE.Group> {
 
 /** The models every map uses (the people, the bus, the plants). Landmarks come with loadLandmarks, once the map says
  *  which stand on it: away from Panjim the city's ten (about 2.2 MB) aren't downloaded at all. */
-export async function loadModels(names: readonly string[] = ['pilot', 'bus', 'child', ...PLANTS]): Promise<void> {
+export async function loadModels(names: readonly string[] = ['pilot', 'bus', ...PLANTS]): Promise<void> {
   await Promise.all(names.filter(n => !cache.has(n)).map(async n => { try { cache.set(n, await loadOne(n)); } catch (e) { console.warn('model', n, e); } }));
 }
 

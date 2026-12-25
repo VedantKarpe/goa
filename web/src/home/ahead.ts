@@ -8,7 +8,7 @@ import type { Spot } from './spots';
 import { base, PHONE } from './ui';
 import type { AheadAsk } from './aheadWorker';
 
-const MODELS = ['pilot.glb', 'bus.glb', 'child.glb', 'coconut_v0_l2.glb', 'coconut_v0_l1.glb', 'coconut_v0_l0.glb', 'coconut_fronds.webp',
+const MODELS = ['pilot.glb', 'bus.glb', 'coconut_v0_l2.glb', 'coconut_v0_l1.glb', 'coconut_v0_l0.glb', 'coconut_fronds.webp',
   'casuarina_v0_l2.glb', 'casuarina_v0_l1.glb', 'casuarina_v0_l0.glb', 'casuarina_needles.webp'];
 
 export function fetchAhead(o: { grid: Grid; spots: Spot[]; last: string | null; settled: Promise<unknown> }) {

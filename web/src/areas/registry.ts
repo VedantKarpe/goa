@@ -17,6 +17,7 @@ import { dudhsagarAt } from './dudhsagar';
 import { tambdiSurlaAt } from './tambdiSurlaSpot';
 import { museumsOn } from './museumsSpot';
 import { STREET_DETAIL } from '../world/look';
+import { fetchKerb } from './streetDetail';
 import { townCentres, CENTRE_R } from './townCentres';
 
 /** Miramar's sand (world tile centres): the base game uses it for the place pin and the beach cows. */
@@ -49,7 +50,7 @@ export function areas(d: PanjimData): AreaEntry[] {
   // another piece of Goa: only the areas found from its own map (beaches, Tito's Lane, Old Goa by their real places);
   // the ones placed on Panjim's own map (Miramar, Dona Paula, IFFI) stay at home
   if (d.piece) {
-    if (STREET_DETAIL) for (const c of townCentres(d)) out.push({ name: `${c.name} centre ${c.x},${c.z}`, x: c.x, z: c.z, r: CENTRE_R, load: () => import('./townCentre').then(m => ({ build: (ctx: Parameters<typeof m.build>[0]) => m.build(ctx, c) })) });   // the town centres, from the map
+    if (STREET_DETAIL) for (const c of townCentres(d)) out.push({ name: `${c.name} centre ${c.x},${c.z}`, x: c.x, z: c.z, r: CENTRE_R, load: () => Promise.all([import('./townCentre'), fetchKerb()]).then(([m]) => ({ build: (ctx: Parameters<typeof m.build>[0]) => m.build(ctx, c) })) });   // the town centres, from the map
     const og2 = oldGoaAt(d); if (og2) out.push({ name: 'Old Goa', ...og2.centre, r: 450, load: () => import('./oldgoa') }); out.push(...hillSights(d), ...forts(d));
     for (const b of beachesOn(d)) out.push({ name: b.name + ' beach', x: b.x, z: b.z, r: 1500, load: () => import('./beach').then(m => ({ build: (ctx: Parameters<typeof m.build>[0]) => m.build(ctx, b.name) })) });
     const tl2 = titosAt(d); if (tl2) out.push({ name: "Tito's Lane", ...tl2, r: 450, load: () => import('./titos') });
@@ -60,9 +61,9 @@ export function areas(d: PanjimData): AreaEntry[] {
     return out;
   }
   const fq = place('Fontainhas');
-  if (fq) out.push({ name: 'Fontainhas', ...fq, r: 200, load: () => import('./fontainhas') });
+  if (fq) out.push({ name: 'Fontainhas', ...fq, r: 200, load: () => Promise.all([import('./fontainhas'), fetchKerb()]).then(([m]) => m) });
   // Panjim's centre: the street detail round Church Square and the market (only with ?detail=street, until approved)
-  if (STREET_DETAIL && place('Church Square')) out.push({ name: 'Panjim centre', x: 8880, z: 7060, r: 320, load: () => import('./panjimCentre') });
+  if (STREET_DETAIL && place('Church Square')) out.push({ name: 'Panjim centre', x: 8880, z: 7060, r: 320, load: () => Promise.all([import('./panjimCentre'), fetchKerb()]).then(([m]) => m) });
   const sand = beachSand(d);
   if (sand.length) out.push({ name: 'Miramar', x: sand.reduce((a, q) => a + q[0], 0) / sand.length, z: sand.reduce((a, q) => a + q[1], 0) / sand.length, r: 220, load: () => import('./miramar') });
   const kf = kingfisherAt(d);

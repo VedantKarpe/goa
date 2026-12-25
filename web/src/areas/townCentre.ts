@@ -12,5 +12,5 @@ export function build(ctx: AreaContext, c: Centre): AreaInstance {
   const street = buildStreetDetail(ctx.d, ctx.g, ctx.houses, ctx.free, due => centreWays(ctx.d, ctx.houses, c.x, c.z, CENTRE_R, due), seed, { shops: true });
   const high = buildHighDetail(ctx.d, ctx.g, ctx.houses, ctx.free, h => !h.quarter && Math.hypot((h.bb[0] + h.bb[2]) / 2 - c.x, (h.bb[1] + h.bb[3]) / 2 - c.z) < CENTRE_R, seed + 36, { x: c.x, z: c.z, R: CENTRE_R });
   group.add(street.group, high.group);
-  return { group, update: (_dt, _t, px, pz) => { street.near(px, pz); high.near(px, pz); } };
+  return { group, update: (_dt, _t, px, pz) => { street.near(px, pz); high.near(px, pz, street.done); } };
 }

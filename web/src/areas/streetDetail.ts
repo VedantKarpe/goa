@@ -9,6 +9,7 @@
 //  - soft shading where things meet: along the foot of the kerbs and of the house walls, and under the eaves
 // All of it on the street's real line and width from the map, and the houses' real outlines and heights.
 // Built in squares like the house kit, each square drawn only near the child (phones: nearer, and fewer things).
+import { KERB_BIKE } from '../world/lifeSize';
 import * as THREE from 'three';
 import { CLEAR } from '../world/look'; import { onCorner } from '../world/roads';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -22,6 +23,9 @@ import { room, slicer } from '../world/slice';
 import { RIDE, onLine, rideHouse } from '../entities/rideFlag';
 export { STREET_DETAIL } from '../world/look';   // the pilot is behind a flag until it is approved: ?detail=street
 export const PHONE = LIGHT || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+/** The town scooters at the kerb, fetched along with the places that use them (areas/registry.ts); without them, the plain one below. */
+let kerb: typeof import('../entities/scooterKerb') | null = null;
+export const fetchKerb = () => PHONE || kerb ? Promise.resolve() : import('../entities/scooterKerb').then(m => { kerb = m; }).catch(() => {});
 const CELL = 60, SHOW = PHONE ? 90 : 130;
 /** How far the detail is drawn from the child: `near` in the street view; in the high view (the reel's, 45 m or more up)
  *  out to the edge of what it sees, then the town's own simpler forms (phones: not as far). */
@@ -47,7 +51,7 @@ export class Geo {
     g.setIndex(this.I); g.computeVertexNormals(); return g;
   }
 }
-interface Cell { solid: Geo; flat: Geo; pave: Geo; ao: Geo; signs: Geo; parts: THREE.BufferGeometry[]; wires: number[]; plates: THREE.Mesh[] }
+interface Cell { solid: Geo; flat: Geo; pave: Geo; ao: Geo; signs: Geo; parts: THREE.BufferGeometry[]; wires: number[]; plates: THREE.Mesh[]; /** scooters at the kerb */ scoots: THREE.Matrix4[] }
 /** What else a place's streets get: shop fronts on the ground floors facing them (a town centre). */
 export interface DetailOpts { shops?: boolean; /** the market: autos wait in a row and hand-carts crowd the pavements near it */ market?: { x: number; z: number } }
 
@@ -187,7 +191,7 @@ export function detailHouses(d: PanjimData, houses: Building[]): Set<Building> {
 /** How many walls of a house the kit dresses: two nearest a street; near a detailed street, its sides as well (phones: one more). */
 export const DETAIL_FRONTS = PHONE ? 3 : 4;
 
-export interface StreetDetail { group: THREE.Group; near(px: number, pz: number, build?: boolean): void }
+export interface StreetDetail { /** all built? */ readonly done: boolean; group: THREE.Group; near(px: number, pz: number, build?: boolean): void }
 
 /** Panjim's centre, the grid of streets west of Fontainhas round Church Square and the market: every street of
  *  5-10 m (one carriageway, not a bridge) within `R` metres of the middle, cut to that circle, and not one the
@@ -222,9 +226,9 @@ export function buildStreetDetail(d: PanjimData, g: Ground, houses: Building[], 
   const groups: THREE.Group[] = [], it = streetSteps(d, g, houses, free, group, groups, ways, seed0, opts);
   let done = false;
   return {
-    group,
+    group, get done() { return done; },
     near(px, pz, build = true) {
-      if (!done && build && room.credit > 0) done = !!it.next().done;   // (built a few milliseconds a frame: in one go it held a frame 40 ms)
+      if (!done && build) room.near = performance.now(); if (!done && build && room.credit > 0) done = !!it.next().done;   // (built a few milliseconds a frame: in one go it held a frame 40 ms)
       const R = reach(SHOW);
       for (const c of groups) { const [x, z] = c.userData.at as [number, number]; const dd = Math.hypot(x - px, z - pz); c.visible = Math.abs(x - px) < R + CELL / 2 && Math.abs(z - pz) < R + CELL / 2 && dd < R + CELL * 0.4; if (c.visible) for (const f of c.userData.fine as THREE.Object3D[]) f.visible = dd < SHOW + CELL * 0.4; }   // (the wires and name plates: near only, from up high the wires were a scribble)
     },
@@ -236,7 +240,7 @@ function* streetSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: nu
   const cells = new Map<string, Cell>();
   const cellAt = (x: number, z: number) => {
     const k = Math.floor(x / CELL) + ',' + Math.floor(z / CELL); let c = cells.get(k);
-    if (!c) cells.set(k, c = { solid: new Geo(), flat: new Geo(), pave: new Geo(false, true), ao: new Geo(true), parts: [], wires: [], plates: [], signs: new Geo(false, true) });
+    if (!c) cells.set(k, c = { solid: new Geo(), flat: new Geo(), pave: new Geo(false, true), ao: new Geo(true), parts: [], wires: [], plates: [], scoots: [], signs: new Geo(false, true) });
     return c;
   };
   let seed = seed0; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
@@ -537,6 +541,7 @@ function* streetSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: nu
     ];
     return parts;
   })();
+  const KERB_STAND = new THREE.Matrix4().makeRotationX(-0.14).scale(new THREE.Vector3(KERB_BIKE, KERB_BIKE, KERB_BIKE));   // (leaning on its side stand)
   const SCOOT_COLS = [0xb8282a, 0xf0efea, 0x1f1f22, 0x2a4f8a, 0x8a8f96, 0x7a1f2a, 0x3f6f4a];
   const BIN = new THREE.CylinderGeometry(0.28, 0.25, 0.78, 10).translate(0, 0.39, 0), LID = new THREE.CylinderGeometry(0.3, 0.3, 0.06, 10).translate(0, 0.8, 0);
   const POT = new THREE.CylinderGeometry(0.24, 0.17, 0.4, 8).translate(0, 0.2, 0), LEAVES = new THREE.IcosahedronGeometry(0.42, 0).translate(0, 0.72, 0);
@@ -583,7 +588,7 @@ function* streetSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: nu
         const off = F.e - 0.75, x = F.x + F.nx * off * F.s, z = F.z + F.nz * off * F.s, c = cellAt(x, z);
         const ox = -F.nx * F.s, oz = -F.nz * F.s, yaw = Math.atan2(-oz, ox) + 0.5 + rnd() * 0.25;   // nose out to the road, turned a little along it
         const m = place(x, F.y, z, yaw), body = SCOOT_COLS[Math.floor(rnd() * SCOOT_COLS.length)];
-        for (const [geo, hex] of SCOOTER) c.parts.push(painted(geo.clone(), hex === 'body' ? body : hex, m));
+        if (kerb) c.scoots.push(m.multiply(KERB_STAND)); else for (const [geo, hex] of SCOOTER) c.parts.push(painted(geo.clone(), hex === 'body' ? body : hex, m));
       } else if (r < 0.36 && bins < BINS) {   // a municipal bin at the back of the pavement
         const off = F.e + PAVE - 0.4, x = F.x + F.nx * off * F.s, z = F.z + F.nz * off * F.s, c = cellAt(x, z), m = place(x, F.y + KERB, z, 0);
         c.parts.push(painted(BIN.clone(), 0x2f6b3a, m), painted(LID.clone(), 0x24442a, m)); bins++;
@@ -649,6 +654,7 @@ function* streetSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: nu
     const fine: THREE.Object3D[] = []; cg.userData.fine = fine;
     if (c.wires.length) { const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(c.wires, 3)); const ln = new THREE.LineSegments(lg, wireMat); cg.add(ln); fine.push(ln); }
     for (const p of c.plates) { cg.add(p); fine.push(p); }
+    if (kerb && c.scoots.length) for (const m of kerb.parkedScooters(c.scoots, Math.abs(Math.round(cx / CELL - 0.5) * 3 + Math.round(cz / CELL - 0.5)))) { m.castShadow = true; cg.add(m); }   // (one kind to a square: two draws)
     groups.push(cg); group.add(cg);
   }
   group.userData.spots = spots;

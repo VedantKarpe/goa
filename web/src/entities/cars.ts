@@ -2,6 +2,7 @@
 // the Maruti Swift, Alto and Wagon R, the Hyundai i20 and Creta, the Toyota Innova, the Maruti Ertiga, and the
 // Mahindra Thar (the rental every tourist wants). Plates: white for private cars; black with yellow letters for the
 // self-drive rentals (Goa's commercial plates for hire cars).
+import { CARS } from '../world/lifeSize';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CLEAR } from '../world/look';
@@ -41,7 +42,7 @@ function clearCar(S: Spec, wheelR: number, col: number, spin: boolean): { obj: T
   if (!spin) for (const [x, z] of at) for (const [g, c] of turned) parts.push(hub(tint(g.clone().translate(x, wheelR, z), c), x, wheelR, wheelR));   // (they turn by roll.ts)
   const body = new THREE.Mesh(mergeGeometries(parts)!, mat); body.castShadow = body.receiveShadow = true; obj.add(body);
   if (spin) { const geo = mergeGeometries(turned.map(([g, c]) => tint(g, c)))!; for (const [x, z] of at) { const w = new THREE.Mesh(geo, mat); w.position.set(x, wheelR, z); obj.add(w); wheels.push(w); } }
-  obj.scale.setScalar(1.6); return { obj, wheels, len: S.L * 1.6 };
+  obj.scale.setScalar(CARS); return { obj, wheels, len: S.L * CARS };
 }
 
 /** Build a car. The body is one merged mesh (one draw call); wheels are separate when they need to spin. */
@@ -85,6 +86,6 @@ export function buildCar(model: CarModel, colour: number | null, plateKind: 'pri
   const body = new THREE.Mesh(mergeGeometries(parts)!, new THREE.MeshLambertMaterial({ vertexColors: true })); body.castShadow = true; obj.add(body);
   if (opts.spinWheels) for (const [x, z] of wheelAt) { const w = new THREE.Mesh(wheelGeo, new THREE.MeshLambertMaterial({ color: 0x151515 })); w.position.set(x, wheelR, z); obj.add(w); wheels.push(w); }
   void plateKind;
-  obj.scale.setScalar(1.6);
-  return { obj, wheels, len: L * 1.6 };
+  obj.scale.setScalar(CARS);
+  return { obj, wheels, len: L * CARS };
 }

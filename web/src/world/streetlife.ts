@@ -1,5 +1,6 @@
 // The things that make a street look lived in: cars and scooters parked along the kerb, zebra crossings at the
 // junctions, and compound walls of red laterite along the plots. All instanced or merged, so they cost a few draws.
+import { CARS, CAR_K } from './lifeSize';
 import { unshared } from './flat';
 import * as THREE from 'three';
 import { buildCar, pick, ROAD_MIX, SPECS } from '../entities/cars';
@@ -75,7 +76,7 @@ export function* streetLifeSteps(net: Network, g: Ground, free: (x: number, z: n
     // parked cars along the kerb, on whichever side, leaving the junctions clear
     if (E.width >= (DENSE ? 6 : 7) && E.cls > 5 && E.cls < 11) for (let s = 14; s < E.len - 14; s += DENSE ? 7 + rnd() * 16 : 9 + rnd() * 30) {
       if (rnd() < (DENSE ? 0.3 : 0.45)) continue;
-      const p = net.at(e, s), sd = E.oneWay ? 1 : rnd() < 0.5 ? 1 : -1, off = E.width / 2 - 1.4;   // one-way halves: only the outer (left) kerb, never the middle of the road;   // just inside the kerb (E.width is already the drawn width)
+      const p = net.at(e, s), sd = E.oneWay ? 1 : rnd() < 0.5 ? 1 : -1, off = E.width / 2 - 1.4 * CAR_K;   // one-way halves: only the outer (left) kerb, never the middle of the road;   // just inside the kerb (E.width is already the drawn width)
       const x = p.x + p.dz * off * sd, z = p.z - p.dx * off * sd;
       // never on the river side: that kerb is the promenade (or the bank)
       let wet = false; for (let k = 2; k <= 30 && !wet; k += 4) if (g.landAt(x + p.dz * sd * k, z - p.dx * sd * k) < 0.5) wet = true;
@@ -85,7 +86,7 @@ export function* streetLifeSteps(net: Network, g: Ground, free: (x: number, z: n
       const model = pick(ROAD_MIX, rnd()), cs = SPECS[model].colours, col = Math.random() < 0.5 ? c : cs[Math.floor(Math.random() * cs.length)];   // a common colour, or one the model comes in
       if (!templates.has(model)) templates.set(model, carTemplate(model));
       const top = (X: number, Z: number) => Math.max(0.6, at(X, Z)) + ROAD;
-      settle(SET, x, z, -ang, 2.1, 1.2, top); SET.scale.setScalar(1.6); SET.updateMatrix();
+      settle(SET, x, z, -ang, 2.1 * CAR_K, 1.2 * CAR_K, top); SET.scale.setScalar(CARS); SET.updateMatrix();
       if ([[1, 1], [1, -1], [-1, 1], [-1, -1]].some(([k, q]) => { WHEEL.set(k * 2.1 / 1.6, 0, q * 1.2 / 1.6).applyMatrix4(SET.matrix); return Math.abs(WHEEL.y - top(WHEEL.x, WHEEL.z)) > 0.2; })) continue;   // nobody parks across a sharp crease in the road, a wheel in the air
       const pc: ParkedCar = { x, z, h: -ang, model, col, mesh: null, start: 0, count: 1 }; parked.push(pc);   // (its colour kept: driven away, it is the same car)
       cars.push({ m: SET.matrix.clone(), col, pc });

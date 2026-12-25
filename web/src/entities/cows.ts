@@ -1,5 +1,6 @@
 // Panjim's cows: they wander the streets slowly, stand in the middle of the road as they please, and lie down by the
 // market and Church Square. Cars wait for them (and honk).
+import { COW } from '../world/lifeSize';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Network } from '../world/network';
@@ -42,7 +43,7 @@ export class Cows {
         const leg = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.9, 0.2).translate(0, -0.45, 0), coat);
         leg.position.set(lx, 0.9, lz); o.add(leg); legs.push(leg);
       }
-      o.traverse(m => { m.castShadow = true; }); o.scale.setScalar(1.25);
+      o.traverse(m => { m.castShadow = true; }); o.scale.setScalar(COW);
       const cow: Cow = { obj: o, x, z, h: this.rnd() * Math.PI * 2, t: this.rnd() * 8, state: lie ? 'lie' : 'stand', legs, guide: glow };
       if (glow) { const l = new THREE.PointLight(0xffe9a8, 60, 16, 1.5); l.position.y = 3; o.add(l); }
       this.list.push(cow); this.group.add(o);

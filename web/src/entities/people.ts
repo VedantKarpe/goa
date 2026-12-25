@@ -2,6 +2,7 @@
 // home to work along the real streets, they spend the day at work (the fish seller at the market, the priest at the
 // church), and in the evening they walk home. At night most are indoors; only the night-shift people are out.
 // Everyone is simulated all the time (cheaply), but only drawn when near the child.
+import { FOLK2, PACE_K } from '../world/lifeSize';
 import * as THREE from 'three';
 import { figures } from '../world/crowd';
 import { roadClear, type Network } from '../world/network';
@@ -122,7 +123,7 @@ export class People {
         // walk along the pavement of each street in turn
         // out of sight they hurry (the game's clock runs fast; at a real walking pace no one would get to work by noon)
         const seen = Math.hypot(p.x - cx, p.z - cz) < 380;
-        const st = p.v * dt * (seen ? 1 : 12); p.t += dt * 7;
+        const st = p.v * dt * (seen ? PACE_K : 12); p.t += dt * 7;
         if (p.lk) {   // rounding the corner, or over at the junction, to the next street's pavement
           if (seen && (p.cw ?? -1) >= 0) {   // at the kerb: across only when the road is clear
             if (!roadClear(this.cars, p.x, p.z, p.lx!, p.lz!, p.cw!)) { p.cw! += dt; p.t -= dt * 7; this.show(p, cx, cz); continue; }
@@ -172,7 +173,7 @@ export class People {
     const visible = p.phase !== 'home' && Math.hypot(p.x - cx, p.z - cz) < 360;
     if (!visible) { if (p.obj) p.obj.visible = false; return; }
     if (!p.obj) { const m = this.build(p.c); p.obj = m.obj; p.legs = m.legs; this.group.add(p.obj); }
-    p.obj.visible = true; p.obj.scale.setScalar(figures.scale);
+    p.obj.visible = true; p.obj.scale.setScalar(figures.scale * (FOLK2 < 1 ? (p.c.kid ? 0.86 : 1.22) * FOLK2 : 1));
     p.obj.position.set(p.x, this.g.heightAt(p.x, p.z) + 0.15, p.z);
     const near = Math.hypot(p.x - cx, p.z - cz) < 7;
     p.obj.rotation.y = near ? -Math.atan2(cz - p.z, cx - p.x) : -Math.atan2(p.hz, p.hx);
@@ -214,7 +215,7 @@ export class People {
     if (c.prop === 'camera') part(new THREE.BoxGeometry(0.12, 0.1, 0.16), mat(0x222222), 0.25, 1.35);
     if (c.prop === 'phone') part(new THREE.BoxGeometry(0.03, 0.12, 0.07), mat(0x222222), 0.05, 1.8, 0.2);
     if (c.prop === 'cane') part(new THREE.CylinderGeometry(0.02, 0.02, 1.0, 4), mat(0x5a3a2a), 0.25, 0.5, 0.2);
-    obj.scale.setScalar(c.kid ? 0.86 : 1.22);   // 1.5 x life, like the child and the vehicles: an adult about 2.5 m, a kid about 1.8 m
+    obj.scale.setScalar((c.kid ? 0.86 : 1.22) * FOLK2);   // 1.5 x life, an adult about 2.5 m, a kid about 1.8 m; with the ride 1.68 m and 1.2 m
     return { obj, legs };
   }
 

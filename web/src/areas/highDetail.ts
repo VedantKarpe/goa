@@ -36,9 +36,9 @@ export function buildHighDetail(d: PanjimData, g: Ground, houses: Building[], fr
   const groups: THREE.Group[] = [], it = highSteps(d, g, houses, free, mine, seed0, yards, group, groups);
   let done = false;
   return {
-    group,
+    group, get done() { return done; },
     near(px, pz, build = true) {
-      if (!done && build && room.credit > 0) done = !!it.next().done;
+      if (!done && build) room.near = performance.now(); if (!done && build && room.credit > 0) done = !!it.next().done;
       const R = reach(130) + CELL * 0.4;
       for (const c of groups) { const [x, z] = c.userData.at as [number, number]; c.visible = Math.hypot(x - px, z - pz) < R; }
     },

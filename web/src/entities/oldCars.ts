@@ -2,6 +2,7 @@
 // badges on them: the long flat-sided jeep with its hexagon nose (`trax`: the jeeps of the Dudhsagar road), the white
 // box with the black bumper and guard (`sumo`), and the round-shouldered silver family wagon (`qualis`). For any road of
 // the map: buildCar('trax' | 'sumo' | 'qualis', ...) in cars.ts. Metres; x runs forward, y = 0 is the road.
+import { CARS } from '../world/lifeSize';
 import * as THREE from 'three';
 import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { hub } from './roll';
@@ -343,5 +344,5 @@ export function oldCar(model: OldCar, paint: number, plate: number, spin: boolea
   far = true; let plain: THREE.BufferGeometry; try { plain = draw(model, { paint, plate }, false).body; } finally { far = false; }
   const wheels: THREE.Object3D[] = loose.map(([g, x, z]) => { const w = new THREE.Mesh(g, mat); w.position.set(x, m.r, z); return w; });
   const a = new THREE.Mesh(body, mat), b = new THREE.Mesh(plain, mat); a.castShadow = a.receiveShadow = b.castShadow = b.receiveShadow = true;
-  near.add(a, ...wheels); lod.addLevel(near, 0); lod.addLevel(b, FAR); obj.add(lod); obj.userData.lamps = LAMPS[model]; obj.scale.setScalar(1.6); return { obj, wheels, len: m.L * 1.6 };
+  near.add(a, ...wheels); lod.addLevel(near, 0); lod.addLevel(b, FAR); obj.add(lod); obj.userData.lamps = LAMPS[model]; obj.scale.setScalar(CARS); return { obj, wheels, len: m.L * CARS };
 }

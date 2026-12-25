@@ -1,5 +1,6 @@
 // Scooters and bicycles parked along Panjim's pavements. Stand next to one and press F to ride it (about twice as fast
 // as running on foot); press F again to park it wherever you are.
+import { PLAYER } from '../world/lifeSize';
 import * as THREE from 'three';
 import type { Network } from '../world/network';
 import type { Ground } from '../world/data';
@@ -34,7 +35,7 @@ function makeBike(kind: 'scooter' | 'cycle', col: number): THREE.Group {
     add(new THREE.BoxGeometry(0.28, 0.06, 0.15), 0x1d1d22, -0.35, 0.95);
     add(new THREE.CylinderGeometry(0.025, 0.025, 0.6, 5).rotateX(Math.PI / 2), 0x333333, 0.55, 1.0);
   }
-  g.scale.setScalar(1.5);   // 1.5 x life, like the child and the cars
+  g.scale.setScalar(PLAYER);   // as the player
   return g;
 }
 

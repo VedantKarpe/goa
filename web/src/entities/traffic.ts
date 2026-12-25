@@ -1,6 +1,7 @@
 // Traffic on Panjim's real streets: cars, motorcycle pilots and Kadamba buses keep left, turn at junctions, queue
 // behind each other, slow for potholes and for the child. Walk into a moving one and there is an accident; stand
 // beside one and press F to take a lift, F again to get down.
+import { CARS, CAR_K } from '../world/lifeSize';
 import { FAST } from '../world/look'; import { roughFar } from '../world/rough';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -32,8 +33,8 @@ function wheelsOf(m: THREE.Object3D, kind: Kind) {
 }
 
 function makeVehicle(kind: Kind, rnd: () => number): THREE.Group {
-  // the Blender models where there is one (drawn 1.6 x life size, as the people are)
-  const m = kind === 'pilot' ? model('pilot', { length: 2.0 * 1.6 }) : kind === 'bus' ? model('bus', { length: 10.5 * 1.6 }) : null;
+  // the Blender models where there is one (how large: world/lifeSize.ts)
+  const m = kind === 'pilot' ? model('pilot', { length: 2.0 * CARS }) : kind === 'bus' ? model('bus', { length: 10.5 * CARS }) : null;
   if (m) { wheelsOf(m, kind); return m; }
   if (kind === 'car') return buildCar(pick(ROAD_MIX, rnd()), null, 'private').obj;   // a Swift, an Innova, a Thar...
   const g = new THREE.Group();
@@ -46,13 +47,13 @@ function makeVehicle(kind: Kind, rnd: () => number): THREE.Group {
     g.add(box(0.5, 0.6, 1.9, 0xf2c230, 0.75), box(0.6, 0.25, 0.8, 0x1d1d22, 1.1, -0.2), box(0.55, 0.9, 0.45, 0xfdfbf5, 1.75, -0.2), box(0.4, 0.4, 0.4, 0x2a1a10, 2.4, -0.15));
     for (const x of [0.75, -0.75]) g.add(box(0.15, 0.6, 0.6, 0x111111, 0.3, x));
   }
-  g.scale.setScalar(1.6);   // vehicles drawn larger than life, as the people are
+  g.scale.setScalar(CARS);
   // merge the boxes into one painted mesh: one draw call a vehicle
   g.updateMatrixWorld(true);
   const parts: THREE.BufferGeometry[] = [];
   g.traverse(o => { const m = o as THREE.Mesh; if (!m.isMesh) return; const geo = m.geometry.clone().applyMatrix4(m.matrix).toNonIndexed(), c = (m.material as THREE.MeshLambertMaterial).color, a = new Float32Array(geo.attributes.position.count * 3); for (let i = 0; i < a.length; i += 3) { a[i] = c.r; a[i + 1] = c.g; a[i + 2] = c.b; } geo.setAttribute('color', new THREE.BufferAttribute(a, 3)); geo.deleteAttribute('uv'); parts.push(geo); });
   const one = new THREE.Group(), mesh = new THREE.Mesh(mergeGeometries(parts)!, new THREE.MeshLambertMaterial({ vertexColors: true }));
-  mesh.castShadow = true; mesh.scale.setScalar(1.6); one.add(mesh);
+  mesh.castShadow = true; mesh.scale.setScalar(CARS); one.add(mesh);
   return one;
 }
 
@@ -105,7 +106,7 @@ export class Traffic {
     const vmax = (kind === 'pilot' ? 30 : kind === 'bus' ? 13 : 18) * (E.width < 9 ? 0.75 : 1) * (0.85 + this.rnd() * 0.3);   // pilots zoom; buses lumber
     let at = this.rnd() * E.len; { const p = this.net.at(e, at); if (Math.hypot(p.x - cx, p.z - cz) > 400) at = E.len / 2; }   // (put down past 420 m it was taken away the next frame, and another one made, for ever)
     const spare = FAST ? this.spare[kind].pop() : undefined, obj = spare ?? makeVehicle(kind, this.rnd); this.group.add(obj); if (FAST && !spare) roughFar(obj, 0.09, 45);
-    this.list.push({ kind, obj, e, s: at, v: vmax * 0.6, vmax, len: kind === 'bus' ? 17 : kind === 'car' ? 7.5 : 3.2, x: 0, z: 0, hx: 1, hz: 0, honk: 0, roll: roller(obj) });
+    this.list.push({ kind, obj, e, s: at, v: vmax * 0.6, vmax, len: (kind === 'bus' ? 17 : kind === 'car' ? 7.5 : 3.2) * CAR_K, x: 0, z: 0, hx: 1, hz: 0, honk: 0, roll: roller(obj) });
     return true;
   }
 
@@ -149,7 +150,7 @@ export class Traffic {
           if (v.honk <= 0 && v.v > 2) { v.honk = 4; this.onEvent('honk', ''); }
         }
         // the child walks into a moving vehicle: an accident
-        if (Math.hypot(dx, dz) < v.len * 0.5 + 1 && side < 2.4 && v.v > 3 && !hit) {
+        if (Math.hypot(dx, dz) < v.len * 0.5 + 1 && side < 2.4 * CAR_K && v.v > 3 && !hit) {
           hit = { kx: v.hx * v.v * 1.2 + (dx * v.hz - dz * v.hx > 0 ? v.hz : -v.hz) * 4, kz: v.hz * v.v * 1.2 };
           this.onEvent('crash', v.kind === 'pilot' ? 'Aay deva, bhurgea! Look where you are going, men!' : v.kind === 'bus' ? 'Ho kitem re! The Kadamba driver slams on his brakes.' : 'Screech! Dev borem korum, you are not hurt badly, no?');
           v.v = 0;
@@ -178,7 +179,7 @@ export class Traffic {
       const off = w * (w >= 9 ? 0.24 : 0.2) + (v.kind === 'pilot' ? Math.sin(v.s * 0.04 + v.len * 7) * Math.min(1.4, w * 0.08) : 0);   // keep left (pilots weave about in the lane)
       const lx = p.dz, lz = -p.dx;
       v.x = p.x + lx * off; v.z = p.z + lz * off; v.hx += (p.dx - v.hx) * Math.min(1, dt * 8); v.hz += (p.dz - v.hz) * Math.min(1, dt * 8);
-      settle(v.obj, v.x, v.z, Math.atan2(v.hz, v.hx), v.kind === 'bus' ? 4.8 : v.kind === 'car' ? 2.1 : 1.02, v.kind === 'bus' ? 1.6 : v.kind === 'car' ? 1.2 : 0, (x, z, a) => this.net.topY(v.e, v.s + a, x, z, this.g), dt * 1.5);
+      settle(v.obj, v.x, v.z, Math.atan2(v.hz, v.hx), (v.kind === 'bus' ? 4.8 : v.kind === 'car' ? 2.1 : 1.02) * CAR_K, (v.kind === 'bus' ? 1.6 : v.kind === 'car' ? 1.2 : 0) * CAR_K, (x, z, a) => this.net.topY(v.e, v.s + a, x, z, this.g), dt * 1.5);
     }
     return hit;
   }

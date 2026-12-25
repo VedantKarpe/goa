@@ -1,5 +1,6 @@
 // Drunk tourists in self-drive rentals, marked by a spinning red warning sign overhead; mostly Thars and Swifts. They weave all over the road, ignore the signals, and when the child comes near one may lock on and
 // swerve straight at them, horn blaring. Get hit and you lose: avoid them at all times.
+import { CAR_K } from '../world/lifeSize';
 import * as THREE from 'three';
 import type { Network } from '../world/network';
 import type { Ground } from '../world/data';
@@ -76,7 +77,7 @@ export class Rentals {
         r.x += ((p.x + p.dz * r.off) - r.x) * Math.min(1, dt * 4); r.z += ((p.z - p.dx * r.off) - r.z) * Math.min(1, dt * 4);
         r.hx += (p.dx - r.hx) * Math.min(1, dt * 5); r.hz += (p.dz - r.hz) * Math.min(1, dt * 5);
       }
-      settle(r.obj, r.x, r.z, Math.atan2(r.hz, r.hx) - Math.sin(r.t * 2.3) * 0.06, 2.1, 1.2, (x, z, a) => r.lunge > 0 ? this.g.groundAt(x, z) + ROAD : this.net.topY(r.e, r.s + a, x, z, this.g), dt * 1.5);   // (and the drunk wobble)
+      settle(r.obj, r.x, r.z, Math.atan2(r.hz, r.hx) - Math.sin(r.t * 2.3) * 0.06, 2.1 * CAR_K, 1.2 * CAR_K, (x, z, a) => r.lunge > 0 ? this.g.groundAt(x, z) + ROAD : this.net.topY(r.e, r.s + a, x, z, this.g), dt * 1.5);   // (and the drunk wobble)
       const sign = r.obj.getObjectByName('sign'); if (sign) { sign.position.y = 3.6 + Math.sin(r.t * 4) * 0.3; sign.rotation.y = r.t * 2; sign.scale.setScalar(r.lunge > 0 ? 1.5 : 1); }
       // an early warning the first time one comes within 100 m
       if (!hidden && d < 100 && !this.seenNear.has(r.obj)) { this.seenNear.add(r.obj); if (r.lunge <= 0) this.onWarn('Careful, patrao! A drunk tourist\'s rental car is close by. Watch for the red sign!'); }

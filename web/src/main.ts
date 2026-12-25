@@ -1,10 +1,11 @@
 // Rakhondar in three.js: Panjim from the map data, the child, the turning view, and the game: traffic and lifts,
 // townspeople, the day and its street lights, tasks from people, the minimap with fog of war.
+import { CAR_K } from './world/lifeSize';
 import './systems/hypot';
 import * as THREE from 'three';
 import { AAA, aaaTick, aaaPlain } from './world/aaa'; import { RIDE, eye, onLine } from './entities/rideFlag'; import type { Scooter } from './entities/scooter'; import type { RideRain } from './areas/rideRain';
 import './world/shadowDepth';   // (first: each kind of mesh its own shadow material, before anything is made)
-import { CLEAR, FAST, STREET_DETAIL, detailView, viewUp, QUALITY, saveQuality } from './world/look'; import { skylineHouses } from './world/skyline'; import { cullView, drawShown, shadePass } from './world/cull'; import { placeShown } from './world/place'; import { room } from './world/slice'; import { Pace } from './world/pace';
+import { CLEAR, FAST, STREET_DETAIL, detailView, viewUp, QUALITY, saveQuality } from './world/look'; import { skylineHouses } from './world/skyline'; import { cullView, drawShown, shadePass } from './world/cull'; import { placeShown } from './world/place'; import { nearFirst, room } from './world/slice'; import { Pace } from './world/pace';
 import { loadPanjim, T, pieceKey } from './world/data';
 import { showLoader, loaderStep, loaderBar, hideLoader } from './ui/loader';
 import { buildTerrain, groundShade, buildWater, buildStreams, waterTime, ringFade, satHooks } from './world/terrain';
@@ -16,7 +17,7 @@ import { buildBuildings, BuildingIndex, windowsLit, cullChunks, lodBuildings } f
 import type { LazyChunks } from './world/lazy';
 import { treeSteps, farTrees } from './world/trees'; import { slicer } from './world/slice';
 import { canopyAmount } from './world/canopy';
-import { Child } from './entities/child';
+import { Player } from './entities/player'; import type { Horn } from './entities/scooters/horns';
 import { Input } from './systems/input';
 import { CameraRig } from './systems/cameraRig'; import { openView } from './systems/openView';
 import { Movement } from './systems/movement';
@@ -43,7 +44,7 @@ import { titosAt } from './areas/titosSpot';
 import { Ambience } from './systems/ambience';
 import { Music } from './systems/music';
 import { areas as areaList } from './areas/registry';
-import { sfx, prepareAudio, unlockAudio, setSound, isSoundOn } from './systems/sfx';
+import { sfx, audio, prepareAudio, unlockAudio, setSound, isSoundOn } from './systems/sfx';
 import { loadModels, loadLandmarks, rawModel } from './world/models';
 import { groundFor } from './world/groundCache';
 import { tambdiSurlaAt, clearCompound, walkOnly, forestAround } from './areas/tambdiSurlaSpot';
@@ -235,7 +236,8 @@ async function start() {
   const inPiece = (x: number, z: number) => x >= 0 && z >= 0 && x < d.W * T && z < d.H * T;
   await loaderStep(88, 'Parking the cars, waking up the people…');
 
-  const child = new Child(); scene.add(child.obj, child.hand);
+  const child = new Player({ fine: LIGHT ? 0.35 : 0.5 }); child.obj.name = 'player people'; child.obj.traverse(o => { o.receiveShadow = false; });   // (never lost in a street's shade)
+  scene.add(child.obj, child.hand); const paddle = rowboat.obj.getObjectByName('paddle')!;
   const move = new Movement(g, bi, si);
   if (nbrs) move.beyond = nbrs;   // the next pieces of Goa are walked on as this one is: no edge, no loading (one Goa)
   /** The ground's height anywhere: this piece, or the rest of Goa streamed in round it. */
@@ -442,10 +444,10 @@ async function start() {
   };
   bubbles.onTap = () => unlockAudio();
   // (?ride=1) the scooter ride on 18th June Road, a test: the dressed street and the scooter, loaded only then
-  let scoot: Scooter | null = null, rideRain: RideRain | null = null, kerbed: { x: number; z: number }[] = []; const viewBtn = document.createElement('button');
-  const rideOff = () => { if (!scoot?.on) return; look.riding(false); scoot.dismount(); eye.on = false; viewBtn.style.display = 'none'; document.body.classList.remove('scoot'); const c = rig.camera; c.fov = 32; c.near = 1; c.up.set(0, 1, 0); c.updateProjectionMatrix(); child.obj.visible = true; rig.reset(); for (const o of [2, -2]) { const x = scoot.x - Math.sin(scoot.h) * o, z = scoot.z + Math.cos(scoot.h) * o; if (move.free(x, z)) { px = x; pz = z; break; } } };
-  const rideOn = () => { if (!scoot) return; walkTo = null; scoot.mount(); eye.on = true; look.riding(true); pace?.fresh(); viewBtn.style.display = 'block'; document.body.classList.add('scoot'); rig.aim(40, null, null); hud.whisper(LIGHT || matchMedia('(pointer: coarse)').matches ? 'Hold anywhere to go, slide to steer, slide down to brake.' : 'W to go, S to brake, A/D to lean into the turns. V for the view from behind.', 6); };
-  let pace: Pace | null = null;   // (30 frames a second at least: world/pace.ts; made at the end)
+  let scoot: Scooter | null = null, scoots: Scooter[] = [], horn: Horn | null = null, hornDown = false, rideRain: RideRain | null = null, kerbed: { x: number; z: number }[] = []; const viewBtn = document.createElement('button'), hornBtn = document.createElement('button');
+  const rideOff = () => { if (!scoot?.on) return; look.riding(false); child.ride(null); horn?.release(); horn = null; scoot.dismount(); eye.on = false; viewBtn.style.display = hornBtn.style.display = 'none'; document.body.classList.remove('scoot'); const c = rig.camera; c.fov = 32; c.near = 1; c.up.set(0, 1, 0); c.updateProjectionMatrix(); child.obj.visible = true; rig.reset(); for (const o of [2, -2]) { const x = scoot.x - Math.sin(scoot.h) * o, z = scoot.z + Math.cos(scoot.h) * o; if (move.free(x, z)) { px = x; pz = z; break; } } };
+  const rideOn = () => { if (!scoot) return; walkTo = null; scoot.mount(); scoot.seen(0); child.ride(scoot.model); eye.on = true; look.riding(true); pace?.fresh(); viewBtn.style.display = hornBtn.style.display = 'block'; document.body.classList.add('scoot'); rig.aim(40, null, null); hud.whisper(LIGHT || matchMedia('(pointer: coarse)').matches ? 'Hold anywhere to go, slide to steer, slide down to brake.' : 'W to go, S to brake, A/D to lean into the turns. V for the view from behind.', 6); };
+  let hornKit!: typeof import('./entities/scooters/horns'); let pace: Pace | null = null;   // (30 frames a second at least: world/pace.ts; made at the end)
   let rideStart: (() => void) | null = null;
   const rideView = () => { if (scoot?.on) scoot.first = !scoot.first; };
   const lift = () => {
@@ -481,7 +483,7 @@ async function start() {
     if (k === 'p') document.getElementById('bWhat')!.click();
     if (k === '0' || k === 'home') rig.reset();
     if (k === 'm') document.getElementById('map')!.click();
-    if (k === 'h' && (drive.riding || scoot?.on)) sfx.honk();
+    if (k === 'h' && drive.riding) sfx.honk();
     if (k === 'v') rideView();
     if (k === 'k') keysEl.classList.toggle('open');
     if (k === 'escape') closeTop();
@@ -703,17 +705,19 @@ async function start() {
   shopTag.style.cssText = 'position:fixed;left:50%;top:14px;transform:translateX(-50%);background:#7a1e1ee6;color:#fff4d8;font:600 14px Georgia,serif;padding:4px 12px;border-radius:6px;border:2px solid #f2c230;display:none;pointer-events:none;z-index:5';
   /** The ground under the scooter: the road's own surface (drawn a little above the land), the pavement, or a deck. */
   const rideY = (x: number, z: number) => { const y = move.standY(x, z); return y - g.heightAt(x, z) > 1 ? y : g.groundAt(x, z) + (si.at(x, z) ? 0.2 : onLine(x, z).d < 6.7 ? 0.35 : 0.12); };
+  let mirrors: import('./entities/mirrors').Mirrors | null = null;
   if (RIDE && home) {
-    const [st2, sc2, rn2, lit] = await Promise.all([import('./areas/rideStreet'), import('./entities/scooter'), import('./areas/rideRain'), import('./areas/rideLight.bin?url').then(m => fetch(m.default)).then(r => r.arrayBuffer()).then(b => new Uint8Array(b)).catch(() => null)]), it = st2.buildRideStreet(d, g, blds.list, PACE, /[?&]soft=0/.test(location.search) ? null : lit); let r = it.next(); while (!r.done) r = it.next();
-    scene.add(r.value.group); kerbed = r.value.parked; rideRain = new rn2.RideRain(r.value.group, g, PACE); scene.add(rideRain.group); if (/[?&]rain=1(&|$)/.test(location.search)) { rainByHand = true; rain.set(true); look.wet = 1; } console.info('ride street', JSON.stringify(r.value.stats)); scoot = new sc2.Scooter(); scene.add(scoot.obj); scoot.obj.userData.stats = r.value.stats;
+    const [mi2, st2, sc2, rn2, hk, lit] = await Promise.all([import('./entities/mirrors'), import('./areas/rideStreet'), import('./entities/scooter'), import('./areas/rideRain'), import('./entities/scooters/horns'), import('./areas/rideLight.bin?url').then(m => fetch(m.default)).then(r => r.arrayBuffer()).then(b => new Uint8Array(b)).catch(() => null)]), it = st2.buildRideStreet(d, g, blds.list, PACE, /[?&]soft=0/.test(location.search) ? null : lit); let r = it.next(); while (!r.done) r = it.next();
+    hornKit = hk; scene.add(r.value.group); kerbed = r.value.parked; rideRain = new rn2.RideRain(r.value.group, g, PACE); scene.add(rideRain.group); if (/[?&]rain=1(&|$)/.test(location.search)) { rainByHand = true; rain.set(true); look.wet = 1; } console.info('ride street', JSON.stringify(r.value.stats)); scoots = ([['activa', 'grey'], ['dio', 'red'], ['fascino', 'yellow'], ['chetak', 'green']] as const).map(([k, c]) => new sc2.Scooter(k, c, PACE)); scene.add(...scoots.map(o => o.obj)); mirrors = /[?&]mirrors=0/.test(location.search) ? null : new mi2.Mirrors(renderer, scene, PACE ? 3 : 2, PACE ? 256 : 512); scoot = scoots.find(o => location.search.includes('scooter=' + o.kind)) ?? scoots[0]; scoot.obj.userData.stats = r.value.stats;
     // parked at the left kerb, just in from Church Square, with you beside it (unless the address says where you are)
-    const q = onLine(8878, 7080), hd = Math.atan2(q.dz, q.dx); scoot.place(q.x + q.dz * 2.6, q.z - q.dx * 2.6, hd, rideY);
+    const q = onLine(8878, 7080), hd = Math.atan2(q.dz, q.dx); [scoot, ...scoots.filter(o => o !== scoot)].forEach((o, i) => o.place(q.x + q.dz * 2.6 - q.dx * i * 2.7, q.z - q.dx * 2.6 - q.dz * i * 2.7, hd, rideY));   // (all four in a row, take the one you like)
     if (!/[?&]at=/.test(location.search)) { px = q.x + q.dz; pz = q.z - q.dx; }   // (known now, so the town is built round here and nowhere else first)
     if (!/[?&]at=/.test(location.search)) rideStart = () => { day.min = Number(new URLSearchParams(location.search).get('t') ?? 600); px = q.x + q.dz * 1; pz = q.z - q.dx * 1; child.heading = hd; opening = null; rig.aim(34, 0.2, hd + Math.PI - 0.35, true); if (/[?&]on=1(&|$)/.test(location.search)) rideOn(); };   // (mid-morning; on=1: already on it)
     const css = document.createElement('style'); css.textContent = 'body.scoot .btns, body.scoot .act > :not(#bLift):not(#bRain), body.scoot #help, body.scoot #guide, body.scoot #bubbles, body.scoot #stick, body.scoot #stickGhost, body.scoot #objective { display: none !important } body.scoot #say { bottom: auto !important; top: 64px !important } @media (max-width: 700px) { body.scoot #say { top: 182px !important } }'; document.head.append(css);
     viewBtn.textContent = '👁 View'; viewBtn.id = 'bRide'; viewBtn.style.cssText = 'position:fixed;right:12px;bottom:26px;z-index:6;display:none;font:700 14px Mukta,sans-serif;padding:9px 13px;border:0;border-radius:18px;background:rgba(20,24,34,.72);color:#fff4d8'; viewBtn.addEventListener('click', () => { viewBtn.blur(); rideView(); }); document.body.append(viewBtn);
+    hornBtn.textContent = '📣 Horn'; hornBtn.id = 'bHorn'; hornBtn.style.cssText = viewBtn.style.cssText; hornBtn.style.bottom = '78px'; hornBtn.addEventListener('pointerdown', e => { e.stopPropagation(); hornBtn.setPointerCapture(e.pointerId); hornDown = true; }); for (const k of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) hornBtn.addEventListener(k, () => { hornDown = false; hornBtn.blur(); }); document.body.append(hornBtn);
   }
-  (window as unknown as { rk: unknown }).rk = { eye, get scoot() { return scoot; }, rideOn, rideOff, jeeps, storm, kula, happenings, map, weather, clouds, birds, trawlers, rail, spray, disc, blist: blds.list, segs: roads.segs, farTrees, treeGroup, places2, nbrs, nbStats, plane, ferries, bubbles, guide, passport, get walkTo() { return walkTo; }, look, get rentals() { return rentals; }, get areaMgr() { return areaMgr; }, get cows() { return cows; }, THREE, d, g, si, bi, get signals() { return signals; }, scene, renderer, rig, child, day, get traffic() { return traffic; }, get people() { return people; }, get crowd() { return crowd; }, get quests() { return quests; }, lives, get cur() { return cur; }, get off() { return [ox, oz]; }, st, move, get drive() { return drive; }, carStep: (x: number, z: number, dx: number, dz: number) => carStep(x, z, dx, dz), get pos() { return [px, pz]; }, set pos(v: number[]) { px = v[0]; pz = v[1]; } };
+  (window as unknown as { rk: unknown }).rk = { eye, room, get work() { return ownWork; }, get scoot() { return scoot; }, rideOn, rideOff, jeeps, storm, kula, happenings, map, weather, clouds, birds, trawlers, rail, spray, disc, blist: blds.list, segs: roads.segs, farTrees, treeGroup, places2, nbrs, nbStats, plane, ferries, bubbles, guide, passport, get walkTo() { return walkTo; }, look, get rentals() { return rentals; }, get areaMgr() { return areaMgr; }, get cows() { return cows; }, THREE, d, g, si, bi, get signals() { return signals; }, scene, renderer, rig, child, day, get traffic() { return traffic; }, get people() { return people; }, get crowd() { return crowd; }, get quests() { return quests; }, lives, get cur() { return cur; }, get off() { return [ox, oz]; }, st, move, get drive() { return drive; }, carStep: (x: number, z: number, dx: number, dz: number) => carStep(x, z, dx, dz), get pos() { return [px, pz]; }, set pos(v: number[]) { px = v[0]; pz = v[1]; } };
   // (development only: ?audit=r0c0,r1c0,...: run the roads/buildings/ground audit on each piece in turn, results to the local receiver)
   if (import.meta.env.DEV && location.search.includes('audit=')) setTimeout(async () => {
     const list = (new URLSearchParams(location.search).get('audit') ?? '').split(',').filter(Boolean), src = localStorage.getItem('goaAuditSrc');
@@ -860,7 +864,8 @@ async function start() {
     return null;
   };
   // the squares around where the child starts are built now; the rest of Goa as the child travels (or in idle moments)
-  blds.lazy.ensure(px, pz, 450); (terrain.userData.lazy as LazyChunks).ensure(px, pz, 1000); roads.lazy.ensure(px, pz, 600);   // (out to 450 m, 1 km and 600 m: the rest, in the haze, in the first second or two of play, below)
+  if (rideStart && scoot) { px = scoot.x; pz = scoot.z; }   // (the ride starts at its own street, wherever the day began: else its road was not built yet)
+  blds.lazy.ensure(px, pz, 450); (terrain.userData.lazy as LazyChunks).ensure(px, pz, 1000); roads.lazy.ensure(px, pz, 860);   // (out to 450 m, 1 km and 860 m, the roads' squares being 1.2 km wide: nearer, and one whose corner you stand in was left out; the rest, in the haze, in the first second or two of play, below)
   if (above.on || plane.flying) plantNear(px, pz, Infinity); else plantNear(px, pz);   // (from the sky all of them are in sight)
   const startedAt = performance.now();
   // what you can bump into besides walls: trunks, posts, signals, bollards, the parked cars, traffic, taxis and cows
@@ -869,11 +874,11 @@ async function start() {
     const obs = new Obstacles();
     obs.addFrom(treeGroup, 0.5); onTrees = o => obs.addFrom(o, 0.5);
     scene.traverse(o => { if (o.name === 'street lights' || o.name === 'signals') obs.addFrom(o, 0.3); if (o.name === 'bollards') obs.addFrom(o, 0.35, 0); });
-    for (const pc of streetLife.parked) for (const c of carCircles(pc.x, pc.z, pc.h, 7, 1.4, pc)) obs.add(c);
+    for (const pc of streetLife.parked) for (const c of carCircles(pc.x, pc.z, pc.h, 7 * CAR_K, 1.4 * CAR_K, pc)) obs.add(c);
     obsRef = obs;
-    const R: Record<string, number> = { bus: 1.7, car: 1.4 };
+    const R: Record<string, number> = { bus: 1.7 * CAR_K, car: 1.4 * CAR_K };
     obs.moving.push(() => lives.flatMap(w => w.ready ? w.traffic.list.flatMap(v => carCircles(v.x + w.ox, v.z + w.oz, Math.atan2(v.hz, v.hx), v.len, R[v.kind] ?? 0.6, v)) : []));
-    obs.moving.push(() => drive.list.flatMap(c => carCircles(c.x, c.z, c.h, 7, 1.4, c)));
+    obs.moving.push(() => drive.list.flatMap(c => carCircles(c.x, c.z, c.h, 7 * CAR_K, 1.4 * CAR_K, c)));
     obs.moving.push(() => lives.flatMap(w => w.ready ? w.cows.list.map(c => ({ x: c.x + w.ox, z: c.z + w.oz, r: 1 })) : []));
     if (nbrs) { nbrs.onBlock = (t, _k, all) => { const w = warm(renderer, all, rig.camera, scene, look.clipPlanes); if (FAST) void w.finally(() => requestAnimationFrame(() => { if (all.parent) obs.addFrom(t, 0.5); })); else obs.addFrom(t, 0.5); }; nbrs.onDrop = t => obs.forget(t); }   // the trunks on the next pieces of Goa too (forgotten again when the block is dropped)
     move.obs = obs; move.alive = c => !(c.tag && typeof c.tag === 'object' && 'start' in (c.tag as object)) || (c.tag as { mesh: unknown }).mesh !== null;   // a kerb car driven away is gone
@@ -932,7 +937,7 @@ async function start() {
     lifeStage.now = 'obstacles';
     if (obsRef) {
       obsRef.addFrom(w.lamps.lamps, 0.3); yield; obsRef.addFrom(w.signals.group, 0.3); yield;
-      let n = 0; for (const pc of w.streetLife.parked) { for (const c of carCircles(pc.x + w.ox, pc.z + w.oz, pc.h, 7, 1.4, pc)) obsRef.add({ ...c, from: w.group }); if (++n % 400 === 0) yield; }
+      let n = 0; for (const pc of w.streetLife.parked) { for (const c of carCircles(pc.x + w.ox, pc.z + w.oz, pc.h, 7 * CAR_K, 1.4 * CAR_K, pc)) obsRef.add({ ...c, from: w.group }); if (++n % 400 === 0) yield; }
     }
     return w;
   }
@@ -984,7 +989,7 @@ async function start() {
   const was = { x: 0, z: 0, dx: 0, dz: 0 }; let behind = false, aheadN = 0;   // (which way the plane goes; whether squares in reach still wait to be built)
   let treeRest: Generator<void, void> | null = null;   // the rest of the trees, nearest first (begun when the loader goes)
   let ownWork = 0, buildT = 0;   // ms a frame: the game's work without the building of what comes into view, and that building
-  const frame = (dt: number) => { if (rideStart) { rideStart(); rideStart = null; } const f0 = performance.now(); buildT = room.used = 0; room.at = f0; const save = FAST && !PACE && f0 - startedAt > 4000, share = Math.max(plane.flying ? 4 : 2.5, 22 - ownWork); room.credit = save ? Math.min(share, room.credit + share) : 1; room.ms = save ? Math.max(0.6, room.credit) : Infinity; step(dt); ownWork += (performance.now() - f0 - buildT - room.used - ownWork) * 0.1; if (save) room.credit = Math.max(-60, room.credit - buildT - room.used); };
+  const frame = (dt: number) => { if (rideStart) { rideStart(); rideStart = null; } const f0 = performance.now(); buildT = room.used = 0; room.at = f0; const save = FAST && !PACE && f0 - startedAt > 4000, share = Math.max(plane.flying ? 4 : nearFirst() ? Math.min(5, Math.max(2.5, 29 - ownWork)) : 2.5, 22 - ownWork); room.credit = save ? Math.min(share, room.credit + share) : 1; room.ms = save ? Math.max(0.6, room.credit) : Infinity; step(dt); ownWork += (performance.now() - f0 - buildT - room.used - ownWork) * 0.1; if (save) room.credit = Math.max(-60, room.credit - buildT - room.used); };
   const step = (dt: number) => {
     if (title) rig.turn(dt * 0.07);   // the start screen: the camera circles slowly
     photo.update(dt); rain.update(dt, rig.camera.position); look.wet += ((rain.on ? 1 : 0) - look.wet) * Math.min(1, dt * 0.5); day.wet = look.wet;
@@ -1057,7 +1062,8 @@ async function start() {
       const f = input.held(), ax = (input.has('d') || input.has('arrowright') ? 1 : 0) - (input.has('a') || input.has('arrowleft') ? 1 : 0), dead = (v: number, n: number) => Math.sign(v) * Math.max(0, Math.abs(v) - n);
       const stop = f ? Math.max(0, Math.min(1, (f.dy - 50) / 50)) : input.has('s') || input.has('arrowdown') || input.has(' ') ? 1 : 0;
       const go = stop ? 0 : f ? 1 : input.has('w') || input.has('arrowup') ? 1 : 0, steer = f ? Math.max(-1, Math.min(1, dead(f.dx, 10) / 85)) : ax;
-      const n = Math.max(1, Math.ceil(dt / 0.034)); let hit = 0; for (let i = 0; i < n; i++) { scoot.update(dt / n, go, stop, steer, !!f, (x, z) => move.clear(x, z, 0.4) && !kerbed.some(k => Math.hypot(k.x - x, k.z - z) < 0.75), rideY, (x, z) => !!si.at(x, z)); hit = Math.max(hit, scoot.bump); }
+      const n = Math.max(1, Math.ceil(dt / 0.034)); let hit = 0; for (let i = 0; i < n; i++) { scoot.update(dt / n, go, stop, steer, !!f, (x, z) => move.clear(x, z, 0.4) && !kerbed.some(k => Math.hypot(k.x - x, k.z - z) < 0.75) && !scoots.some(o => o !== scoot && Math.hypot(o.x - x, o.z - z) < 0.75), rideY, (x, z) => !!si.at(x, z)); hit = Math.max(hit, scoot.bump); }
+      if (hornDown || input.has('h')) { const a = audio(); if (!horn && a) { horn = new hornKit.Horn(a.ctx, a.out, hornKit.HORNS[scoot.kind]); } horn?.press(); } else horn?.release();
       if (hit > 0.15) { sfx.thud(hit); shake = Math.max(shake, hit * 0.12); }
       px = scoot.x; pz = scoot.z; child.heading = scoot.h; rig.chase(scoot.h, dt);
     } else if (traffic.riding) {
@@ -1113,12 +1119,13 @@ async function start() {
     const gy = move.standY(px, pz), up = plane.flying || above.on;   // (up: nobody on the street to be hit, barked at or shown things)
     if (rowboat.on && (plane.flying || drive.riding || traffic.riding || held)) rowboat.leave();
     bikes.follow(px - ox, pz - oz, child.heading, performance.now() / 1000, (x, z) => move.standY(x + ox, z + oz));
-    const py = plane.flying ? plane.y : held ? held.y : rowboat.on ? rowboat.seat : drive.riding ? gy + 1.2 : traffic.riding ? traffic.riding.obj.position.y + 2.2 : bikes.riding ? bikes.riding.obj.position.y + 0.45 : gy;
+    const py = plane.flying ? plane.y : held ? held.y : rowboat.on ? rowboat.seat : drive.riding ? gy + 1.2 * CAR_K : traffic.riding ? traffic.riding.obj.position.y + 2.2 * CAR_K : bikes.riding ? bikes.riding.obj.position.y + 0.45 : gy;
     child.obj.position.set(px, py, pz);
-    if (scoot?.on) { child.obj.visible = !scoot.first; if (!scoot.first) { const q = scoot.seat.getWorldPosition(new THREE.Vector3()); child.obj.position.set(q.x, q.y - 0.55, q.z); } }
+    if (!scoot?.on) for (const o of scoots) { o.seen(Math.hypot(o.x - px, o.z - pz)); if (Math.hypot(o.x - px, o.z - pz) < Math.hypot(scoot!.x - px, scoot!.z - pz)) scoot = o; }   // (the one you stand nearest to is the one you get on)
+    if (scoot?.on) { child.obj.visible = !scoot.first; child.boy.own(scoot.first); if (!scoot.first) { const q = scoot.seat.getWorldPosition(new THREE.Vector3()); child.obj.position.set(q.x, q.y - 0.55, q.z); } }
     const lampLit = st.lamp;   // the child's torch (L turns it off)
     rowboat.update(dt, px, pz, child.heading, speed > 0);
-    child.update(dt, rowboat.on ? 0 : speed, night && lampLit);
+    child.row(rowboat.on ? paddle : null); child.update(dt, rowboat.on ? 0 : speed, night && lampLit);
     child.obj.rotation.z = hurtT > 0 ? Math.sin(hurtT * 30) * 0.15 : 0; hurtT = Math.max(0, hurtT - dt);
 
     moon = moonAt(day.min, moonPh, moon); day.moonLight = moon.light;   // the moon: its light at night, its place in the sky
@@ -1175,7 +1182,8 @@ async function start() {
     // rush hours: the roads fill up 8-10 am and 5-7:30 pm, thin out at midday and empty late at night
     { const h = day.min / 60, n = (h >= 8 && h < 10) || (h >= 17 && h < 19.5) ? 58 : (h >= 7 && h < 21) ? 34 : (h >= 21 && h < 23) || (h >= 6 && h < 7) ? 20 : 10; for (const w of lives) if (w.ready) w.traffic.count = n; }
     const az = areaMgr.tick(lx, lz); if (az) { if (/sand|beach|push/i.test(az.msg ?? '')) passport.give('beach'); if (/jet ?ski/i.test(az.msg ?? '')) passport.give('jetski'); st.points = Math.max(0, st.points + az.pts); if (az.msg) { sfx.done(); hud.whisper(az.msg, 6, true); } }
-    boats.update(dt, day.dark, day.min, px, pz, windowsLit.value); cows.update(dt); if (!(PACE && map.busy)) areaMgr.update(dt, performance.now() / 1000, lx, lz);
+    boats.update(dt, day.dark, day.min, px, pz, windowsLit.value); cows.update(dt); if (!(PACE && map.busy)) areaMgr.update(dt, performance.now() / 1000, lx, lz); if (plane.flying || Math.min(px, pz, d.W * T - px, d.H * T - pz) < 500) room.near = -1e9;   // (in the air, or close to the next piece: that comes as quickly)
+   
     // the shop the child is standing by
     shopT -= dt;
     if (shopT <= 0) {
@@ -1204,7 +1212,7 @@ async function start() {
     if (input.zoomDelta) { zoomOrClimb(input.zoomDelta); input.zoomDelta = 0; }
     above.jumped(child.obj.position);
     rig.update(dt, child.obj.position, app.clientWidth / Math.max(1, app.clientHeight));
-    if (scoot?.on) { opening = null; scoot.camera(rig.camera, dt, looked, (x, z) => move.free(x, z), day.dark, look.wet); }
+    if (scoot?.on) { opening = null; scoot.camera(rig.camera, dt, looked, (x, z) => move.free(x, z), day.dark, look.wet); if (mirrors && rig.camera.aspect > 1) { const e = scoot.eyeAt;   /* (on a phone held upright they are off the screen) */ if (mirrors.draw(e.x, e.y, e.z, scoot.h, scoot.lean, look.clipPlanes, [scoot.obj, child.obj], day.dark, look.wet, scoot.first ? 1 : 4)) scoot.mirror(mirrors.picture); } }
     if (opening) {   // the whole of it from the air, then a glide down to the usual view behind you (at once if you set off or turn the view)
       const c = rig.camera, o = opening, now = performance.now(), el = o.was ? Math.min(0.5, (now - o.was) / 1000) : 0; o.was = now;   // (by the clock: a slow phone does not wait longer)
       if (!document.getElementById('loading')) { o.wait -= el; if (Math.hypot(px - o.x, pz - o.z) > 0.5) o.wait = 0; if (o.wait <= 0) o.t = Math.min(1, o.t + el / 4); }
@@ -1351,7 +1359,7 @@ async function start() {
         const prev = groundShade.at; groundShade.at = best.shade; best.lz.ensureOne(best.x, best.z, best.r, slice); groundShade.at = prev;
         if (performance.now() - t0 >= budget || (more && !behind)) break;
       }
-      if (treeRest && !PACE && (room.credit > 0 || plane.flying)) { const t1 = performance.now(), ms = plane.flying ? 8 : above.on ? 10 : scoot?.on ? 2 : 5; do { if (treeRest.next().done) { treeRest = null; break; } } while (performance.now() - t1 < ms); room.ms = Math.max(0.6, room.ms - (performance.now() - t1)); }
+      if (treeRest && !PACE && (room.credit > 0 || plane.flying)) { const t1 = performance.now(), ms = plane.flying ? 8 : above.on ? 10 : scoot?.on || nearFirst() ? 2 : 5; do { if (treeRest.next().done) { treeRest = null; break; } } while (performance.now() - t1 < ms); room.ms = Math.max(0.6, room.ms - (performance.now() - t1)); }
       if (room.credit > 0 && !(air && behind)) lifeStep(PACE ? 3 : Math.min(5, Math.max(1.5, room.ms))); buildT = performance.now() - t0; room.used = used0; }   // (and a slice of the next piece's living layer, when one is being made)
     if (horizon) { const c = rig.camera.position, over = c.y - horizon.userData.heightAt(c.x, c.z); look.farNear = 60 + 1400 * Math.max(0, Math.min(1, (260 - over) / 200)) * Math.max(0, Math.min(1, (g.groundAt(px, pz) - 40) / 60)); }   // (down in a valley of the Ghats the far land's coarse hills would hang over the camera)
     child.carry(); if (AAA) aaaTick(scene, dt);   // (the realistic pilot: what has been built since, upgraded)

@@ -8,6 +8,7 @@
 // Cheap by design: a handful of figure shapes, each drawn as one instanced mesh (every person a copy in their own
 // clothes and skin), so hundreds of people cost a few draws. They are made a map square at a time, nearest the child
 // first, a little each frame (world/lazy.ts), and only the nearest are drawn and moved.
+import { FOLK_K, PACE_K } from './lifeSize';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { roadClear, type Network } from './network';
@@ -430,11 +431,11 @@ export class Crowd {
           if (!roadClear(this.cars, a.x, a.z, a.lx, a.lz, a.cw)) { a.cw += dt; a.t -= dt * 7; a.a = -Math.atan2(a.lz - a.z, a.lx - a.x); return; }
           a.cw = -1;
         }
-        const tx = a.lk === 2 ? a.kx : a.lx, tz = a.lk === 2 ? a.kz : a.lz, dx = tx - a.x, dz = tz - a.z, dd = Math.hypot(dx, dz), st = a.v * dt;
+        const tx = a.lk === 2 ? a.kx : a.lx, tz = a.lk === 2 ? a.kz : a.lz, dx = tx - a.x, dz = tz - a.z, dd = Math.hypot(dx, dz), st = a.v * PACE_K * dt;
         if (dd <= st) { a.x = tx; a.z = tz; a.lk--; } else { a.x += dx / dd * st; a.z += dz / dd * st; a.hx = dx / dd; a.hz = dz / dd; a.a = -Math.atan2(a.hz, a.hx); }
         a.y = this.g.heightAt(a.x, a.z) + 0.15; return;
       }
-      a.s += a.v * dt;
+      a.s += a.v * PACE_K * dt;
       if (a.s > this.net.footSpan(a.e, a.side)[1]) {   // the pavement ends at the junction: on to another street
         const n = this.net.nodes[this.net.end(a.e)], back = ~a.e;
         const opts = n.out.filter(o => o !== back && this.net.edge(o).deck === null && this.net.edge(o).cls !== 0);
@@ -455,7 +456,7 @@ export class Crowd {
       if (a.wait > 0) { a.wait -= dt; a.a += Math.sin(now * 0.4 + a.seed) * dt * 0.3; return; }
       const tx = a.pts[a.i * 2], tz = a.pts[a.i * 2 + 1], dx = tx - a.x, dz = tz - a.z, dd = Math.hypot(dx, dz);
       if (dd < 0.3) { a.i = (a.i + 1) % (a.pts.length / 2); a.wait = 2 + Math.random() * 9; return; }
-      const k = Math.min(1, a.v * dt / dd); a.x += dx * k; a.z += dz * k; a.hx = dx / dd; a.hz = dz / dd; a.a = -Math.atan2(a.hz, a.hx); a.t += dt * (a.sc < 1 ? 10 : 6);
+      const k = Math.min(1, a.v * PACE_K * dt / dd); a.x += dx * k; a.z += dz * k; a.hx = dx / dd; a.hz = dz / dd; a.a = -Math.atan2(a.hz, a.hx); a.t += dt * (a.sc < 1 ? 10 : 6);
       a.y = this.g.heightAt(a.x, a.z) + 0.15;
     } else {   // standing: chatting, looking about a little
       a.a = a.fa + Math.sin(now * 0.35 + a.seed) * 0.3 + Math.sin(now * 1.3 + a.seed * 3) * 0.06;
@@ -466,7 +467,7 @@ export class Crowd {
   private write() {
     let legs = 0; const L = this.legs.instanceMatrix.array as Float32Array;
     for (const a of this.shown) {
-      const M = this.bodies[a.body].instanceMatrix.array as Float32Array, o = a.slot * 16, s = a.sc * figures.scale, c = Math.cos(a.a), sn = Math.sin(a.a);
+      const M = this.bodies[a.body].instanceMatrix.array as Float32Array, o = a.slot * 16, s = a.sc * FOLK_K * figures.scale, c = Math.cos(a.a), sn = Math.sin(a.a);
       const moving = a.mode === 0 || (a.mode === 2 && a.wait <= 0), bob = moving ? Math.abs(Math.sin(a.t)) * 0.05 : 0, y = a.y + bob;
       M[o] = c * s; M[o + 1] = 0; M[o + 2] = -sn * s; M[o + 3] = 0;
       M[o + 4] = 0; M[o + 5] = s; M[o + 6] = 0; M[o + 7] = 0;

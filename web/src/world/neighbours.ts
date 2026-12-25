@@ -7,7 +7,7 @@
 import { hasOwnModel, loadPatch } from './patch'; import { oldGoaSites, underSite } from '../areas/oldgoaSites'; import { siteSolids } from '../areas/siteSolids';
 import * as THREE from 'three';
 import { Ground, T, type PanjimData } from './data';
-import { room } from './slice';
+import { nearFirst, room } from './slice';
 import { buildTerrain, waterSteps, buildStreams, groundShade } from './terrain';
 import { roadSteps, StreetIndex } from './roads';
 import { buildingSteps, BuildingIndex, cullChunks, lodBuildings } from './buildings';
@@ -42,10 +42,11 @@ const note = (step: string, t: number) => { const dt = performance.now() - t; nb
 const later = () => new Promise<void>(r => { let done = false; const go = () => { if (!done) { done = true; r(); } }; requestAnimationFrame(go); setTimeout(go, 120); });
 /** Run a stepped builder a few milliseconds at a time, letting the game draw its frames in between. */
 async function run<R>(it: Generator<void, R>, budget: number, step: string): Promise<R> {
-  let n = 0, waited = 0;
+  let n = 0, waited = 0, held = 0;
   for (;;) {
     // (from the frame's one allowance for building, slice.ts; but never kept waiting more than four frames, or the land ahead of a plane would not come)
-    if (room.credit <= 0 && waited++ < 4) { await later(); continue; } waited = 0;
+    // (nor before the street you stand in is dressed: half a minute at the most)
+    if ((room.credit <= 0 && waited++ < 4) || (nearFirst() && ++held < 1200)) { await later(); continue; } waited = 0;
     const t = performance.now(), most = Math.min(budget, Math.max(2, room.ms));
     while (performance.now() - t < most) { const t1 = performance.now(), r = it.next(), dt = performance.now() - t1; if (dt > 40 && nbStats.slow.length < 20) nbStats.slow.push([step, n, Math.round(dt)]); n++; if (r.done) { note(step, t); return r.value; } }
     note(step, t); room.credit -= performance.now() - t; await later();

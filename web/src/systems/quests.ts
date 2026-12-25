@@ -5,6 +5,7 @@
 //   Anton's letters: three houses with no numbers, only descriptions; find each.
 //   Tia Rosa's hen Pinky: the hen runs off when you come near; catch her and walk her home.
 //   Night, the stranded: villagers lost in the dark lanes; find each and walk them back to Church Square.
+import { FOLK2 } from '../world/lifeSize';
 import * as THREE from 'three';
 import type { Network } from '../world/network';
 import type { Ground, PanjimData } from '../world/data';
@@ -23,7 +24,7 @@ function person(shirt: number): THREE.Group {
   const g = new THREE.Group(), m = (c: number) => new THREE.MeshLambertMaterial({ color: c });
   const add = (geo: THREE.BufferGeometry, c: number, y: number) => { const o = new THREE.Mesh(geo, m(c)); o.position.y = y; o.castShadow = true; g.add(o); };
   add(new THREE.CylinderGeometry(0.1, 0.12, 0.85, 6), 0x2b2b33, 0.42); add(new THREE.CylinderGeometry(0.22, 0.26, 0.75, 8), shirt, 1.2); add(new THREE.SphereGeometry(0.2, 10, 8), 0x8a5a3a, 1.8);
-  g.scale.setScalar(1.22); return g;   // 1.5 x life, like everyone else
+  g.scale.setScalar(1.22 * FOLK2); return g;   // like everyone else
 }
 function hen(): THREE.Group {
   const g = new THREE.Group(), m = (c: number) => new THREE.MeshLambertMaterial({ color: c });

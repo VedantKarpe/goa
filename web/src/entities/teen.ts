@@ -62,8 +62,8 @@ export class Teen {
     this.arms = [arm(1), arm(-1)]; this.legs = [leg(1), leg(-1)]; level(was); this.stand(0);
   }
   helmet(on: boolean) { this.hat.visible = on; this.hair.visible = !on; }
-  /** Seen from his own eyes: only arms and legs are drawn. */
-  own(on: boolean) { this.head.visible = !on; this.shirt.visible = this.shorts.visible = !on; }
+  /** Seen from his own eyes: only forearms, hands and legs are drawn (the upper arms are too near the eye). */
+  own(on: boolean) { this.head.visible = !on; this.shirt.visible = this.shorts.visible = !on; for (const l of this.arms) l.a.children[0].visible = !on; }
   private grip(on: boolean) { this.open.forEach(m => m.visible = !on); this.shut.forEach(m => m.visible = on); }
   private rest() { this.root.position.set(0, HIP - 0.004, 0); this.root.rotation.set(0, 0, 0); this.spine.rotation.set(0, 0, 0); this.head.rotation.set(0, 0, 0); this.grip(false); for (const l of [...this.arms, ...this.legs]) { l.a.quaternion.identity(); l.b.quaternion.identity(); l.end.quaternion.identity(); } }
   /** Standing easy: his weight on the right leg, the left knee loose; breathing, looking about a little. */

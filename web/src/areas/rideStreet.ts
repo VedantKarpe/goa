@@ -8,7 +8,8 @@ import type { Ground, PanjimData } from '../world/data';
 import { T } from '../world/data';
 import type { Building } from '../world/buildings';
 import { LINE, HALF, fronts, onLine, WASH, rideColour, rideHouse, type Front } from '../entities/rideFlag';
-import { blobs, parkedScooters } from '../entities/scooter';
+import { blobs } from '../entities/scooter';
+import { parkedScooters } from '../entities/scooterKerb';
 import { SIGNS, drawAtlas, uvOf, type FrontKind } from './rideAtlas';
 
 const OUT = 0.25, STREET = 0.2, KERB = 0.15;   // how proud the skin stands; the road's lift and the kerb's height (as the street detail draws them)
@@ -158,9 +159,9 @@ export function* buildRideStreet(d: PanjimData, g: Ground, houses: Building[], p
   for (let i = 0; i < 15; i++) { const s = 16 + i * 16 + (i * 37) % 9, o = ((i * 53) % 60) / 10 - 3, a = 0.7 + (i % 4) * 0.5, b = 0.5 + (i % 3) * 0.35, c = C(i % 3 ? 0x3a3a3c : 0x5b5a58); bag(s)[0].face(P(s, o - b, 0.02), P(s + a * 2, o - b * 1.1, 0.02), P(s + a * 2.1, o + b, 0.02), P(s - 0.1, o + b * 0.9, 0.02), uvOf('white'), c); }
   for (const s of [58, 74, 121, 168, 214]) for (let i = 0; i < 8; i++) { const [U0, V0, U1, V1] = uvOf('bunting', 1), y = (t: number) => 5.7 - 1.05 * (1 - (2 * t - 1) ** 2), a = i / 8, b = (i + 1) / 8, A = P(s, -6.2 + a * 12.4, y(a)), B = P(s + 1, -6.2 + b * 12.4, y(b)); bag(s)[1].face([A[0], A[1] - 0.42, A[2]], [B[0], B[1] - 0.42, B[2]], B, A, [U0 + (U1 - U0) * (i % 2) / 2, V0, U0 + (U1 - U0) * (i % 2 + 1) / 2, V1]); }
   // ---- scooters left along the kerbs, nose to the pavement, each its own colour
-  const parked: { x: number; z: number }[] = [], poses: THREE.Matrix4[] = [], PAINT = [0xc8322c, 0x2f5f9e, 0xe9e6dc, 0x26282c, 0xd8a02a, 0x7a8a92, 0x5b2a4a];
+  const parked: { x: number; z: number }[] = [], poses: THREE.Matrix4[] = [];
   for (const s0 of [52, 66, 97, 109, 142, 158, 196, 211, 226]) for (let i = 0; i < 2 + (s0 % 3); i++) { const side = s0 % 2 ? 1 : -1, s = s0 + i * 0.95, p = P(s, side * (HALF - 0.75), 0), q = onLine(p[0], p[2]); if (d.r.some(r => { const f = r[0]; if (d.names[r[4]] === '18th June Road') return false; for (let k = 2; k < f.length; k += 2) { const ax = f[k - 2] * T, az = f[k - 1] * T, vx = f[k] * T - ax, vz = f[k + 1] * T - az, t = Math.max(0, Math.min(1, ((p[0] - ax) * vx + (p[2] - az) * vz) / (vx * vx + vz * vz || 1))); if (Math.hypot(ax + vx * t - p[0], az + vz * t - p[2]) < r[1] / 2 + 2) return true; } return false; })) continue; parked.push({ x: p[0], z: p[2] }); poses.push(new THREE.Matrix4().compose(new THREE.Vector3(...p), new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.14, -Math.atan2(q.dx * side, -q.dz * side) + 0.35 + (i % 2) * 0.12, 0, 'YXZ')), new THREE.Vector3(1.1, 1.1, 1.1))); }
-  const pm = parkedScooters(poses, PAINT); group.add(...pm); for (const m of pm) m.castShadow = !phone;
+  const pm = parkedScooters(poses); group.add(...pm); for (const m of pm) m.castShadow = !phone;
   group.add(blobs(parked.map((p, i) => new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0, new THREE.Euler().setFromRotationMatrix(poses[i], 'YXZ').y, 0)).setPosition(p.x, new THREE.Vector3().setFromMatrixPosition(poses[i]).y + 0.03, p.z))));
   let tris = 0, calls = 0; for (const m of pm) { tris += (m.geometry.index?.count ?? m.geometry.attributes.position.count) / 3 * m.count; calls++; } const all = [...bags.values()].flat(), corners = all.reduce((q, b) => q + b.P.length / 3, 0), lit = !!light && light.length === corners; if (!lit) console.warn('ride street: the stored light does not fit', light?.length, corners); let at = 0;
   for (const b of all) { const nv = b.P.length / 3, m = b.mesh(all.indexOf(b) % 2 ? cutMat : solidMat, !(phone && all.indexOf(b) % 2), lit ? light!.slice(at, at + nv) : new Uint8Array(nv).fill(255)); at += nv; if (m) m.name = all.indexOf(b) % 2 ? 'ride cut' : 'ride solid';

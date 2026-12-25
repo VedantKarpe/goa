@@ -1,6 +1,7 @@
 // Cars you can drive: hatchbacks and black-and-yellow Goan taxis parked along the real streets. Stand by one and Lift
 // gets you in; W/S (or the stick pushed up/down) is the accelerator and the brake/reverse, A/D (left/right) steers, H honks.
 // Walls and the river stop you; the camera swings round behind the car.
+import { CARS, CAR_K } from '../world/lifeSize';
 import * as THREE from 'three';
 import { buildCar, type CarModel } from './cars';
 import { rolled } from './roll';
@@ -58,19 +59,19 @@ export class Drive {
     const E = net.edges;
     for (let i = 0; i < E.length && this.list.length < 40; i += 1 + Math.floor(rnd() * 14)) {
       const e = E[i]; if (e.width < 7 || e.len < 40 || e.cls <= 5) continue;   // taxi ranks on the side streets, not the main roads
-      const p = net.at(i, e.len * (0.3 + rnd() * 0.4)), side = rnd() < 0.5 ? -1 : 1, off = e.width / 2 - 1.3;
+      const p = net.at(i, e.len * (0.3 + rnd() * 0.4)), side = rnd() < 0.5 ? -1 : 1, off = e.width / 2 - 1.3 * CAR_K;
       const x = p.x + p.dz * off * side, z = p.z - p.dx * off * side;
       if (!free(x, z)) continue;
       const taxi = true, model = 'innova' as CarModel;   // the kerbs already hold the ordinary cars: these are the taxi ranks
-      const c = buildCar(model, 0x161616, 'private', { spinWheels: true }); c.obj.scale.setScalar(1.6);
+      const c = buildCar(model, 0x161616, 'private', { spinWheels: true });
       if (taxi) {   // a Goan tourist taxi: black with a yellow top, and the TAXI board
-        const top = new THREE.Mesh(new THREE.BoxGeometry(c.len * 0.5, 0.06, 1.5), new THREE.MeshLambertMaterial({ color: 0xf2c230 }));
+        const top = new THREE.Mesh(new THREE.BoxGeometry(c.len / CARS * 0.8, 0.06, 1.5), new THREE.MeshLambertMaterial({ color: 0xf2c230 }));
         top.position.y = 1.86; c.obj.add(top);
         const sign = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.28, 0.9), new THREE.MeshBasicMaterial({ color: 0xffe066 }));
         sign.position.y = 2.05; c.obj.add(sign);
       }
       const h = Math.atan2(p.dz, p.dx) + (rnd() < 0.5 ? 0 : Math.PI);
-      settle(c.obj, x, z, h, 2.4, 1.3, this.top);
+      settle(c.obj, x, z, h, 2.4 * CAR_K, 1.3 * CAR_K, this.top);
       this.group.add(c.obj); this.list.push({ obj: c.obj, wheels: c.wheels, x, z, h, taxi });
     }
   }
@@ -86,8 +87,8 @@ export class Drive {
   /** Take a kerbside car: it leaves the street scenery and becomes a car of its own you can drive. */
   private take(pc: ParkedCar): Car {
     pc.mesh!.setVisibleAt(pc.start, false); pc.mesh = null;   // its copy in the parked cars taken away
-    const c = buildCar(pc.model, pc.col, 'private', { spinWheels: true }); c.obj.scale.setScalar(1.6);
-    settle(c.obj, pc.x, pc.z, pc.h, 2.1, 1.2, this.top); this.group.add(c.obj);
+    const c = buildCar(pc.model, pc.col, 'private', { spinWheels: true });
+    settle(c.obj, pc.x, pc.z, pc.h, 2.1 * CAR_K, 1.2 * CAR_K, this.top); this.group.add(c.obj);
     const car: Car = { obj: c.obj, wheels: c.wheels, x: pc.x, z: pc.z, h: pc.h, taxi: false }; this.list.push(car); return car;
   }
 
@@ -114,7 +115,7 @@ export class Drive {
     const x = p.x + p.dz * off, z = p.z - p.dx * off, h = Math.atan2(p.dz, p.dx);
     c.h += Math.atan2(Math.sin(h - c.h), Math.cos(h - c.h)) * Math.min(1, dt * 8);   // ease the heading round bends
     c.x = x; c.z = z; this.set(c, dt, standY);
-    for (const wh of c.wheels) wh.rotation.z -= rolled(this.v * dt) / (1.6 * wh.position.y);
+    for (const wh of c.wheels) wh.rotation.z -= rolled(this.v * dt) / (CARS * wh.position.y);
     return false;
   }
 
@@ -124,7 +125,7 @@ export class Drive {
   private set(c: Car, dt: number, standY: (x: number, z: number) => number) {
     const y = standY(c.x, c.z), on = Math.abs(y - this.ground(c.x, c.z)) < 1 && this.net.onStreet(c.x, c.z);   // (not up on a bridge)
     this.lift += ((on ? 1 : 0) - this.lift) * Math.min(1, dt * 12);
-    settle(c.obj, c.x, c.z, c.h, 2.1, 1.2, (x, z) => { const s = standY(x, z); return on || this.lift > 0.02 ? s + (Math.max(-1, Math.min(1, this.top(x, z) - s))) * this.lift : s; }, dt * 2.5);
+    settle(c.obj, c.x, c.z, c.h, 2.1 * CAR_K, 1.2 * CAR_K, (x, z) => { const s = standY(x, z); return on || this.lift > 0.02 ? s + (Math.max(-1, Math.min(1, this.top(x, z) - s))) * this.lift : s; }, dt * 2.5);
   }
 
   /** Lights on after dusk (`dark`: 0 day, 1 night), on the car being driven. */
@@ -161,6 +162,6 @@ export class Drive {
     }
     c.x = nx; c.z = nz;
     this.set(c, dt, standY);
-    for (const w of c.wheels) w.rotation.z -= rolled(this.v * dt) / (1.6 * w.position.y);
+    for (const w of c.wheels) w.rotation.z -= rolled(this.v * dt) / (CARS * w.position.y);
   }
 }

@@ -2,6 +2,7 @@
 // along the pavements and sniff about; the cats sit about and slink between the houses. Feed a dog three times (Talk,
 // standing by it) and it is yours for the day: it gets a name, follows you about, rides along in the car and barks at
 // the rental Thars. Cats take your biscuits and give you nothing. No saved progress: each day, a new friend.
+import { PET } from '../world/lifeSize';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Network } from '../world/network';
@@ -22,7 +23,7 @@ function tinted(g: THREE.BufferGeometry, hex: number) {
 
 /** One animal as a single merged mesh (one draw call), facing +x. */
 function animalGeo(kind: Kind, col: number, belly: number, lying: boolean): THREE.BufferGeometry {
-  const p: THREE.BufferGeometry[] = [], s = kind === 'dog' ? 0.95 : 0.55, legH = lying ? 0.06 : 0.42 * s, by = legH + 0.2 * s;
+  const p: THREE.BufferGeometry[] = [], s = (kind === 'dog' ? 0.95 : 0.55) * PET, legH = lying ? 0.06 : 0.42 * s, by = legH + 0.2 * s;
   p.push(tinted(new THREE.BoxGeometry(0.85 * s, 0.34 * s, 0.32 * s).translate(0, by, 0), col));                               // body
   p.push(tinted(new THREE.BoxGeometry(0.6 * s, 0.1 * s, 0.26 * s).translate(0, by - 0.16 * s, 0), belly));                     // pale belly
   p.push(tinted(new THREE.BoxGeometry(0.3 * s, 0.28 * s, 0.26 * s).translate(0.5 * s, by + 0.18 * s, 0), col));                // head
