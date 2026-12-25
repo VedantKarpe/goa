@@ -8,10 +8,11 @@
 
     python tools/road_merge.py fetch      download the roads of the area (OpenStreetMap by Overpass, TomTom's by Overture)
     python tools/road_merge.py            merge them into web/public/data/panjim.json (run it again at any time)
+    python tools/road_merge.py margao [fetch]   the same for another town (TOWNS below), into its piece of Goa
 
 Map data (c) OpenStreetMap contributors (ODbL); Overture Maps Foundation, TomTom (ODbL).
 """
-import json, math, pathlib, sys
+import gzip, json, math, pathlib, sys
 from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import unary_union
 from shapely.strtree import STRtree
@@ -19,8 +20,14 @@ from shapely.strtree import STRtree
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT, OLD = ROOT / 'web/public/data/panjim.json', ROOT / 'data/goa3.osm.json'
 OSM, OV = ROOT / 'data/roads/goa3.osm-roads.json', ROOT / 'data/roads/goa3.overture-roads.json'
+TOWNS = {'margao': ('r-2c1', (15.245, 73.93, 15.305, 73.99))}   # its piece of Goa, and south, west, north, east
 AREA = (15.455, 73.795, 15.512, 73.86)   # south, west, north, east: Panjim, Miramar, Santa Inez, Altinho, Taleigao's edge, Ribandar's road
 RELEASE = '2026-11-18.0'
+TOWN = next((a for a in sys.argv[1:] if a in TOWNS), None)
+if TOWN:
+    PIECE, AREA = TOWNS[TOWN]
+    OUT, OLD = ROOT / f'web/public/data/goa/{PIECE}.json', ROOT / f'data/goa/{PIECE}.osm.json.gz'
+    OSM, OV = ROOT / f'data/roads/{TOWN}.osm-roads.json', ROOT / f'data/roads/{TOWN}.overture-roads.json'
 KINDS = ['trunk', 'trunk_link', 'primary', 'primary_link', 'secondary', 'secondary_link', 'tertiary', 'tertiary_link', 'unclassified', 'residential', 'living_street', 'service']
 WIDE = {'trunk': 16, 'trunk_link': 8, 'primary': 12, 'primary_link': 7, 'secondary': 10, 'secondary_link': 6, 'tertiary': 8, 'tertiary_link': 5, 'unclassified': 6, 'residential': 5, 'living_street': 4.5, 'service': 3.5}   # (as tools/mock_real.py)
 ROOMY = {'tertiary': 9, 'unclassified': 7, 'residential': 6.5, 'living_street': 5, 'service': 4}   # where the space between the walls allows it
@@ -46,7 +53,7 @@ def fetch():
 
 def main():
     d = json.loads(OUT.read_text(encoding='utf-8')); W, H, (LAT, LON), T = d['W'], d['H'], d['centre'], d['tile']
-    kx, ky = 111320 * math.cos(math.radians(LAT)) / T, 110540 / T
+    kx, ky = 111320 * math.cos(math.radians(d.get('kxLat', LAT))) / T, 110540 / T
     tile = lambda la, lo: (round((lo - LON) * kx + W / 2, 3), round((LAT - la) * ky + H / 2, 3))
     flat = lambda e: [v for p in e.get('geometry') or [] if p for v in tile(p['lat'], p['lon'])]
     line = lambda f: LineString([(f[i] * T, f[i + 1] * T) for i in range(0, len(f), 2)])
@@ -58,7 +65,7 @@ def main():
 
     # 1. OpenStreetMap, then and now
     new = json.loads(OSM.read_text(encoding='utf-8')); now = {e['id']: e for e in new['elements'] if e['type'] == 'way' and 'highway' in e.get('tags', {})}
-    was = {e['id']: e for e in json.loads(OLD.read_text(encoding='utf-8'))['elements'] if e['type'] == 'way' and 'highway' in e.get('tags', {})}
+    was = {e['id']: e for e in json.loads(gzip.decompress(OLD.read_bytes()) if OLD.suffix == '.gz' else OLD.read_text(encoding='utf-8'))['elements'] if e['type'] == 'way' and 'highway' in e.get('tags', {})}
     at = {}
     for kind in ('r', 'p'):
         for i, r in enumerate(d[kind]): at[tuple(r[0])] = (kind, i)
@@ -182,4 +189,4 @@ def main():
 
 
 if __name__ == '__main__':
-    fetch() if sys.argv[1:] == ['fetch'] else main()
+    fetch() if 'fetch' in sys.argv[1:] else main()

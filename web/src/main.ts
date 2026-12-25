@@ -225,7 +225,7 @@ async function start() {
   // (the clear look) a compound round every house in Panjim: walls, gates, drives, yards
   const lmAt = d.lm.flatMap(l => l.at.map(([x, y]) => l.name === 'church' ? [x * T - 35, y * T, 48] : [x * T, y * T, 22]));   // (no scrub on the landmarks' own ground, nor on the church's steps)
   if (CLEAR) patchLampShader(); const lampLight = CLEAR && lampMapReady ? new LampLight(blds.list) : null; if (lampLight) scene.add(lampLight.light, lampLight.light.target);   // (the clear look's nights: every lamp lights what is round it)
-  const plots = CLEAR && STREET_DETAIL && !d.piece && !(d as { away?: string }).away ? new Plots(g, bi, blds.list, roads.segs, (x, z) => g.isWet(x, z), () => false, (x, z) => lmAt.some(([a, b, r]) => Math.hypot(a - x, b - z) < r) || !!g.fort?.bare(x, z)) : null; if (plots) { scene.add(plots.group, laneArrows(d, g)); }
+  const plots = CLEAR && STREET_DETAIL && !(d as { away?: string }).away ? new Plots(g, bi, blds.list, roads.segs, (x, z) => g.isWet(x, z), () => false, (x, z) => lmAt.some(([a, b, r]) => Math.hypot(a - x, b - z) < r) || !!g.fort?.bare(x, z)) : null; if (plots) { scene.add(plots.group, laneArrows(d, g)); }
   for (const l of d.lm) if (l.name === 'church') for (const [x, y] of l.at) treeTrims.push(o => clearTrees(o, [x * T - 80, y * T - 16, x * T + 24, y * T + 20]));   // (none on the church's terrace and steps)
   // the scenery that never moves, placed once instead of every frame (world/freeze.ts): the stutter flying over towns
   scene.matrixAutoUpdate = false; scene.updateMatrix();   // (the scene itself never moves: else it forces all of the below to update every frame)
