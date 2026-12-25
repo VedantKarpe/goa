@@ -4,7 +4,7 @@ South Goa, between Majorda and Colva. In the game it is on piece `r-2c0`; the be
 `web/src/areas/beachSpot.ts`) is 15.2932 N, 73.9077 E. Today the game builds it with the generic beach module
 (`web/src/areas/beach.ts`): shacks, umbrellas, canoes.
 
-## From the user's photos (Dec 2026, in `refs/`)
+## From the reference photos (Dec 2026, kept outside the repo)
 - **The sand:** about 100 m of open sand from the water to a low dune. The map's own sand is only 20-80 m wide here,
   so `web/src/world/beachSand.ts` (`widenBeaches`) widens every sandy sea coast to 110 m before the ground is made
   (open sea only: the creek behind the beach is left alone).

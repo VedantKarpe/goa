@@ -9,6 +9,7 @@ import { T, type PanjimData } from '../world/data';
 import type { Network } from '../world/network';
 import type { Minimap } from './minimap';
 import type { ThemePlace } from './discover';
+import { MAP_CREDIT } from './mapCredit';
 
 /** A stop: where (metres on the all-Goa grid) and its name. */
 export interface Stop { x: number; z: number; n: string }
@@ -196,7 +197,7 @@ export class Itinerary {
   // ---- the postcard: the map of the trip, the stops and the kilometres ----
   postcard() {
     const n = this.stops.length; if (n < 2) return;
-    const W = 1080, pad = 44, mapH = 700, rowH = 46, listH = 40 + Math.ceil(n / 2) * rowH + 70, H = pad + mapH + listH + 60;
+    const W = 1080, pad = 44, mapH = 700, rowH = 46, listH = 40 + Math.ceil(n / 2) * rowH + 70, H = pad + mapH + listH + 60 + 30;   // (the last 30: the small print)
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d')!;
     c.fillStyle = '#fbf3e0'; c.fillRect(0, 0, W, H);
     // the map: round the stops, a little room at the sides
@@ -240,8 +241,9 @@ export class Itinerary {
       if (i + 1 < n) { const l = this.leg(i); c.fillStyle = '#7a5a38'; c.font = '20px Georgia, serif'; c.textAlign = 'right'; c.fillText(`→ ${km(l.m)}`, X + colW - 14, Y); }
     });
     c.textAlign = 'left'; c.fillStyle = '#7a5a38'; c.font = '20px Georgia, serif'; c.textBaseline = 'middle';
-    c.fillText(`Virtual Goa · ${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}`, pad, H - 34);
-    c.textAlign = 'right'; c.fillStyle = '#1f6a86'; c.font = '700 22px Georgia, serif'; c.fillText('virtual-goa.pages.dev', W - pad, H - 34);
+    c.fillText(`Virtual Goa · ${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}`, pad, H - 64);
+    c.textAlign = 'right'; c.fillStyle = '#1f6a86'; c.font = '700 22px Georgia, serif'; c.fillText('virtual-goa.pages.dev', W - pad, H - 64);
+    c.textAlign = 'left'; c.fillStyle = '#7a5a38'; c.font = '17px Georgia, serif'; c.fillText(MAP_CREDIT, pad, H - 29);
     cv.toBlob(b => { if (b) this.preview(b); }, 'image/jpeg', 0.92);
   }
   /** A numbered stop. */
