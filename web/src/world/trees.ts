@@ -3,15 +3,31 @@
 import { jungleOf, roadClear } from './patch'; import { openGround } from '../areas/oldgoaSites';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { LEAFY as SPRIG, limb } from './aaa';
 import { Ground, T, type PanjimData } from './data';
 import type { BuildingIndex, Building } from './buildings';
 import type { StreetIndex } from './roads';
 import { NEW_LOOK, REAL, CLEAR, FAST } from './look';
-import { leaves } from './leaves'; import { slicer } from './slice';
+import { leaves, shrub } from './leaves'; import { slicer } from './slice';
 import { modelGeo, modelCards } from './models';
 import { seaDistance, BEACH_WIDTH } from './beachSand';
 import { hasCountry, saltAt, farmAt, saltScenery, saltHeapGeo, saltBunds } from './country';
 import { kulaAt } from './kula';   // [kula hook]
+
+/** Merged; in the realistic pilot the leaf sprays carry texture coordinates, so everything merged with them gets some too. */
+function mg(parts: THREE.BufferGeometry[]): THREE.BufferGeometry | null {
+  const leafy = SPRIG && parts.some(p => p.userData.leafUv || p.attributes.uv);
+  if (leafy) for (const p of parts) if (!p.attributes.uv) p.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(p.attributes.position.count * 2), 2));
+  const g = mergeGeometries(parts); if (g && leafy) g.userData.leafUv = true; return g;
+}
+/** (the realistic pilot) A trunk with a flared foot, and limbs curving from its fork into each clump of the crown. */
+function wood(h: number, r0: number, r1: number, ends: [number, number, number][], hex: number): THREE.BufferGeometry[] {
+  const near = DET === 1 && !FAR, t = (g: THREE.BufferGeometry) => tinted(g, hex).toNonIndexed(), out = [t(limb([0, -0.1, 0], [r1 * 0.5, h, r1 * 0.3], r0, r1, 0, near ? 10 : 6, near ? 6 : 3))];
+  if (near) for (let k = 0; k < 5; k++) { const a = k * 1.257 + 0.3; out.push(t(limb([Math.cos(a) * r0 * 1.7, -0.12, Math.sin(a) * r0 * 1.7], [Math.cos(a) * r0 * 0.45, h * 0.24, Math.sin(a) * r0 * 0.45], r0 * 0.24, r0 * 0.3, -h * 0.05, 5, 3))); }   // the roots' buttresses
+  ends.forEach(([x, y, z], k) => { const from = h * (0.78 + 0.05 * (k % 5)); out.push(t(limb([r1 * 0.4, from, r1 * 0.2], [x * 0.92, y, z * 0.92], r1 * (0.62 - 0.05 * (k % 4)), r1 * 0.12, Math.max(0.2, (y - from) * 0.12), near ? 7 : 4, near ? 5 : 2)));
+    if (near) for (const s of [-1, 1]) out.push(t(limb([x * 0.55, from + (y - from) * 0.62, z * 0.55], [x * 0.9 - z * 0.3 * s, y + 0.5, z * 0.9 + x * 0.3 * s], r1 * 0.2, r1 * 0.05, 0.2, 5, 2))); });
+  return out;
+}
 
 function tinted(geo: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
   const c = new THREE.Color(hex), n = geo.attributes.position.count, a = new Float32Array(n * 3);
@@ -22,7 +38,7 @@ function tinted(geo: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
 function treeGeo(trunkH: number, crownR: number, crown: number): THREE.BufferGeometry {
   const trunk = tinted(new THREE.CylinderGeometry(0.35, 0.5, trunkH, 6).translate(0, trunkH / 2, 0), 0x6b4a2e);
   const top = tinted(new THREE.IcosahedronGeometry(crownR, 0).translate(0, trunkH + crownR * 0.6, 0), crown);
-  return mergeGeometries([trunk.toNonIndexed(), top.toNonIndexed()])!;
+  return mg([trunk.toNonIndexed(), top.toNonIndexed()])!;
 }
 
 /** A coconut palm: a slender trunk leaning and curving up, a crown of long drooping fronds, a few coconuts. */
@@ -41,7 +57,7 @@ function palmGeo(): THREE.BufferGeometry {
     parts.push(tinted(fr, k % 2 ? 0x4f8a3a : 0x3f7a30).toNonIndexed());
   }
   for (let k = 0; k < 3; k++) parts.push(tinted(new THREE.SphereGeometry(0.3, 5, 4).translate(x + Math.cos(k * 2.1) * 0.35, y - 0.4, Math.sin(k * 2.1) * 0.35), 0x6b5a2a).toNonIndexed());
-  return mergeGeometries(parts)!;
+  return mg(parts)!;
 }
 
 /** The new look's broadleaf tree (mango, jackfruit, the woods on the Dona Paula hill): a forked trunk under a full,
@@ -107,12 +123,12 @@ function clump(r: number, x: number, y: number, z: number, hex: number, sy = 0.9
 }
 
 function leafyGeo(crown: number): THREE.BufferGeometry {
-  const parts = [tinted(new THREE.CylinderGeometry(0.35, 0.6, 4.5, 7).translate(0, 2.25, 0), 0x5a4030).toNonIndexed()];
-  for (const a of [0.4, 2.5, 4.4]) parts.push(tinted(new THREE.CylinderGeometry(0.18, 0.3, 3, 5).rotateZ(0.55).rotateY(a).translate(Math.cos(a) * 0.7, 5, -Math.sin(a) * 0.7), 0x5a4030).toNonIndexed());
+  const parts = SPRIG ? wood(4.6, 0.42, 0.27, [[2.4, 6.8, 0.9], [-2.2, 6.9, -1.0], [0.7, 6.6, -2.4], [-0.9, 9.0, 1.1], [-1.6, 6.5, 2.0]], 0x6e5c4a) : [tinted(new THREE.CylinderGeometry(0.35, 0.6, 4.5, 7).translate(0, 2.25, 0), 0x5a4030).toNonIndexed()];
+  if (!SPRIG) for (const a of [0.4, 2.5, 4.4]) parts.push(tinted(new THREE.CylinderGeometry(0.18, 0.3, 3, 5).rotateZ(0.55).rotateY(a).translate(Math.cos(a) * 0.7, 5, -Math.sin(a) * 0.7), 0x5a4030).toNonIndexed());
   const c = new THREE.Color(crown), dark = c.clone().multiplyScalar(0.78).getHex(), light = c.clone().lerp(new THREE.Color(0x9ac060), 0.25).getHex();
   const blobs: [number, number, number, number, number][] = [[0, 7.8, 0, 3.3, crown], [2.4, 6.8, 0.9, 2.6, dark], [-2.2, 6.9, -1.0, 2.7, crown], [0.7, 6.6, -2.4, 2.5, dark], [-0.9, 9.2, 1.1, 2.4, light], [-1.6, 6.5, 2.0, 2.3, crown], [1.8, 8.8, -0.8, 2.2, light]];
   for (const [x, y, z, r, col] of blobs) parts.push(clump(r, x, y, z, col));
-  return mergeGeometries(parts)!;
+  return mg(parts)!;
 }
 
 /** A dense shrub without a trunk, about 3 m across (on the rock at Dudhsagar). */
@@ -122,12 +138,12 @@ export function shrubGeo(): THREE.BufferGeometry {
 
 /** A mango tree: a short, thick trunk under a dense, dark, low dome of foliage (the commonest shade tree in a Goan yard). */
 function mangoGeo(): THREE.BufferGeometry {
-  const parts = [tinted(new THREE.CylinderGeometry(0.45, 0.75, 3.2, 7).translate(0, 1.6, 0), 0x4a3426).toNonIndexed()];
-  for (const a of [0.3, 2.2, 4.1]) parts.push(tinted(new THREE.CylinderGeometry(0.2, 0.36, 2.6, 5).rotateZ(0.7).rotateY(a).translate(Math.cos(a) * 0.8, 3.6, -Math.sin(a) * 0.8), 0x4a3426).toNonIndexed());
+  const parts = SPRIG ? wood(3.0, 0.5, 0.36, [[2.9, 5.4, 0.6], [-2.7, 5.5, -0.8], [0.6, 5.3, -2.9], [-0.8, 5.4, 2.8], [0.2, 7.6, 0.2]], 0x5e4c3c) : [tinted(new THREE.CylinderGeometry(0.45, 0.75, 3.2, 7).translate(0, 1.6, 0), 0x4a3426).toNonIndexed()];
+  if (!SPRIG) for (const a of [0.3, 2.2, 4.1]) parts.push(tinted(new THREE.CylinderGeometry(0.2, 0.36, 2.6, 5).rotateZ(0.7).rotateY(a).translate(Math.cos(a) * 0.8, 3.6, -Math.sin(a) * 0.8), 0x4a3426).toNonIndexed());
   const C = 0x2f5a26, D = 0x26491f, L = 0x3d6e2e;
   const blobs: [number, number, number, number, number][] = [[0, 6.6, 0, 3.4, C], [2.9, 5.4, 0.6, 2.6, D], [-2.7, 5.5, -0.8, 2.7, C], [0.6, 5.3, -2.9, 2.6, D], [-0.8, 5.4, 2.8, 2.6, C], [2.0, 6.8, -1.9, 2.3, L], [-1.9, 7.2, 1.6, 2.3, L], [0.4, 8.3, 0.3, 2.2, L], [2.2, 4.6, 2.3, 2.0, D]];
   for (const [x, y, z, r, col] of blobs) parts.push(clump(r, x, y, z, col));
-  return mergeGeometries(parts)!;
+  return mg(parts)!;
 }
 
 /** A mangrove: a low, spreading bush of glossy dark-green clumps standing on arching stilt roots over the mud. */
@@ -138,7 +154,7 @@ function mangroveGeo(): THREE.BufferGeometry {
   const C = 0x3f6e34, D = 0x335c2c, L = 0x4f8040;
   for (const [x, y, z, r, col] of [[0, 2.6, 0, 1.5, C], [1.3, 2.3, 0.4, 1.1, D], [-1.2, 2.3, -0.5, 1.15, C], [0.3, 2.2, -1.3, 1.05, D], [-0.4, 2.2, 1.3, 1.1, L], [0.2, 3.2, 0.2, 1.0, L]] as [number, number, number, number, number][])
     parts.push(clump(r, x, y, z, col, 0.75));
-  return mergeGeometries(parts)!;
+  return mg(parts)!;
 }
 
 /** A banyan: several trunks and hanging aerial roots under a wide, flat, spreading crown (by temples, in old squares). */
@@ -149,7 +165,7 @@ function banyanGeo(): THREE.BufferGeometry {
   for (const a of [0, 1.6, 3.1, 4.7]) parts.push(tinted(new THREE.CylinderGeometry(0.3, 0.5, 6, 5).rotateZ(1.1).rotateY(a).translate(Math.cos(a) * 2.6, 6.2, -Math.sin(a) * 2.6), B).toNonIndexed());   // spreading limbs
   const C = 0x3a6a2c, D = 0x2e5624, L = 0x4c7e36;
   for (let k = 0; k < 13; k++) { const a = k * 2.399, d = k === 0 ? 0 : 2.5 + (k % 3) * 2.4; parts.push(clump(2.6 + (k % 2) * 0.6, Math.cos(a) * d, 8.2 + (k % 3) * 0.6 - d * 0.08, Math.sin(a) * d, k % 3 === 0 ? D : k % 3 === 1 ? C : L)); }
-  return mergeGeometries(parts)!;
+  return mg(parts)!;
 }
 
 /** The new look's coconut palm: a curving ringed trunk and a crown of arching fronds, each a strip of leaflets that
@@ -174,7 +190,7 @@ function palm2Geo(lv: 0 | 1 | 2 = 2): THREE.BufferGeometry {   // lv 2: up close
     }
   }
   if (lv === 2) for (let k = 0; k < 4; k++) parts.push(tinted(new THREE.SphereGeometry(0.28, 6, 5).translate(x + Math.cos(k * 1.6) * 0.32, y - 0.35, Math.sin(k * 1.6) * 0.32), 0x7a6a2a).toNonIndexed());
-  return mergeGeometries(parts)!;
+  return mg(parts)!;
 }
 
 /** The coconut palm in its three makes (as both() gives the other trees): it was a thousand faces wherever it stood. */
@@ -220,7 +236,7 @@ function casuarinaGeo(lv: 0 | 1 | 2 = 2): THREE.BufferGeometry {
   tufts(tx + 0.2, ty + 0.3, 0, lv === 0 ? 1.8 : 1.2, lv === 2 ? 5 : 3, 9);
   if (lv === 0) { const [mx, my] = at(0.78); tufts(mx + 0.4, my, 0.3, 1.5, 3, 11); }
   DET = det;
-  return mergeGeometries(parts)!;
+  return mg(parts)!;
 }
 function casuarinaLevels(): THREE.BufferGeometry { const lo = casuarinaGeo(1); lo.userData.hi = casuarinaGeo(2); lo.userData.far = casuarinaGeo(0); return lo; }
 /** The casuarina modelled in Blender (assets/plants/casuarina) at its three detail levels: one tree for the whole belt
@@ -261,38 +277,39 @@ function duneGeo(): THREE.BufferGeometry {
     }
     g.setAttribute('color', new THREE.BufferAttribute(a, 3)); g.deleteAttribute('uv'); return g;
   };
-  return mergeGeometries([mound(1.6, 0, 0, 0x55803a), mound(1.2, 1.4, 0.6, 0x5f8a40), mound(1.1, -1.2, -0.5, 0x4c7634)])!;
+  return mg([mound(1.6, 0, 0, 0x55803a), mound(1.2, 1.4, 0.6, 0x5f8a40), mound(1.1, -1.2, -0.5, 0x4c7634)])!;
 }
 
 /** A flowering bush: bougainvillea pink or hibiscus red over green. */
 function bushGeo(): THREE.BufferGeometry {
-  if (CLEAR) return mergeGeometries([leaves(1.0, 0, 0.75, 0, 0x4a7032, 70, 0.3, 3, 0.8, 0.2, 0xc83a78), leaves(0.7, 0.8, 0.55, 0.3, 0x5a7a36, 40, 0.28, 9, 0.8, 0.15, 0xc83a78)])!;
+  if (SPRIG) return shrub(1.25, 3, 130, 0.21, 0.24, 0xc83a78, 0x46662e);
+  if (CLEAR) return mg([leaves(1.0, 0, 0.75, 0, 0x4a7032, 70, 0.3, 3, 0.8, 0.2, 0xc83a78), leaves(0.7, 0.8, 0.55, 0.3, 0x5a7a36, 40, 0.28, 9, 0.8, 0.15, 0xc83a78)])!;
   const g1 = tinted(new THREE.IcosahedronGeometry(1.3, 0).scale(1.2, 0.8, 1.2).translate(0, 0.9, 0), 0x3f7030).toNonIndexed();
   const g2 = tinted(new THREE.IcosahedronGeometry(0.8, 0).translate(0.5, 1.4, 0.3), 0xd8407a).toNonIndexed();
-  return mergeGeometries([g1, g2])!;
+  return mg([g1, g2])!;
 }
 
 /** A rain tree, as on Panjim's avenues: a thick dark trunk forking into a broad, spreading, flat-topped canopy. */
 function rainTreeGeo(crown: number, bloom: number): THREE.BufferGeometry {
-  const parts = [tinted(new THREE.CylinderGeometry(0.7, 1.1, 7, 7).translate(0, 3.5, 0), 0x4a3a2c).toNonIndexed()];
-  for (const a of [0.6, 2.7, 4.6]) parts.push(tinted(new THREE.CylinderGeometry(0.35, 0.55, 5, 6).rotateZ(0.7).rotateY(a).translate(Math.cos(a) * 1.4, 8, -Math.sin(a) * 1.4), 0x4a3a2c).toNonIndexed());
+  const parts = SPRIG ? wood(5.6, 0.62, 0.42, Array.from({ length: 9 }, (_, i): [number, number, number] => { const k = i + 1, a = k * 2.399, dd = 2.4 + (k % 4) * 1.7; return [Math.cos(a) * dd, 10.4 + (k % 3) * 0.5 - dd * 0.12, Math.sin(a) * dd]; }), 0x64564a) : [tinted(new THREE.CylinderGeometry(0.7, 1.1, 7, 7).translate(0, 3.5, 0), 0x4a3a2c).toNonIndexed()];
+  if (!SPRIG) for (const a of [0.6, 2.7, 4.6]) parts.push(tinted(new THREE.CylinderGeometry(0.35, 0.55, 5, 6).rotateZ(0.7).rotateY(a).translate(Math.cos(a) * 1.4, 8, -Math.sin(a) * 1.4), 0x4a3a2c).toNonIndexed());
   if (CLEAR) {   // the same umbrella; a gulmohar's flowers scattered over all of it
     bloomShare = bloom === 0xe0482a ? 0.42 : 0; for (let k = 0; k < 14; k++) { const a = k * 2.399, d = k === 0 ? 0 : 2.4 + (k % 4) * 1.7; parts.push(clump(2.5 + (k % 2) * 0.6, Math.cos(a) * d, 10.8 + (k % 3) * 0.5 - d * 0.12, Math.sin(a) * d, new THREE.Color(crown).multiplyScalar(k % 2 ? 1 : 0.85).getHex(), 0.72)); }
-    bloomShare = 0; return mergeGeometries(parts)!;
+    bloomShare = 0; return mg(parts)!;
   }
   if (REAL) {   // the rain tree's wide umbrella, as many leafy clumps (flowering ones mixed in on a gulmohar)
     for (let k = 0; k < 12; k++) { const a = k * 2.399, d = k === 0 ? 0 : 2.6 + (k % 3) * 2.0, col = bloom !== crown && k % 3 === 0 ? bloom : k % 2 ? crown : new THREE.Color(crown).multiplyScalar(0.82).getHex();
       parts.push(clump(3.0 + (k % 2) * 0.7, Math.cos(a) * d, 10.8 + (k % 3) * 0.5 - d * 0.12, Math.sin(a) * d, col, 0.7)); }
-    return mergeGeometries(parts)!;
+    return mg(parts)!;
   }
   const blobs: [number, number, number, number][] = [[0, 11, 0, 5.5], [4, 10.2, 1, 4.2], [-3.5, 10.4, -1.8, 4.4], [1, 10, -4, 4], [-1.5, 10.2, 3.8, 4.2]];
   blobs.forEach(([x, y, z, r], i) => parts.push(tinted(new THREE.IcosahedronGeometry(r, 1).scale(1.25, 0.6, 1.25).translate(x, y, z), i === 0 && bloom !== crown ? bloom : i % 2 ? crown : bloom).toNonIndexed()));
-  return mergeGeometries(parts)!;
+  return mg(parts)!;
 }
 
 /** A tulsi vrindavan: the square plinth in a Goan front yard, whitewashed with a painted band, the holy basil on top. */
 function tulsiGeo(): THREE.BufferGeometry {
-  return mergeGeometries([
+  return mg([
     tinted(new THREE.BoxGeometry(1.1, 0.25, 1.1).translate(0, 0.12, 0), 0xb8b0a0).toNonIndexed(),
     tinted(new THREE.BoxGeometry(0.8, 0.9, 0.8).translate(0, 0.7, 0), 0xf2ece0).toNonIndexed(),
     tinted(new THREE.BoxGeometry(0.84, 0.16, 0.84).translate(0, 0.62, 0), 0xc8402a).toNonIndexed(),
@@ -304,7 +321,7 @@ function tulsiGeo(): THREE.BufferGeometry {
 /** A scooter on its stand: a coloured body, a black seat, two small wheels and the handlebar. */
 function scooterGeo(col: number): THREE.BufferGeometry {
   const w = (x: number) => tinted(new THREE.CylinderGeometry(0.28, 0.28, 0.12, 10).rotateX(Math.PI / 2).translate(x, 0.28, 0), 0x1c1c1c).toNonIndexed();
-  return mergeGeometries([
+  return mg([
     w(-0.6), w(0.65),
     tinted(new THREE.BoxGeometry(1.1, 0.35, 0.42).translate(-0.15, 0.55, 0), col).toNonIndexed(),
     tinted(new THREE.BoxGeometry(0.55, 0.12, 0.36).translate(-0.3, 0.8, 0), 0x222222).toNonIndexed(),
@@ -319,7 +336,7 @@ function canoeGeo(band: number): THREE.BufferGeometry {
   const hull = new THREE.BoxGeometry(6.4, 0.75, 1.05, 8, 1, 1), hp = hull.attributes.position;
   for (let i = 0; i < hp.count; i++) { const x = hp.getX(i), t = Math.abs(x) / 3.2; hp.setZ(i, hp.getZ(i) * (1 - Math.pow(t, 3) * 0.85)); if (hp.getY(i) > 0) hp.setY(i, hp.getY(i) + t * t * 0.35); }
   hull.computeVertexNormals(); hull.translate(0, 0.42, 0);
-  return mergeGeometries([
+  return mg([
     tinted(hull, 0x3a2c22).toNonIndexed(),
     tinted(new THREE.BoxGeometry(5.2, 0.16, 1.1).translate(0, 0.72, 0), band).toNonIndexed(),
     tinted(new THREE.BoxGeometry(4.8, 0.06, 0.8).translate(0, 0.8, 0), 0x5a4636).toNonIndexed(),
@@ -455,14 +472,20 @@ function stream(seed: number): () => number {
   return () => { t = (t + 0x6d2b79f5) >>> 0; let r = Math.imul(t ^ (t >>> 15), 1 | t); r ^= r + Math.imul(r ^ (r >>> 7), 61 | r); return ((r ^ (r >>> 14)) >>> 0) / 4294967296; };
 }
 
+/** Part of a map's trees: only the squares (240 m, counted across all of Goa) that `want` says yes to. Each tree comes from
+ *  where it stands, so planted in parts they are the same trees; `keep` holds what the parts share. */
+export interface TreePart { want: (i: number, j: number) => boolean; keep: Map<string, unknown>; salt: boolean }
 /** The same, in small steps (it pauses at each `yield`): a neighbouring piece's trees, a few milliseconds a frame. */
-export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: StreetIndex, houses: Building[] = [], origin: [number, number] = [0, 0]): Generator<void, THREE.Group> {
+const UP = new THREE.Vector3(0, 1, 0);
+export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: StreetIndex, houses: Building[] = [], origin: [number, number] = [0, 0], part?: TreePart): Generator<void, THREE.Group> {
+  const once = <T,>(k: string, make: () => T): T => { if (!part) return make(); if (!part.keep.has(k)) part.keep.set(k, make()); return part.keep.get(k) as T; };   // (the shapes and materials all the parts of a planting share)
   const group = new THREE.Group(); group.name = 'trees';
   // Every choice comes from where it is in Goa (`origin`: where this map's corner lies, in metres across all of Goa), never
   // from the order things were made: the same spot grows the same tree whether it was built as part of the piece you are
   // on or as a block of a neighbouring one (a running sequence gave a different forest each way: it changed as you flew over)
   const [ox, oz] = origin, tx0 = Math.round(ox / T), tz0 = Math.round(oz / T);
   const H = (X: number, Z: number, salt: number) => hash3(Math.round((X + ox) * 10), Math.round((Z + oz) * 10), salt) / 4294967296;
+  const inPart = (X: number, Z: number) => !part || part.want(Math.floor((X + ox) / 240), Math.floor((Z + oz) / 240));
   const lawn = openGround(d);
   if (g.fort || lawn) { const at = bi, fort = g.fort; bi = Object.create(at) as typeof bi; bi.solid = (X, Z, r) => at.solid(X, Z, r) || !!fort?.bare(X, Z) || !!lawn?.(X, Z); }   // nothing grows on Fort Aguada's walls and court, nor before Old Goa's churches
   const jungle = jungleOf(d), onRoad = roadClear(d);
@@ -471,6 +494,7 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
     const due = slicer(2), out: [number, number][] = [], salt = 1000 + calls++;   // (the calls come in the same order every time)
     for (let y = 0; y < d.H; y++) for (let x = 0; x < d.W; x++) {
       if (x === 0 && due()) yield;
+      if (part && !inPart((x + 0.5) * T, (y + 0.5) * T)) continue;   // (12 tiles to a square, to the metre)
       const own = d.rows[y][x], wild = !!jungle && (own === 'F' || own === 'G') && jungle((x + 0.5) * T, (y + 0.5) * T) > 0.5;   // the jungle round Dudhsagar and along its jeep road: a closed canopy, no coconut palms
       if (wild ? letter !== 'F' || per < 0.9 : own !== letter) continue;
       const rnd = stream(hash3(x + tx0, y + tz0, salt));   // this tile's own
@@ -485,7 +509,7 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
   };
   // trees are grouped into map squares 240 m across, one instanced mesh each, so the squares off-screen or far away are
   // skipped entirely (a single mesh for the whole town meant every tree was drawn every frame)
-  const mat = nearTreeMaterial(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: !NEW_LOOK }));   // the new look: soft rounded shading; fades into the far canopies
+  const mat = once('mat', () => nearTreeMaterial(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: !NEW_LOOK })));   // the new look: soft rounded shading; fades into the far canopies
   const farCells = new Map<number, [number, number, number, number, number, THREE.Color][]>();   // far canopies, by map square
   const wildCells = new Map<string, { k: number; b: Baked; list: [number, number, number, number, THREE.Color][] }>();   // the jungle's, by map square and kind of tree
   // (the palm trunks, unshaded, have a material of their own: sharing the shaded trees' one, every square switched it
@@ -496,13 +520,14 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
   const shadeOf = (X: number, Z: number) => { const c = new THREE.Color().setScalar(0.82 + H(X, Z, 3) * 0.32), j = jungle?.(X, Z) ?? 0; if (j) c.multiply(new THREE.Color(1 - (0.42 - 0.34 * H(X, Z, 13)) * j, 1 - (0.28 - 0.22 * H(X, Z, 13)) * j, 1 - (0.36 - 0.2 * H(X, Z, 14)) * j)); return c; };
   const wildIds: Baked[] = [];
   const place = function* (geo: THREE.BufferGeometry, list: ([number, number] | [number, number, number])[], scale: [number, number], shade = true, given?: THREE.Material) {   // a map square at a time
-    const material = given ?? (shade || !NEW_LOOK ? mat : (plainMat ??= nearTreeMaterial(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: !NEW_LOOK }))));
+    const material = given ?? (shade || !NEW_LOOK ? mat : (plainMat ??= once('plain', () => nearTreeMaterial(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: !NEW_LOOK })))));
     const C = 240, cells = new Map<number, [number, number][]>();   // (squares of all Goa, so a block and a whole piece group them alike)
     // (the keys count squares from 2048 below zero: the pieces south of Panjim lie at negative z, and k % 4096 broke there)
     for (const q of list) { const k = (Math.floor((q[0] + ox) / C) + 2048) * 4096 + Math.floor((q[1] + oz) / C) + 2048; let a = cells.get(k); if (!a) cells.set(k, a = []); a.push(q as [number, number]); }
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
     const cp = shade ? canopyOf(geo) : null;
     for (const [k, items] of cells) {
+      if (part && !part.want(Math.floor(k / 4096) - 2048, (k % 4096) - 2048)) continue;
       const mesh = new THREE.InstancedMesh(geo, material, items.length);
       if (geo.userData.hi) mesh.userData.lod = [geo, geo.userData.hi, geo.userData.far ?? geo];   // (phones: coarse here, fine when close: main.ts swaps them)
       // (no far canopy over a street or a house: from high up they covered them)
@@ -513,7 +538,7 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
 
       items.forEach((it, i) => {
         const [X, Z] = it, sc = (scale[0] + H(X, Z, 1) * (scale[1] - scale[0])) * (shade && g.patch ? 1 + 0.65 * g.patch.jungle(X, Z) * (0.5 + H(X, Z, 8)) : 1);
-        q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), (it as number[])[2] ?? H(X, Z, 2) * Math.PI * 2);
+        q.setFromAxisAngle(UP, (it as number[])[2] ?? H(X, Z, 2) * Math.PI * 2);
         m.compose(p.set(X, g.heightAt(X, Z), Z), q, s.set(sc, sc, sc)); mesh.setMatrixAt(i, m);
         if (wild && H(X, Z, 4) * thin < 1) { const fk = (Math.floor((X + ox) / 960) + 2048) * 4096 + Math.floor((Z + oz) / 960) + 2048, id = fk + ':' + wildIds.indexOf(wild); let w = wildCells.get(id); if (!w) wildCells.set(id, w = { k: fk, b: wild, list: [] }); w.list.push([X, g.heightAt(X, Z) + wild.y * sc, Z, sc * Math.sqrt(thin), shadeOf(X, Z)]); }
         else if (!wild && cp && H(X, Z, 4) * thin < 1 && !bi.solid(X, Z, 7) && !si.at(X, Z) && !si.at(X + 6, Z) && !si.at(X - 6, Z) && !si.at(X, Z + 6) && !si.at(X, Z - 6)) { const fk = (Math.floor((X + ox) / 960) + 2048) * 4096 + Math.floor((Z + oz) / 960) + 2048; let far = farCells.get(fk); if (!far) farCells.set(fk, far = []); const k2 = sc * Math.sqrt(thin) * 1.08; far.push([X, g.heightAt(X, Z) + cp.y * sc, Z, cp.r * k2, cp.h * sc * (1 + (Math.sqrt(thin) - 1) * 0.5), farCol(X, Z, cp.col)]); }   // (one in `thin` kept, each wider by its square root: together they cover the ground the full trees did, so the wood stays as thick past where they end)
@@ -528,33 +553,34 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
   };
   // coconut palms: the Blender one where it loaded (its trunk, then its fronds), else the drawn one
   const coco = NEW_LOOK ? coconutModel() : null;
-  const frondMat = coco ? nearTreeMaterial(new THREE.MeshLambertMaterial({ vertexColors: true, map: coco.map, alphaTest: 0.35, ...(CLEAR ? { color: new THREE.Color(1.75, 1.7, 1.35) } : {}) })) : null;
+  const frondMat = coco ? once('frond', () => nearTreeMaterial(new THREE.MeshLambertMaterial({ vertexColors: true, map: coco.map, alphaTest: 0.35, ...(CLEAR ? { color: new THREE.Color(1.75, 1.7, 1.35) } : {}) }))) : null;
   const palms = function* (list: ([number, number] | [number, number, number])[], scale: [number, number]) {
     if (coco && frondMat) { yield* place(coco.wood, list, scale, false); yield* place(coco.cards, list, scale, true, frondMat); }
     else yield* place(NEW_LOOK ? palmLevels() : palmGeo(), list, scale);
   };
   if (NEW_LOOK) {
     // woods: dense mixed canopy (the Raj Bhavan hill at Dona Paula, Altinho's slopes), with coconut palms through it
-    if (REAL) { yield* place(both(() => leafyGeo(0x4e8034)), (yield* spots('F', 1.6)), [0.8, 1.35]); yield* place(both(() => mangoGeo()), (yield* spots('F', 1.0)), [0.8, 1.2]); yield* place(both(() => leafyGeo(0x669a3e)), (yield* spots('F', 1.2)), [0.7, 1.2]); }
-    else { yield* place(both(() => leafyGeo(0x5e963c)), (yield* spots('F', 2.6)), [0.8, 1.35]); yield* place(both(() => leafyGeo(0x76aa45)), (yield* spots('F', 1.2)), [0.7, 1.2]); } yield* palms((yield* spots('F', 0.5)), [0.95, 1.3]); yield;
+    if (REAL) { yield* place(once('both1', () => both(() => leafyGeo(0x4e8034))), (yield* spots('F', 1.6)), [0.8, 1.35]); yield* place(once('both2', () => both(() => mangoGeo())), (yield* spots('F', 1.0)), [0.8, 1.2]); yield* place(once('both3', () => both(() => leafyGeo(0x669a3e))), (yield* spots('F', 1.2)), [0.7, 1.2]); }
+    else { yield* place(once('both4', () => both(() => leafyGeo(0x5e963c))), (yield* spots('F', 2.6)), [0.8, 1.35]); yield* place(once('both5', () => both(() => leafyGeo(0x76aa45))), (yield* spots('F', 1.2)), [0.7, 1.2]); } yield* palms((yield* spots('F', 0.5)), [0.95, 1.3]); yield;
   } else yield* place(treeGeo(3.5, 3.4, 0x467a3a), (yield* spots('F', 2)), [0.8, 1.4]); yield;
-  yield* place(REAL ? both(() => mangroveGeo()) : treeGeo(1.2, 2.4, 0x2a4a30), (yield* spots('M', 1)), [0.7, 1.1]); yield;   // the mangroves along the creeks
+  yield* place(REAL ? once('both6', () => both(() => mangroveGeo())) : treeGeo(1.2, 2.4, 0x2a4a30), (yield* spots('M', 1)), [0.7, 1.1]); yield;   // the mangroves along the creeks
   // coconut palms over the open ground and along the sand, flowering bushes in the gardens
   yield* palms([...(yield* spots('G', 0.35)), ...(yield* spots('S', 0.06)), ...(yield* spots('B', 0.06))], [0.9, 1.25]); yield;   // a few palms on the sand: Miramar is open beach, casuarinas behind it
-  yield* place(bushGeo(), (yield* spots('G', 0.9)), [0.8, 1.2]); yield;
+  yield* place(once('bushGeo', () => bushGeo()), (yield* spots('G', 0.9)), [0.8, 1.2]); yield;
   if (NEW_LOOK && country) {   // the salt pans: coconut palms along their edges, white heaps of raked salt on the bunds
-    const sc = saltScenery(d, g, origin);
+    const sc = once('salt', () => saltScenery(d, g, origin));   // (each part plants the palms and heaps of its own squares)
     if (sc.palms.length) { yield* palms(sc.palms.filter(([X, Z]) => !bi.solid(X, Z, 3) && !si.at(X, Z)), [0.9, 1.25]); yield; }
-    for (const m of saltBunds(d, g, origin, (X, Z) => !bi.solid(X, Z, 2) && !si.at(X, Z))) group.add(m); yield;   // the bunds, raised
-    if (sc.heaps.length) { yield* place(saltHeapGeo(), sc.heaps.filter(([X, Z]) => !bi.solid(X, Z, 10)).map(([X, Z, k]) => [X, Z, k * 6.28] as [number, number, number]), [0.7, 1.3], false, new THREE.MeshLambertMaterial({ vertexColors: true })); yield; }
+    if (!part || part.salt) for (const m of saltBunds(d, g, origin, (X, Z) => !bi.solid(X, Z, 2) && !si.at(X, Z))) group.add(m); yield;   // the bunds, raised
+    if (sc.heaps.length) { yield* place(once('saltHeapGeo', () => saltHeapGeo()), sc.heaps.filter(([X, Z]) => !bi.solid(X, Z, 10)).map(([X, Z, k]) => [X, Z, k * 6.28] as [number, number, number]), [0.7, 1.3], false, once('saltHeapMat', () => new THREE.MeshLambertMaterial({ vertexColors: true }))); yield; }
   }
   // the casuarina belt along the back of every beach, leaning inland, and the creeper-covered dune in front of it
   if (NEW_LOOK) {
     const sandy = (c: string | undefined) => c === 'S' || c === 'B';
-    const belt: [number, number, number][] = [], dune: [number, number][] = [];
+    const belt: [number, number, number][] = [], dune: [number, number][] = [], rowDue = slicer(2);
     for (let y = 2; y < d.H - 2; y++) {
-      if (y % 24 === 23) yield;
+      if (rowDue()) yield;
       for (let x = 2; x < d.W - 2; x++) {
+        if (part && !inPart((x + 0.5) * T, (y + 0.5) * T)) continue;
         const c = d.rows[y][x], land = c === 'G' || c === 'F';
         if (!land && !sandy(c)) continue;
         // which way is the sea from here: the sand and water close by, summed
@@ -578,15 +604,15 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
     const cas = casuarinaModel();
     if (cas) {   // the same tree everywhere, each copy turned, sized and tinted its own way (the wood and the needles placed alike)
       yield* place(cas.wood, belt, [0.9, 1.2], false); yield;
-      yield* place(cas.cards, belt, [0.9, 1.2], true, nearTreeMaterial(new THREE.MeshLambertMaterial({ vertexColors: true, map: cas.map, alphaTest: 0.5 }))); yield;
-    } else { yield* place(casuarinaLevels(), belt, [0.95, 1.35]); yield; }
-    yield* place(duneGeo(), dune, [1.5, 2.4], false); yield;
+      yield* place(cas.cards, belt, [0.9, 1.2], true, once('cas', () => nearTreeMaterial(new THREE.MeshLambertMaterial({ vertexColors: true, map: cas.map, alphaTest: 0.5 })))); yield;
+    } else { yield* place(once('casuarinaLevels', () => casuarinaLevels()), belt, [0.95, 1.35]); yield; }
+    yield* place(once('duneGeo', () => duneGeo()), dune, [1.5, 2.4], false); yield;
   }
   // shade trees in the gardens and open plots, and tufts of tall grass everywhere green
   if (REAL) {   // shade trees: mangoes and other broadleaves in the yards, and now and then a great banyan
-    yield* place(both(() => leafyGeo(0x5c9038)), (yield* spots('G', 0.18)), [0.6, 1.0]); yield* place(both(() => mangoGeo()), (yield* spots('G', 0.15)), [0.6, 0.95]); yield* place(both(() => banyanGeo()), (yield* spots('G', 0.012)), [0.8, 1.1]); yield;
+    yield* place(once('both7', () => both(() => leafyGeo(0x5c9038))), (yield* spots('G', 0.18)), [0.6, 1.0]); yield* place(once('both8', () => both(() => mangoGeo())), (yield* spots('G', 0.15)), [0.6, 0.95]); yield* place(once('both9', () => both(() => banyanGeo())), (yield* spots('G', 0.012)), [0.8, 1.1]); yield;
   } else { yield* place(NEW_LOOK ? leafyGeo(0x6ea442) : treeGeo(3.2, 3.0, 0x4f8a3c), (yield* spots('G', 0.35)), [0.6, 1.0]); yield; }
-  const tuft = mergeGeometries([0, 1, 2].map(k => tinted(new THREE.ConeGeometry(0.35, 1.4, 4).rotateZ((k - 1) * 0.35).translate((k - 1) * 0.3, 0.6, 0), k === 1 ? 0x5f9a3e : 0x4a8434).toNonIndexed()))!;
+  const tuft = mg([0, 1, 2].map(k => tinted(new THREE.ConeGeometry(0.35, 1.4, 4).rotateZ((k - 1) * 0.35).translate((k - 1) * 0.3, 0.6, 0), k === 1 ? 0x5f9a3e : 0x4a8434).toNonIndexed()))!;
   // grass: no outline and no shadow (there are tens of thousands), in its own group
   const grass = new THREE.Group(); grass.name = 'grass'; group.add(grass);
   const gl: [number, number][] = [];   // grass tufts read as little pyramids: left out for now
@@ -596,7 +622,9 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
   grass.add(gm);
   // avenues: rain trees lining both sides of the main streets (every fourth one a gulmohar in flame-red bloom)
   const ave: [number, number][] = [], ave2: [number, number][] = [];
+  const roadDue = slicer(2);
   for (const [f, w, flags] of d.r) {
+    if (roadDue()) yield;
     if (w < 9 || (flags & 1)) continue;
     const L = f.length / 2;
     for (let i = 1; i < L; i++) {
@@ -605,21 +633,23 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
       const nx = -(bz - az) / len, nz = (bx - ax) / len, off = w * 0.75 + 5;
       for (let s = 10; s < len; s += 24) for (const sd of [-1, 1]) {
         const X = ax + (bx - ax) * s / len + nx * off * sd, Z = az + (bz - az) * s / len + nz * off * sd;
-        if (bi.solid(X, Z, 3) || si.at(X, Z) || g.isWet(X, Z)) continue;
+        if (!inPart(X, Z) || bi.solid(X, Z, 3) || si.at(X, Z) || g.isWet(X, Z)) continue;
         (H(X, Z, 7) < 0.22 ? ave2 : ave).push([X, Z]);
       }
     }
   } yield;
-  yield* place(both(() => rainTreeGeo(0x3c6a2e, 0x4c7a34)), ave, [0.75, 1.05]); yield;
-  yield* place(both(() => rainTreeGeo(0x3c6a2e, 0xe0482a)), ave2, [0.7, 0.95]); yield;
+  yield* place(once('both10', () => both(() => rainTreeGeo(0x3c6a2e, 0x4c7a34))), ave, [0.75, 1.05]); yield;
+  yield* place(once('both11', () => both(() => rainTreeGeo(0x3c6a2e, 0xe0482a))), ave2, [0.7, 0.95]); yield;
   // the yards: around every ordinary house a coconut palm or two, flowering bushes, now and then a tulsi vrindavan in
   // front, and a scooter parked by the wall (each spot clear of every house and street)
   const yp: [number, number][] = [], yb: [number, number][] = [], yt: [number, number][] = [], ys: [number, number, number][][] = [[], [], [], []];
   const clear = (X: number, Z: number, r: number) => !bi.solid(X, Z, r) && !si.at(X, Z) && !g.isWet(X, Z);
   let hn = 0;
-  for (const h of houses) { if (++hn % 300 === 0) yield;
+  const houseDue = slicer(2);
+  for (const h of houses) { if (++hn % 10 === 0 && houseDue()) yield;
     const [x0, z0, x1, z1] = h.bb, w = x1 - x0, dz = z1 - z0;
     if (w * dz > 600 || w * dz < 30) continue;
+    if (part && ![-60, 0, 60].some(a => [-60, 0, 60].some(b => inPart((x0 + x1) / 2 + a, (z0 + z1) / 2 + b)))) continue;   // (a yard reaches some metres past its house: into the next square maybe)
     const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, R = Math.max(w, dz) / 2, rnd = stream(Math.floor(H(cx, cz, 8) * 4294967296));   // this house's own
     // a spot in this house's yard: a few tries round the house at the given distance from its walls
     const spot = (gap: () => number, r: number): [number, number, number] | null => {
@@ -635,15 +665,16 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
     if (rnd() < 0.3 && (q2 = spot(() => 1.1, 0.8))) ys[Math.floor(rnd() * 4)].push([q2[0], q2[1], q2[2] + Math.PI / 2]);
   }
   yield* palms(yp, [0.8, 1.15]); yield;
-  yield* place(bushGeo(), yb, [0.55, 0.9]); yield;
-  yield* place(tulsiGeo(), yt, [0.95, 1.05], false); yield;
-  for (const [k, c] of [0xc8302a, 0x2a5fb0, 0xf2f0e8, 0x3a3a3c].entries()) yield* place(scooterGeo(c), ys[k], [1, 1], false);
+  yield* place(once('bushGeo', () => bushGeo()), yb, [0.55, 0.9]); yield;
+  yield* place(once('tulsiGeo', () => tulsiGeo()), yt, [0.95, 1.05], false); yield;
+  for (const [k, c] of [0xc8302a, 0x2a5fb0, 0xf2f0e8, 0x3a3a3c].entries()) yield* place(once('scooter' + c, () => scooterGeo(c)), ys[k], [1, 1], false);
   // fishing canoes pulled up on the beaches, bows to the sea, every few dozen metres along the water's edge
   const boats: [number, number, number][] = [], bands = [0xd8402a, 0x2a7fc0, 0xe8b838];
   const boatsBy: [number, number, number][][] = [[], [], []];
   for (let y = 1; y < d.H - 1; y++) for (let x = 1; x < d.W - 1; x++) {
-    const rnd = stream(hash3(x + tx0, y + tz0, 9));
-    if (d.rows[y][x] !== 'B' || rnd() > 0.09) continue;
+    if (d.rows[y][x] !== 'B') continue;
+    if (stream(hash3(x + tx0, y + tz0, 9))() > 0.09) continue;
+    const rnd = stream(hash3(x + tx0, y + tz0, 9)); rnd();
     let sx = 0, sz = 0; for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (d.rows[y + ay][x + ax] === 'W') { sx += ax; sz += ay; }
     if (!sx && !sz) continue;   // only at the water's edge
     const X = (x + 0.5) * T + sx * 7, Z = (y + 0.5) * T + sz * 7;   // at the waterline, just above the wet sand
@@ -651,7 +682,7 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
     const a = -Math.atan2(sz, sx) + (rnd() - 0.5) * 0.5;
     boats.push([X, Z, a]); boatsBy[boats.length % 3].push([X, Z, a]);
   }
-  for (const [k, b] of boatsBy.entries()) yield* place(canoeGeo(bands[k]), b, [0.9, 1.1], false);
+  for (const [k, b] of boatsBy.entries()) yield* place(once('canoe' + k, () => canoeGeo(bands[k])), b, [0.9, 1.1], false);
   // the far canopies: one mesh a map square, shown from where the full trees end out to the haze (main.ts)
   const farG = new THREE.Group(); farG.name = 'far trees'; group.add(farG); group.userData.far = farG;
   { const C = 960, m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), tint = new THREE.Color();

@@ -19,4 +19,5 @@ export function freeze(root: THREE.Object3D) {
   fix(root);
   root.updateMatrixWorld(true);
   root.matrixWorldAutoUpdate = false;
+  root.updateMatrixWorld = () => {};   // (three.js still walks through everything below a group so marked, every frame: with 39,000 blocks of trees that walk alone was 10 ms)
 }

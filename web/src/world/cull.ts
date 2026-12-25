@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { viewUp } from './look';
 import { rough } from './rough';
+import { skylineFrom, skylineHides, skylineOn } from './skyline';
 
 interface Block { m: THREE.InstancedMesh; n: number; M: Float32Array; C: Float32Array | null; r: number; shade: number; far: THREE.InstancedMesh | null; twin: (() => THREE.InstancedMesh) | null; faint: THREE.InstancedMesh | null; on: boolean; due: boolean; out: boolean; full: THREE.BufferGeometry | null; D: Float32Array; ord: number[]; shades: (THREE.InstancedMesh | (() => THREE.InstancedMesh))[] | null }
 /** The trees' shade: shown to the shadow pass alone. */
@@ -76,7 +77,7 @@ const P = new THREE.Matrix4(), F = new THREE.Frustum(), at = new THREE.Vector3()
 function sent(a: THREE.InstancedBufferAttribute, n: number) { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; }
 let wasUp = false;
 const last = { p: new THREE.Vector3(1e9, 0, 0), d: new THREE.Vector3(), fov: 0, x: 1e9, z: 1e9, reach: 0 };
-let look = 0, turn = 0, left = false;
+let look = 0, turn = 0, left = false, sorts = 0;
 
 /** Before each frame. `px`, `pz`: the player; `reach`: how far the shadow map goes round them. */
 export function cullView(scene: THREE.Scene, cam: THREE.PerspectiveCamera, px: number, pz: number, reach: number, dt: number): void {
@@ -112,7 +113,7 @@ export function cullView(scene: THREE.Scene, cam: THREE.PerspectiveCamera, px: n
   for (const b of blocks.values()) b.due = true;
   last.p.copy(at); last.d.copy(dir); last.fov = cam.fov; last.x = px; last.z = pz; last.reach = reach;
   wide.copy(cam, false); wide.fov = Math.min(140, cam.fov + (high ? 12 : 8)); wide.aspect = cam.aspect * (high ? 1.12 : 1.08); wide.updateProjectionMatrix(); wide.updateMatrixWorld(true);   // (a little wider than the view, so nothing is missed until the next sorting)
-  F.setFromProjectionMatrix(P.multiplyMatrices(wide.projectionMatrix, wide.matrixWorldInverse));
+  F.setFromProjectionMatrix(P.multiplyMatrices(wide.projectionMatrix, wide.matrixWorldInverse)); skylineFrom(at, !high); sorts++;
   }
   // from high up, and flying, a sorting is spread over a few frames: all at once it was four hundred lists sent to the graphics chip in one
   const R = reach * 1.25, until = high && !turned ? performance.now() + 2 : Infinity; left = false;
@@ -125,7 +126,7 @@ export function cullView(scene: THREE.Scene, cam: THREE.PerspectiveCamera, px: n
       } b.out = false;
       // the whole block in view and far off: its lists stay what they are, so nothing to sort or send
       const calm = (Math.abs(S.center.x - px) > R + S.radius || Math.abs(S.center.z - pz) > R + S.radius) && Math.hypot(S.center.x - at.x, S.center.z - at.z) - S.radius > 170 && F.planes.every(q => q.distanceToPoint(S.center) > S.radius);
-      if (calm && b.full === b.m.geometry) continue; b.full = calm ? b.m.geometry : null; }
+      if (calm && b.full === b.m.geometry && (!skylineOn() || (b.m.id + sorts) % 3)) continue; b.full = calm ? b.m.geometry : null; }
     const m = b.m, A = m.instanceMatrix.array as Float32Array, K = m.instanceColor?.array as Float32Array | undefined;
     let n = 0; const E = m.matrixWorld.elements, ex = E[12], ey = E[13], ez = E[14];
     const put = (i: number) => { A.set(b.M.subarray(i * 16, i * 16 + 16), n * 16); if (K && b.C) K.set(b.C.subarray(i * 3, i * 3 + 3), n * 3); n++; };
@@ -134,7 +135,7 @@ export function cullView(scene: THREE.Scene, cam: THREE.PerspectiveCamera, px: n
     const cast: number[] = [], away: number[] = [], fine: number[] = [], plain: number[] = [], faint: number[] = [], L = m.userData.lod as THREE.BufferGeometry[] | undefined, wild = L?.[0].userData.wild as THREE.BufferGeometry | undefined, deep = !!wild && L![2] === L![0], jungle = !!wild && (deep || b.n >= WOOD), edge = deep ? JUNGLE : 170, D = b.D, near = b.ord, far = m.userData.lod ? HI : 32; for (let i = 0; i < b.n; i++) D[i] = Math.hypot(b.M[i * 16 + 12] + ex - at.x, b.M[i * 16 + 14] + ez - at.z); near.sort((p, q) => D[p] - D[q]);   // (nearest first: what they cover is not painted)
     for (const i of near) {
       const o = i * 16, x = b.M[o + 12] + ex, y = b.M[o + 13] + ey, z = b.M[o + 14] + ez, sc = Math.hypot(b.M[o + 4], b.M[o + 5], b.M[o + 6]), casts = Math.abs(x - px) < R && Math.abs(z - pz) < R; S.center.set(x, y, z); S.radius = b.r * sc;
-      const seen = F.intersectsSphere(S), twin = seen && !!b.twin && D[i] > far;
+      const seen = F.intersectsSphere(S) && !skylineHides(x, y, z, S.radius), twin = seen && !!b.twin && D[i] > far;
       if (seen && !twin) put(i); else if (casts && !b.shades) cast.push(i);
       if (casts && b.shades) (!viewUp.on && Math.abs(x - px) < NEAR && Math.abs(z - pz) < NEAR ? fine : plain).push(i);
       if (twin) (jungle && D[i] > edge ? faint : away).push(i);

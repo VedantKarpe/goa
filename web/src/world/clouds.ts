@@ -4,6 +4,7 @@
 // sprites; the sky round you is cut into 2 km squares and each square decides, the same every visit, whether it has a
 // cloud and what shape.
 import * as THREE from 'three';
+import { AAA } from './aaa';
 
 const CELL = 2000, REACH = 5, PUFFS = 14, MAX = (REACH * 2 + 1) ** 2 * PUFFS;
 
@@ -81,5 +82,6 @@ export class Clouds {
     const sh = new THREE.Color(0.66, 0.7, 0.78).lerp(new THREE.Color(0.55, 0.42, 0.48), Math.min(1, dusk)).lerp(new THREE.Color(0.07, 0.08, 0.14), night).multiplyScalar(1 - this.heavy * 0.55);   // monsoon heaps: dark grey bases
     this.uniforms.uLit.value.copy(lit.multiplyScalar(1 - this.heavy * 0.45)); this.uniforms.uShadow.value.copy(sh);
     this.uniforms.uAlpha.value = 0.75 + this.heavy * 0.2;
+    if (AAA) { this.uniforms.uLit.value.multiplyScalar(2.6); this.uniforms.uShadow.value.multiplyScalar(1.5); }   // (the realistic pilot's film grade: sunlit cloud is the brightest thing in the sky)
   }
 }

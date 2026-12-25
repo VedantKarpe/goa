@@ -19,6 +19,7 @@ import { SPECS } from '../entities/cars';
 import { LIGHT, detailView } from '../world/look';
 import { room, slicer } from '../world/slice';
 
+import { RIDE, onLine, rideHouse } from '../entities/rideFlag';
 export { STREET_DETAIL } from '../world/look';   // the pilot is behind a flag until it is approved: ?detail=street
 export const PHONE = LIGHT || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
 const CELL = 60, SHOW = PHONE ? 90 : 130;
@@ -51,7 +52,7 @@ interface Cell { solid: Geo; flat: Geo; pave: Geo; ao: Geo; signs: Geo; parts: T
 export interface DetailOpts { shops?: boolean; /** the market: autos wait in a row and hand-carts crowd the pavements near it */ market?: { x: number; z: number } }
 
 const col = (hex: number) => new THREE.Color(hex);
-const KERB_FACE = col(0xb9b4aa), KERB_TOP = col(0xd6d1c6), PAVE_SIDE = col(0xaaa395), GUTTER = col(0x4d4f53), WHITE = col(0xf1f0ea), BLACK = col(0x000000), TINT = col(0xffffff);
+const TAR = col(0x26262a), KERB_FACE = col(0xb9b4aa), KERB_TOP = col(0xd6d1c6), PAVE_SIDE = col(0xaaa395), GUTTER = col(0x4d4f53), WHITE = col(0xf1f0ea), BLACK = col(0x000000), TINT = col(0xffffff);
 
 /** Concrete pavers: square slabs with dark joints, a little uneven in tone. */
 function paverTexture(): THREE.CanvasTexture {
@@ -329,7 +330,8 @@ function* streetSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: nu
         const yA = A.y, yB = B.y, top = KERB;
         // the kerb's face, from just under the road to the kerb top
         { const [ax, az] = at(A, e), [bx, bz] = at(B, e), G = c.solid;
-          G.quad(G.v(ax, yA - 0.03, az, KERB_FACE), G.v(bx, yB - 0.03, bz, KERB_FACE), G.v(bx, yB + top, bz, KERB_FACE), G.v(ax, yA + top, az, KERB_FACE)); }
+          const kf = RIDE && p.name === '18th June Road' && onLine(ax, az).d < 7 ? (i % 2 ? WHITE : TAR) : KERB_FACE;   // (?ride=1: painted in black and white)
+          G.quad(G.v(ax, yA - 0.03, az, kf), G.v(bx, yB - 0.03, bz, kf), G.v(bx, yB + top, bz, kf), G.v(ax, yA + top, az, kf)); }
         // the kerbstone's top
         { const [ax, az] = at(A, e), [bx, bz] = at(B, e), [cx, cz] = at(B, e + KTOP), [dx, dz] = at(A, e + KTOP), G = c.solid;
           G.quad(G.v(ax, yA + top, az, KERB_TOP), G.v(bx, yB + top, bz, KERB_TOP), G.v(cx, yB + top, cz, KERB_TOP), G.v(dx, yA + top, dz, KERB_TOP)); }
@@ -478,7 +480,7 @@ function* streetSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: nu
     const AWN = [0x2f7a4a, 0xb8282a, 0x1f4f8a, 0xe0a020, 0x6a2a6a, 0x2a8a8a], STRIPE = col(0xf4f0e6);
     for (const h of along) {
       if (due()) yield;
-      if (h.quarter || h.top - h.base < 5.5) continue;
+      if (h.quarter || h.top - h.base < 5.5 || rideHouse(h.p)) continue;
       let a2 = 0; for (let k = 0; k < h.p.length; k++) { const a = h.p[k], b = h.p[(k + 1) % h.p.length]; a2 += a[0] * b[1] - b[0] * a[1]; }
       for (let k = 0; k < h.p.length; k++) {
         let a = h.p[k], b = h.p[(k + 1) % h.p.length]; if (a2 < 0) [a, b] = [b, a];

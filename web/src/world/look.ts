@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import './noise'; import './quickLight';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
+import { AAA, aaaTone } from './aaa';
 
 // The haze, as it really is over Goa: thick close by, then hardly thicker for tens of kilometres, so the far hills
 // still show through it. Past the middle of the fog's range the distance counts for very little (every material in
@@ -172,7 +173,7 @@ export class Look {
     if (!LIGHT && (REAL ? !q.includes('ao=off') : q.includes('ao'))) {   // the soft corner shadows: desktops (the first thing dropped when frames run slow)
       this.ao = new GTAOPass(scene, camera, 1, 1);
       this.ao.updateGtaoMaterial({ radius: 2.2, distanceExponent: 1.4, thickness: 1.5, scale: 1.0, samples: 8 });
-      this.ao.blendIntensity = CLEAR ? 0.8 : PAINTED ? 0.45 : REAL ? 0.75 : 0.85;
+      this.ao.blendIntensity = AAA ? 1 : CLEAR ? 0.8 : PAINTED ? 0.45 : REAL ? 0.75 : 0.85;
       if (REAL) {
         this.aoFromDepth = true;   // the corner shadows from the game's own depth (normals rebuilt from it), not a second drawing of the whole town
         // and worked out at half the pixels with fewer samples: soft shadows need no more, and the full pass cost two thirds of a frame
@@ -188,7 +189,7 @@ export class Look {
     }
     this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.35, 0.6, 0.92);
     this.bloom.enabled = !LIGHT;   // phones: no glow (five extra passes over the screen)
-    if (FAST) { const b = this.bloom, size = b.setSize.bind(b); b.setSize = (w: number, h: number) => size(Math.round(w / 2), Math.round(h / 2)); }   // (the glow is a blur anyway: worked out at half the size)
+    if (FAST) { const b = this.bloom, size = b.setSize.bind(b); b.setSize = (w: number, h: number) => size(Math.round(w / (AAA ? 4 : 2)), Math.round(h / (AAA ? 4 : 2))); if (AAA) b.radius = 0.35; }   // (the glow is a blur anyway: worked out at half the size, a quarter in the realistic look, spread as wide as before)
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
     if (!q.includes('paint=off')) { this.paint = new ShaderPass(PaintShader); this.composer.addPass(this.paint); }
@@ -200,6 +201,7 @@ export class Look {
       u.tint.value.set(1.0, 0.98, 0.93); u.lift.value.set(0.012, 0.012, 0.016);
       if (PAINTED) { u.sat.value = 1.12; u.con.value = 0.1; u.vig.value = 0.12; u.tint.value.set(1.04, 1.01, 0.95); u.lift.value.set(0.035, 0.03, 0.045); }   // bright and cheerful but soft (1.25 / 0.2 burnt the roofs on phones), the shade lifted and a little violet
       if (CLEAR) { u.sat.value = 0.98; u.con.value = 0.32; u.vig.value = 0.1; u.tint.value.set(1.16, 1.12, 1.06); u.lift.value.set(0.004, 0.006, 0.014); }   // natural colour, solid darks: the light does the work
+      if (AAA) { renderer.toneMapping = THREE.AgXToneMapping; u.sat.value = 1.28; u.con.value = 0.62; u.vig.value = 0.16; u.tint.value.set(1.04, 1.02, 0.98); u.lift.value.set(0, 0, 0); u.up.value = 1; }   // (the realistic pilot: a neutral film grade)
     }
   }
 
@@ -227,6 +229,10 @@ export class Look {
       if (this.scene.fog) (u.hz.value as THREE.Color).copy((this.scene.fog as THREE.Fog).color);
       (u.glow.value as THREE.Color).setRGB(1, 0.78 - dusk * 0.35, 0.5 - dusk * 0.35).multiplyScalar(1 - dark * 0.9);
     }
+    if (AAA && this.dome) {   // (the realistic pilot: a real sky's paler, less purple blue)
+      const u = (this.dome.material as THREE.ShaderMaterial).uniforms, dusk = Math.max(0, 1 - Math.abs(dir.y) * 3.2), k = (1 - dark) * (1 - dusk) * (1 - this.wet);
+      (u.top.value as THREE.Color).lerp(new THREE.Color(0.11, 0.27, 0.66), k); (u.low.value as THREE.Color).lerp(new THREE.Color(0.5, 0.7, 0.95), k);
+    }
     if (!this.sky) return;
     const u = this.sky.material.uniforms;
     u.sunPosition.value.copy(dir).multiplyScalar(1000);
@@ -241,8 +247,9 @@ export class Look {
       if (this.dome) fc.lerp(new THREE.Color(0.6 - dark * 0.5, 0.74 - dark * 0.6, 0.94 - dark * 0.66), Math.min(1, dusk * 1.6)).lerp(new THREE.Color(0.95, 0.6, 0.48), dusk * 0.75);
       if (this.upland > 0) fc.lerp(new THREE.Color(0.47, 0.515, 0.60).multiplyScalar(1 - dark * 0.88), this.upland * (1 - dusk * 0.6));   // round Dudhsagar cloud and spray, grey, not the blue of dry air
     }
-    this.renderer.toneMappingExposure = 1.0 - dark * (CLEAR ? 0.12 : 0.4) - this.wet * 0.12;
-    if (CLEAR && this.paint) { const u = this.paint.uniforms; u.con.value = 0.32 - 0.16 * dark; u.lift.value.set(0.004 + 0.006 * dark, 0.006 + 0.010 * dark, 0.014 + 0.026 * dark); }   // the night's darks stay open and blue
+    if (AAA && this.scene.fog) (this.scene.fog as THREE.Fog).color.lerp(new THREE.Color(0.6, 0.74, 0.9), (1 - dark) * (1 - this.wet) * 0.75);
+    this.renderer.toneMappingExposure = (AAA ? 1 + 0.12 * (1 - dark) : 1) - dark * (CLEAR ? 0.12 : 0.4) - this.wet * 0.12;
+    if (CLEAR && !AAA && this.paint) { const u = this.paint.uniforms; u.con.value = 0.32 - 0.16 * dark; u.lift.value.set(0.004 + 0.006 * dark, 0.006 + 0.010 * dark, 0.014 + 0.026 * dark); }   // the night's darks stay open and blue
     if (this.wet > 0) {   // the monsoon: a low grey sky, the haze closing in grey
       const grey = new THREE.Color(0.42 - dark * 0.35, 0.46 - dark * 0.38, 0.5 - dark * 0.4);
       if (this.scene.fog) (this.scene.fog as THREE.Fog).color.lerp(grey, 0.7 * this.wet);
@@ -300,12 +307,21 @@ export class Look {
   }
 
   private share = 1;            // of its pixels (FAST)
+  private onScooter = false;
+  /** On the scooter (computers): the corner shadows worked out from the picture are left out (the ride's street has its own,
+   *  baked in) and edges are smoothed 2x, not 4x. Together a quarter of the frame, for what nobody sees at 40 km/h. */
+  private get strong(): boolean { return this.card ??= (() => { const gl = this.renderer.getContext(), x = gl.getExtension('WEBGL_debug_renderer_info'); return /NVIDIA|GeForce|Quadro|Radeon (RX|Pro)|Apple M\d/i.test(String(gl.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : gl.RENDERER))); })(); }
+  private card: boolean | null = null;
+  riding(on: boolean) { if (!FAST || this.onScooter === on || this.strong) return;   // (a graphics card of its own has room for all of it: 10 ms a frame on a GTX 1650, 30 on the processor's own graphics)
+     this.onScooter = on; this.smooth = on ? 2 : 4; if (this.ao) this.ao.enabled = !on;
+    if (on && this.share > 0.61) { this.share = 0.61; this.setSize(...this.size); }   // (a step down while riding holds a frame a tenth of a second or more: so down at once, and up from there where the chip has room)
+  }
   /** There is time to spare: give back what was given up, the last thing first. False: nothing was missing. */
   improve(): boolean {
     if (this.resting) return false;
     if (this.share < 0.6) { this.share = this.share < 0.55 ? this.share + 0.1 : 0.61; this.setSize(...this.size); return true; }
     if (this.bloom && !this.bloom.enabled) { this.bloom.enabled = true; return true; }
-    if (this.ao && !this.ao.enabled) { this.ao.enabled = true; return true; }
+    if (this.ao && !this.ao.enabled && !this.onScooter) { this.ao.enabled = true; return true; }
     if (this.share < 1) { this.share = Math.min(1, this.share + 0.13); this.setSize(...this.size); return true; }
     return false;
   }
@@ -414,6 +430,7 @@ export class Look {
     }
     if (this.composer) {
       if (FAST) { this.targets(); this.backdrop(); }
+      if (AAA) { this.renderer.toneMappingExposure = aaaTone.expose; if (this.paint && !this.graded) { this.paint.uniforms.sat.value = aaaTone.sat; this.paint.uniforms.con.value = aaaTone.con; } }
       if (this.ao && this.aoFromDepth) {   // the depth the game's pass draws into this frame (the composer's buffers take turns)
         const t = (this.composer as unknown as { readBuffer: THREE.WebGLRenderTarget }).readBuffer.depthTexture;
         if (t && t !== this.aoDepth) { this.aoDepth = t; this.ao.setGBuffer(t, undefined); }

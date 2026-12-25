@@ -17,6 +17,7 @@ import { roofRise, type Building } from '../world/buildings';
 import { CLEAR } from '../world/look';
 import type { RoofRect } from '../world/roofs';
 import { BAY } from '../world/facade';
+import { rideHouse } from '../entities/rideFlag';
 import { room, slicer } from '../world/slice';
 import { Geo, PHONE, painted, reach, type StreetDetail } from './streetDetail';
 
@@ -316,7 +317,7 @@ function* highSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: numb
     const F = h.form ?? 0; if (h.top - h.base < 2.2) continue;
     let a2 = 0; for (let k = 0; k < h.p.length; k++) { const a = h.p[k], b = h.p[(k + 1) % h.p.length]; a2 += a[0] * b[1] - b[0] * a[1]; }
     const ring = (a2 < 0 ? [...h.p].reverse() : h.p) as P2[], c = cellAt((h.bb[0] + h.bb[2]) / 2, (h.bb[1] + h.bb[3]) / 2);
-    walls(h, c, ring, F);
+    if (!rideHouse(h.p)) walls(h, c, ring, F);   // (the ride's street has fronts of its own)
     if (F & 1) tiled(h, c);
     else flat(h, c, ring, Math.abs(a2) / 2);   // (a landmark's flat roof: only weathered, nothing put on it)
   }

@@ -97,6 +97,7 @@ export class Jeeps {
   onSay: (line: string) => void = () => {};
   readonly list: Jeep[] = [];
   private line: P2[] = []; private S: number[] = []; private fords: Ford[] = []; private slots: [number, number, number][][] = [[], []];
+  private toMake: Generator<void, void> | null = null; private tick = 0;
   private time = { value: 0 }; private box: [number, number, number, number] = [0, 0, 0, 0]; private gate: THREE.Group | null = null; private said = new Set<string>();
   private drops: { p: Float32Array; v: Float32Array; life: Float32Array; pts: THREE.Points; at: number } | null = null; private wakeGeo?: THREE.BufferGeometry; private wakeMat?: THREE.Material; private bedMat?: THREE.Material; private waterMat?: THREE.Material;
 
@@ -121,8 +122,12 @@ export class Jeeps {
       const KIND: OldCar[] = ['qualis', 'trax', 'sumo', 'trax', 'trax'], COL: Record<OldCar, number[]> = { trax: [0xe9e6d8, 0xf0efea, 0xc3c6c9], sumo: [0xeeeeec, 0xcfd1d2], qualis: [0xa9b4bd, 0xe6e4dc] }; let n = 0;
       const lamps: Partial<Record<OldCar, THREE.Group>> = {};
       const add = (s: number, dir: 1 | -1, parked: number | null) => { const kind = KIND[n % KIND.length], obj = jeep(kind, COL[kind][Math.floor(n / KIND.length) % COL[kind].length], n * 1.7), lit = lamps[kind]; obj.visible = false; if (lit) obj.add(lit.clone()); else lamps[kind] = headlights(obj); this.group.add(obj); this.list.push({ obj, roll: roller(obj), s, dir, v: 0, parked, wet: 0, sink: 0, ph: n * 2.1 }); n++; };
-      for (let e = 0; e < 2; e++) for (let i = 0; i < this.slots[e].length; i++) add(i, e ? -1 : 1, e);
-      for (let i = 0; i < 9; i++) { const s = (i + 0.4) / 9 * k; add(s, i % 2 ? 1 : -1, null); if (i % 3 === 0) add(Math.min(k - 5, s + 16), i % 2 ? 1 : -1, null); }   // some in pairs, one behind the other
+      // (the jeeps themselves, about a second of work, only for whoever comes near the road: at once on its own map, else one at a time)
+      const b = this.box, slots = this.slots; this.toMake = (function* () {
+      for (let e = 0; e < 2; e++) for (let i = 0; i < slots[e].length; i++) { add(i, e ? -1 : 1, e); yield; }
+      for (let i = 0; i < 9; i++) { const s = (i + 0.4) / 9 * k; add(s, i % 2 ? 1 : -1, null); yield; if (i % 3 === 0) add(Math.min(k - 5, s + 16), i % 2 ? 1 : -1, null); }   // some in pairs, one behind the other
+      })();
+      if (b[0] < d.W * T && b[2] > 0 && b[1] < d.H * T && b[3] > 0) { while (!this.toMake.next().done); this.toMake = null; }
     } catch { /* no jeeps today */ }
   }
   private mid(f: Ford): P2 { const L = f.line; let len = 0; const S = [0]; for (let i = 1; i < L.length; i++) S.push(len += Math.hypot(L[i][0] - L[i - 1][0], L[i][1] - L[i - 1][1])); return this.along(L, S, Math.min(70, len / 2 + (len > 130 ? 0 : 0))); }
@@ -204,6 +209,7 @@ export class Jeeps {
 
   update(dt: number, px: number, pz: number, dark = 0) {
     const b = this.box; this.group.visible = !!this.line.length && px > b[0] - 1500 && px < b[2] + 1500 && pz > b[1] - 1500 && pz < b[3] + 1500; if (!this.group.visible) return;
+    if (this.toMake && (this.tick = (this.tick + 1) % 5) === 0 && this.toMake.next().done) this.toMake = null;
     this.time.value += dt; const k = this.length;
     for (const f of this.fords) if (!f.made) { const [x, z] = this.at(f.s); if (Math.hypot(x - px, z - pz) < SEE) this.makeFord(f); }
     if (!this.gate && this.fords[0]) { const [x, z] = this.at(this.fords[0].s); if (Math.hypot(x - px, z - pz) < SEE) this.makeGate(); }

@@ -1,9 +1,12 @@
 // The car bodies of the clear look: a pressed-steel shape with a rounded bonnet, raked glass, pillars, wheel arches, door
 // lines, lamps and mirrors, made from each model's real proportions (cars.ts). One list of parts by colour, so the moving
 // traffic, the parked cars and the pilot street's all paint the same shapes. Metres, facing +x, wheels on y = 0.
+import { unshared } from '../world/flat';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Spec } from './cars';
+import { STEP } from '../world/aaa';
+import { aaaCarParts, aaaWheel } from './aaaCar';
 
 export type CarPart = [THREE.BufferGeometry, number | 'body'];
 const GLASS = 0x18222c, DARK = 0x17181b, CHROME = 0xb9bdc2;
@@ -18,11 +21,12 @@ function shell(P: V[], F: number[][], smooth: boolean, my: number): THREE.Buffer
     if (nx * m[0] * 0.3 + ny * m[1] + nz * m[2] >= 0) I.push(f[0], f[i], f[i + 1]); else I.push(f[0], f[i + 1], f[i]);
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P.flat(), 3)); g.setIndex(I);
-  if (smooth) { g.computeVertexNormals(); return g.toNonIndexed(); }
-  const n = g.toNonIndexed(); n.computeVertexNormals(); return n;
+  if (smooth) { g.computeVertexNormals(); return unshared(g); }
+  const n = unshared(g); n.computeVertexNormals(); return n;
 }
 
 export function carParts(S: Spec, wheelR: number, wheels: boolean): CarPart[] {
+  if (STEP >= 4) return aaaCarParts(S, wheelR, wheels);   // (the realistic pilot)
   const by = new Map<number | 'body', THREE.BufferGeometry[]>(), add = (g: THREE.BufferGeometry, c: number | 'body') => { const n = g.index ? g.toNonIndexed() : g; n.deleteAttribute('uv'); let a = by.get(c); if (!a) by.set(c, a = []); a.push(n); };
   const box = (l: number, h: number, w: number, x: number, y: number, z: number, c: number | 'body') => add(new THREE.BoxGeometry(l, h, w).translate(x, y, z), c);
   const { L, W, H } = S, w = W / 2, y0 = S.clear + 0.06, belt = S.clear + (H - S.clear) * (S.boxy ? 0.56 : 0.53), hh = belt - y0;
@@ -72,5 +76,6 @@ export function carParts(S: Spec, wheelR: number, wheels: boolean): CarPart[] {
 
 /** A tyre, its alloy and hub (an axle along z). */
 export function wheelParts(r: number): [THREE.BufferGeometry, number][] {
+  if (STEP >= 4) return aaaWheel(r);
   return [[new THREE.CylinderGeometry(r, r, 0.2, 16).rotateX(Math.PI / 2), 0x141416], [new THREE.CylinderGeometry(r * 0.66, r * 0.66, 0.215, 10).rotateX(Math.PI / 2), 0x9a9da2], [new THREE.CylinderGeometry(r * 0.2, r * 0.2, 0.225, 6).rotateX(Math.PI / 2), 0x3a3b3f]];
 }

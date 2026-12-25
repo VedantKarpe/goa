@@ -2,8 +2,12 @@
 // chord. The audio starts on the first key or tap, as browsers require.
 let ctx: AudioContext | null = null, master: GainNode | null = null, fx: GainNode | null = null;
 let soundOn = (() => { try { return localStorage.getItem('vg_sound') !== 'off'; } catch { return true; } })();
+/** Made under the loader and left asleep: making it on the first key held the game a third of a second, just as the
+ *  scooter set off (25 Dec 2026). Nothing sounds, and `audio()` gives nothing, before the player's first key or tap. */
+let made: AudioContext | null = null;
+export function prepareAudio() { if (!ctx && !made) try { made = new AudioContext(); } catch { /* no audio */ } }
 export function unlockAudio() {
-  if (!ctx) try { ctx = new AudioContext(); master = ctx.createGain(); master.gain.value = soundOn ? 1 : 0; master.connect(ctx.destination); fx = ctx.createGain(); fx.connect(master); } catch { /* no audio */ }
+  if (!ctx) try { ctx = made ?? new AudioContext(); if (ctx.state !== 'running') void ctx.resume().catch(() => { /* the next tap tries again */ }); master = ctx.createGain(); master.gain.value = soundOn ? 1 : 0; master.connect(ctx.destination); fx = ctx.createGain(); fx.connect(master); } catch { /* no audio */ }
   else if (ctx.state !== 'running') void ctx.resume().catch(() => { /* the next tap tries again */ });   // (suspended, or on an iPhone 'interrupted' by a call or another app)
 }
 /** The shared audio context and the master output (for the ambience and the music), once the player has tapped. */

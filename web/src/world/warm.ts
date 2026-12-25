@@ -28,7 +28,7 @@ function kinds(root: THREE.Object3D): THREE.Object3D[] {
   return out;
 }
 
-export function warm(renderer: THREE.WebGLRenderer, root: THREE.Object3D, camera: THREE.Camera, scene: THREE.Scene, clip: THREE.Plane[]): Promise<void> {
+export function warm(renderer: THREE.WebGLRenderer, root: THREE.Object3D, camera: THREE.Camera, scene: THREE.Scene, clip: THREE.Plane[], draw = true): Promise<void> {
   let done: Promise<void> = Promise.resolve();
   const hidden: THREE.Object3D[] = [];
   const some = kinds(root), only = { traverse: (f: (o: THREE.Object3D) => void) => some.forEach(f), traverseVisible: (f: (o: THREE.Object3D) => void) => some.forEach(f) } as unknown as THREE.Object3D;
@@ -39,7 +39,7 @@ export function warm(renderer: THREE.WebGLRenderer, root: THREE.Object3D, camera
     // (an empty draw sets three.js's clipping and target the way the game's pass has them; compile reads them from there)
     renderer.clippingPlanes = clip.length ? clip : HORIZON ? ring : []; renderer.autoClear = false; renderer.render(empty, camera);
     const at = clip.length ? clip : HORIZON ? ring : [];
-    done = renderer.compileAsync(root === scene ? root : only, camera, scene).then(() => drawOnce(renderer, root, some, camera, scene, at)).catch(() => {});   // (the compiling itself is synchronous; the promise only waits for the card)
+    done = renderer.compileAsync(only, camera, scene).then(() => { if (draw) drawOnce(renderer, root, some, camera, scene, at); }).catch(() => {});   // (the compiling itself is synchronous; the promise only waits for the card)
   } catch (e) { console.warn('warm', e); }
   finally {
     for (const o of hidden) o.visible = false;
@@ -94,4 +94,35 @@ export function warmMaterials(renderer: THREE.WebGLRenderer, mats: THREE.Materia
   for (const m of mats) { const o = new THREE.Mesh(geo, m); o.castShadow = o.receiveShadow = true; o.frustumCulled = false; g.add(o); }
   g.visible = false; scene.add(g);
   void warm(renderer, g, camera, scene, clip).finally(() => { scene.remove(g); geo.dispose(); });
+}
+
+/** A frame gone through without drawing anything (`draw` renders it): every shader it needs, the shadows', the sky's and the
+ *  effects' too, is started, and none is waited for, so the browser makes them side by side. Drawn straight away they were
+ *  made one after another, each holding the first picture (25 Dec 2026: 10 s on a first visit). Then wait for `shadersReady`. */
+export function rehearse(renderer: THREE.WebGLRenderer, draw: () => void) {
+  const gl = renderer.getContext(), par = gl.getExtension('KHR_parallel_shader_compile'); if (!par) return;
+  const real = renderer.renderBufferDirect, log = gl.getProgramInfoLog, stop = new Error('not made yet');
+  // three.js asks for a new shader's messages the first time it is used, before it keeps anything about it: the place to turn back
+  gl.getProgramInfoLog = p => { if (!gl.getProgramParameter(p, par.COMPLETION_STATUS_KHR)) throw stop; return log.call(gl, p); };
+  renderer.renderBufferDirect = function (this: unknown, ...a: Parameters<typeof real>) { try { real.apply(renderer, a); } catch (e) { if (e !== stop) throw e; } } as typeof real;
+  try { draw(); } catch (e) { console.warn('rehearse', e); }
+  finally { renderer.renderBufferDirect = real; delete (gl as { getProgramInfoLog?: unknown }).getProgramInfoLog; renderer.resetState(); renderer.shadowMap.needsUpdate = true; }
+}
+/** Are all the shaders asked for so far made? */
+export const shadersReady = (renderer: THREE.WebGLRenderer) => (renderer.info.programs as unknown as { isReady(): boolean }[] | null)?.every(p => p.isReady()) ?? true;
+
+/** From the first picture on: a new thing whose shader the card has not made yet is left out for the few frames that takes,
+ *  where it used to hold the whole game (25 Dec 2026: 300-700 ms as a street's details came in ahead of the scooter). A
+ *  thing drawn before that now needs another shader (the rain comes, the lamps go on) still waits for it, as ever, so
+ *  nothing in sight blinks out; nor does this touch the effects' own passes. */
+export function patient(renderer: THREE.WebGLRenderer) {
+  const gl = renderer.getContext(), par = gl.getExtension('KHR_parallel_shader_compile'); if (!par) return;
+  const real = renderer.renderBufferDirect, log = gl.getProgramInfoLog, stop = new Error('not made yet'), seen = new WeakSet<THREE.Object3D>(), shaded = new WeakSet<THREE.Object3D>(); let may = false;
+  gl.getProgramInfoLog = p => { if (may && !gl.getProgramParameter(p, par.COMPLETION_STATUS_KHR)) throw stop; return log.call(gl, p); };
+  renderer.renderBufferDirect = function (this: unknown, ...a: Parameters<typeof real>) {
+    const o = a[4], m = (o as THREE.Mesh).material, drawn = m === a[3] || Array.isArray(m) ? seen : shaded;   // (on the screen, and into the shadows: each has a shader of its own)
+    if (drawn.has(o) || !o.parent) { real.apply(renderer, a); return; }
+    may = true;
+    try { real.apply(renderer, a); drawn.add(o); } catch (e) { if (e !== stop) throw e; renderer.shadowMap.needsUpdate = true; } finally { may = false; }
+  } as typeof real;
 }

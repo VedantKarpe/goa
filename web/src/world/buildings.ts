@@ -7,6 +7,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { Ground, T, pts, inPoly, type PanjimData } from './data';
 import { BAY, facadeTexture, facadeMaterial } from './facade';
 import { NEW_LOOK, REAL, LIGHT, STREET_DETAIL, CLEAR } from './look';
+import { rideHouse, rideColour } from '../entities/rideFlag';
 import { roofRects, TILES, type RoofRect } from './roofs';
 import { civicLook, civicForm, fortWalls, type CivicRec, type Cls } from './civic';
 /** Footprints drawn by an area instead (lat, lon of their middle): the Ashoka pillar in Panjim's garden. */
@@ -463,6 +464,7 @@ export function* buildingSteps(d: PanjimData, g: Ground, segs: { ax: number; az:
     // a modern block (flat roof, three storeys or more, or a big flat-roofed block): rows of windows, a block's colours
     const modern = REAL && !tiled && !kind && !quarter && !cls && style !== 'pub' && style !== 'temple' && style !== 'church' && (style === 'modern' || storeys >= 3 || area > 400 || !!btype);
     if (modern && style !== 'modern' && !ov?.color) wall.set(BLOCK_COLS[(idx * 7 + p.length) % BLOCK_COLS.length]).lerp(LIME, 0.1);
+    const ride = rideHouse(p); if (ride) wall.set(rideColour(p));   // (?ride=1: its front is dressed by areas/rideStreet.ts)
     const into = geos;   // this building's square
     jobsFor(geos).push(function* () {   // (a big one is a few steps: the walls, the roof, what stands on it)
       const geos = into, loL = loOf(into), k0 = geos.length;
@@ -507,7 +509,7 @@ export function* buildingSteps(d: PanjimData, g: Ground, segs: { ax: number; az:
       const k1 = geos.length;   // (from here: the small details, near only)
       if (!look && NEW_LOOK && !kind && !quarter && style !== 'church' && style !== 'temple' && convex(p) && p.length <= 8) {   // (Fontainhas: the house kit instead)
         const flats = style === 'modern' || storeys >= 3 && area > 250;
-        if (flats || area < 700) goanDetails(geos, p, base, h, storeys, flats, front, tiled ? roofTile : roofFlat, idx, fd);
+        if (!ride && (flats || area < 700)) goanDetails(geos, p, base, h, storeys, flats, front, tiled ? roofTile : roofFlat, idx, fd);
         if (!tiled && !flats && area > 40 && area < 700) {   // a flat concrete roof: the black water tank, and on some a stair room
           const tk = (pick * 7919) % 1, sx = cx + (p[0][0] - cx) * 0.45, sz = cz + (p[0][1] - cz) * 0.45;
           geos.push(solid(new THREE.CylinderGeometry(0.75, 0.75, 1.3, 10).translate(sx, base + h + 0.65, sz), 0x1e1e1e));

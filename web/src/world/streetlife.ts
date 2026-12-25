@@ -1,5 +1,6 @@
 // The things that make a street look lived in: cars and scooters parked along the kerb, zebra crossings at the
 // junctions, and compound walls of red laterite along the plots. All instanced or merged, so they cost a few draws.
+import { unshared } from './flat';
 import * as THREE from 'three';
 import { buildCar, pick, ROAD_MIX, SPECS } from '../entities/cars';
 import { CHUNK } from './buildings';
@@ -36,7 +37,7 @@ function bodyColoured(m: THREE.MeshLambertMaterial): THREE.MeshLambertMaterial {
 const CAR_COLS = [0xd8d4c8, 0xb02a2a, 0x2a4c8a, 0x1d1d22, 0x8c8c90, 0xe8e2d0, 0x3b6b45, 0xf2efe6, 0x6a2a2a];
 
 function painted(geo: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
-  const g = geo.toNonIndexed(), c = new THREE.Color(hex), a = new Float32Array(g.attributes.position.count * 3);
+  const g = unshared(geo), c = new THREE.Color(hex), a = new Float32Array(g.attributes.position.count * 3);
   for (let i = 0; i < a.length; i += 3) { a[i] = c.r; a[i + 1] = c.g; a[i + 2] = c.b; }
   g.setAttribute('color', new THREE.BufferAttribute(a, 3)); g.deleteAttribute('uv'); return g;
 }

@@ -75,6 +75,9 @@ export class Input {
   btnBoost = false;
   has(k: string) { return this.keys.has(k); }
 
+  /** (the scooter) A finger held down anywhere: how far it has slid from where it landed, in pixels; null with none. */
+  held(): { dx: number; dy: number } | null { for (const f of this.fingers.values()) return { dx: f.x - f.x0, dy: f.y - f.y0 }; return null; }
+
   /** The walk direction on screen (x right, y down), length 0..1. */
   move(): { x: number; y: number } {
     let x = (this.has('d') || this.has('arrowright') ? 1 : 0) - (this.has('a') || this.has('arrowleft') ? 1 : 0);

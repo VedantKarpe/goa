@@ -14,6 +14,7 @@ import { roadClear, type Network } from './network';
 import { T, type Ground, type PanjimData } from './data';
 import { LazyChunks } from './lazy';
 import { toonRamp, addOutlines } from './toon';
+import { STEP } from './aaa'; import { realShape, realLeg } from './aaaPeople';
 
 /** How big people are drawn: 1 on the street, larger from high above so they can still be seen (systems/fromAbove.ts). */
 export const figures = { scale: 1 };
@@ -101,6 +102,7 @@ const LINES: Record<string, string[]> = {
 const ROLES = Object.keys(LINES);
 
 interface Agent {
+  body: number;   // which mesh draws them
   mode: 0 | 1 | 2;                      // walking a street, standing (often chatting in a group), strolling about a place
   x: number; z: number; y: number; a: number; hx: number; hz: number;
   tpl: number; sc: number; top: number; bot: number; skin: number;
@@ -121,6 +123,7 @@ export interface CrowdOpts {
   beaches: { x: number; z: number }[];
 }
 
+const MAKES = STEP >= 4 ? 2 : 1;
 export class Crowd {
   readonly group = new THREE.Group();
   /** The traffic's vehicles (set by the piece): no one steps out in front of them. */
@@ -140,6 +143,7 @@ export class Crowd {
   private bodies: THREE.InstancedMesh[] = []; private legs: THREE.InstancedMesh;
   private attr: { top: THREE.InstancedBufferAttribute; bot: THREE.InstancedBufferAttribute; skin: THREE.InstancedBufferAttribute }[] = [];
   private shown: Agent[] = [];
+  private legsNear = 0;
   private selT = 0; private regT = 0; private lastSel = [1e9, 1e9];
   private col = new THREE.Color();
 
@@ -152,18 +156,19 @@ export class Crowd {
   vColor.rgb *= aPart < 0.5 ? vec3(1.0) : aPart < 1.5 ? aTop : aPart < 2.5 ? aBot : aSkin;`);
     };
     mat.customProgramCacheKey = () => 'crowd-body';
-    for (let t = 0; t < NT; t++) {
-      const geo = shape(t), n = this.cap;
+    for (let t = 0; t < NT * MAKES; t++) {   // (the realistic pilot: each figure twice, the second a simpler make for people well off)
+      const geo = STEP >= 4 ? realShape(t % NT, t >= NT) : shape(t), n = this.cap;
       const a = { top: new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3), bot: new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3), skin: new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3) };
       for (const v of Object.values(a)) v.setUsage(THREE.DynamicDrawUsage);
       geo.setAttribute('aTop', a.top); geo.setAttribute('aBot', a.bot); geo.setAttribute('aSkin', a.skin);
-      const m = new THREE.InstancedMesh(geo, mat, n); this.prepMesh(m); this.bodies.push(m); this.attr.push(a); this.group.add(m);
+      const m = new THREE.InstancedMesh(geo, mat, n); this.prepMesh(m); if (t >= NT) m.castShadow = false; this.bodies.push(m); this.attr.push(a); this.group.add(m);
     }
-    const leg = new THREE.CylinderGeometry(0.08, 0.08, 0.85, 6).translate(0, -0.42, 0);
+    const leg = STEP >= 4 ? realLeg() : new THREE.CylinderGeometry(0.08, 0.08, 0.85, 6).translate(0, -0.42, 0);
     this.legs = new THREE.InstancedMesh(leg, new THREE.MeshToonMaterial({ gradientMap: toonRamp() }), this.cap * 2); this.prepMesh(this.legs);
     this.legs.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.cap * 6), 3); this.legs.instanceColor.setUsage(THREE.DynamicDrawUsage);
     this.group.add(this.legs);
-    addOutlines(this.group, () => false, 0.1);   // the ink rim, as on everyone else (each rim shares its mesh's copies)
+    if (MAKES > 1) { let all = 0; const L = this.legs; L.onBeforeShadow = () => { all = L.count; L.count = this.legsNear; }; L.onAfterShadow = () => { L.count = all; }; }
+    if (STEP < 4) addOutlines(this.group, () => false, 0.1);   // the ink rim, as on everyone else (each rim shares its mesh's copies)
     this.group.traverse(o => { o.frustumCulled = false; if (o.userData.ink) { o.visible = false; o.castShadow = false; } });   // (the copies move about: no bounds to cull by)
   }
 
@@ -301,7 +306,7 @@ export class Crowd {
   }
 
   private agent(mode: 0 | 1 | 2, x: number, z: number, curve: number, role: number, rnd: () => number): Agent {
-    const a: Agent = { mode, x, z, y: this.g.heightAt(x, z) + 0.15, a: 0, hx: 1, hz: 0, tpl: 0, sc: 1.22, top: 0, bot: 0, skin: 0, curve, u: rnd(), role, said: 0, t: rnd() * 6, v: 2.4 + rnd() * 1.1, e: 0, s: 0, side: 1, ax: x, az: z, leash: 160, lk: 0, lx: 0, lz: 0, kx: 0, kz: 0, cw: -1, fa: 0, seed: rnd() * 100, pts: null, i: 0, wait: rnd() * 8, slot: -1 };
+    const a: Agent = { mode, x, z, y: this.g.heightAt(x, z) + 0.15, a: 0, hx: 1, hz: 0, tpl: 0, sc: 1.22, top: 0, bot: 0, skin: 0, body: 0, curve, u: rnd(), role, said: 0, t: rnd() * 6, v: 2.4 + rnd() * 1.1, e: 0, s: 0, side: 1, ax: x, az: z, leash: 160, lk: 0, lx: 0, lz: 0, kx: 0, kz: 0, cw: -1, fa: 0, seed: rnd() * 100, pts: null, i: 0, wait: rnd() * 8, slot: -1 };
     this.dress(a, ROLES[role] ?? 'walk', rnd);
     if (a.sc < 1) a.v *= 1.2;
     return a;
@@ -400,17 +405,19 @@ export class Crowd {
     }
     if (out.length > this.cap) { out.sort((p, q) => p[1] - q[1]); out.length = this.cap; }
     for (const a of this.shown) a.slot = -1;
-    this.shown = out.map(p => p[0]).sort((p, q) => p.tpl - q.tpl);
-    const counts = new Array(NT).fill(0); let legs = 0;
+    if (MAKES > 1) { out.sort((p, q) => Number(p[1] > 42) - Number(q[1] > 42) || p[0].tpl - q[0].tpl); this.shown = out.map(p => p[0]); }   // (those near you first: only they cast shadows)
+    else this.shown = out.map(p => p[0]).sort((p, q) => p.tpl - q.tpl);
+    const counts = new Array(NT * MAKES).fill(0); let legs = 0; this.legsNear = 0;
     for (const a of this.shown) {
-      a.slot = counts[a.tpl]++;
-      const at = this.attr[a.tpl], i = a.slot * 3;
+      a.body = a.tpl + (MAKES > 1 && Math.hypot(a.x - px, a.z - pz) > 42 ? NT : 0);
+      a.slot = counts[a.body]++;
+      const at = this.attr[a.body], i = a.slot * 3;
       this.col.setHex(a.top); at.top.array[i] = this.col.r; at.top.array[i + 1] = this.col.g; at.top.array[i + 2] = this.col.b;
       this.col.setHex(a.bot); at.bot.array[i] = this.col.r; at.bot.array[i + 1] = this.col.g; at.bot.array[i + 2] = this.col.b;
       this.col.setHex(a.skin); at.skin.array[i] = this.col.r; at.skin.array[i + 1] = this.col.g; at.skin.array[i + 2] = this.col.b;
-      if (LEGS[a.tpl]) { this.col.setHex(a.tpl === 4 ? a.skin : a.bot); for (let k = 0; k < 2; k++) this.legs.setColorAt(legs++, this.col); }
+      if (LEGS[a.tpl]) { this.col.setHex(a.tpl === 4 ? a.skin : a.bot); for (let k = 0; k < 2; k++) this.legs.setColorAt(legs++, this.col); if (a.body < NT) this.legsNear = legs; }
     }
-    for (let t = 0; t < NT; t++) { const m = this.bodies[t]; m.count = counts[t]; m.visible = counts[t] > 0; const a = this.attr[t]; a.top.needsUpdate = a.bot.needsUpdate = a.skin.needsUpdate = true; this.inkCount(m); }
+    for (let t = 0; t < NT * MAKES; t++) { const m = this.bodies[t]; m.count = counts[t]; m.visible = counts[t] > 0; const a = this.attr[t]; a.top.needsUpdate = a.bot.needsUpdate = a.skin.needsUpdate = true; this.inkCount(m); }
     this.legs.count = legs; this.legs.visible = legs > 0; if (this.legs.instanceColor) this.legs.instanceColor.needsUpdate = true; this.inkCount(this.legs);
   }
   private inkCount(m: THREE.InstancedMesh) { for (const c of m.children) if (c.userData.ink) { (c as THREE.InstancedMesh).count = m.count; c.visible = m.visible; } }
@@ -459,7 +466,7 @@ export class Crowd {
   private write() {
     let legs = 0; const L = this.legs.instanceMatrix.array as Float32Array;
     for (const a of this.shown) {
-      const M = this.bodies[a.tpl].instanceMatrix.array as Float32Array, o = a.slot * 16, s = a.sc * figures.scale, c = Math.cos(a.a), sn = Math.sin(a.a);
+      const M = this.bodies[a.body].instanceMatrix.array as Float32Array, o = a.slot * 16, s = a.sc * figures.scale, c = Math.cos(a.a), sn = Math.sin(a.a);
       const moving = a.mode === 0 || (a.mode === 2 && a.wait <= 0), bob = moving ? Math.abs(Math.sin(a.t)) * 0.05 : 0, y = a.y + bob;
       M[o] = c * s; M[o + 1] = 0; M[o + 2] = -sn * s; M[o + 3] = 0;
       M[o + 4] = 0; M[o + 5] = s; M[o + 6] = 0; M[o + 7] = 0;

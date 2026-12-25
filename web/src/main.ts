@@ -1,8 +1,10 @@
 // Rakhondar in three.js: Panjim from the map data, the child, the turning view, and the game: traffic and lifts,
 // townspeople, the day and its street lights, tasks from people, the minimap with fog of war.
+import './systems/hypot';
 import * as THREE from 'three';
+import { AAA, aaaTick } from './world/aaa'; import { RIDE, eye, onLine } from './entities/rideFlag'; import type { Scooter } from './entities/scooter'; import type { RideRain } from './areas/rideRain';
 import './world/shadowDepth';   // (first: each kind of mesh its own shadow material, before anything is made)
-import { CLEAR, FAST, STREET_DETAIL, detailView, viewUp, QUALITY, saveQuality } from './world/look'; import { cullView, drawShown, shadePass } from './world/cull'; import { placeShown } from './world/place'; import { room } from './world/slice'; import { Pace } from './world/pace';
+import { CLEAR, FAST, STREET_DETAIL, detailView, viewUp, QUALITY, saveQuality } from './world/look'; import { skylineHouses } from './world/skyline'; import { cullView, drawShown, shadePass } from './world/cull'; import { placeShown } from './world/place'; import { room } from './world/slice'; import { Pace } from './world/pace';
 import { loadPanjim, T, pieceKey } from './world/data';
 import { showLoader, loaderStep, loaderBar, hideLoader } from './ui/loader';
 import { buildTerrain, groundShade, buildWater, buildStreams, waterTime, ringFade, satHooks } from './world/terrain';
@@ -12,7 +14,7 @@ import { buildBridges } from './world/bridges';
 import { buildHorizon, lightHorizon, buildOverview } from './world/horizon';
 import { buildBuildings, BuildingIndex, windowsLit, cullChunks, lodBuildings } from './world/buildings';
 import type { LazyChunks } from './world/lazy';
-import { buildTrees, farTrees } from './world/trees';
+import { treeSteps, farTrees } from './world/trees'; import { slicer } from './world/slice';
 import { canopyAmount } from './world/canopy';
 import { Child } from './entities/child';
 import { Input } from './systems/input';
@@ -41,7 +43,7 @@ import { titosAt } from './areas/titosSpot';
 import { Ambience } from './systems/ambience';
 import { Music } from './systems/music';
 import { areas as areaList } from './areas/registry';
-import { sfx, unlockAudio, setSound, isSoundOn } from './systems/sfx';
+import { sfx, prepareAudio, unlockAudio, setSound, isSoundOn } from './systems/sfx';
 import { loadModels, loadLandmarks, rawModel } from './world/models';
 import { groundFor } from './world/groundCache';
 import { tambdiSurlaAt, clearCompound, walkOnly, forestAround } from './areas/tambdiSurlaSpot';
@@ -84,7 +86,7 @@ import { Trawlers } from './entities/trawlers';
 import { Happenings, rainbow } from './systems/happenings';
 import { Reporter } from './ui/report';
 import { VisitLine } from './ui/visitLine';
-import { warm, warmMaterials } from './world/warm';
+import { warm, warmMaterials, rehearse, shadersReady, patient } from './world/warm';
 import { PieceWorld, pieceBase, fetchPiece, townFirst, lifeStage } from './world/pieceWorld';
 import type { PieceInfo as GoaPiece } from './world/neighbours';
 
@@ -166,6 +168,7 @@ async function start() {
   }) };
   const extra = (d.ovt ? [] : infill(d, g, si)).filter(([f]) => { const ch = d.rows[Math.floor(f[1])]?.[Math.floor(f[0])]; return ch !== 'S' && ch !== 'B'; }); plain.b = plain.b.concat(extra);
   const blds = buildBuildings(plain, g, roads.segs); scene.add(blds.group);
+  if (FAST && !/[?&]skyline=off/.test(location.search)) skylineHouses(blds.list);   // (before the landmarks' outlines join the list)
   await loaderStep(80, 'Planting coconut palms…');
   // the landmarks' own outlines stay solid, though their plain blocks are not drawn
   const kept = new Set(plain.b.map(b => b[0]));
@@ -200,13 +203,30 @@ async function start() {
   const rowboat = new Rowboat(); scene.add(rowboat.obj);   // walk into the river or the sea: a canoe   // rice and grass on the khazan fields round the player
   await kulaReady;   // [kula hook] the kula ghars' outlines (a small file, fetched since the game began): the trees keep out of them
   const kula = (d as { away?: string }).away ? null : new KulaGhars(d.piece ? [d.piece.c * d.W * T, -d.piece.r * d.H * T] : [0, 0], LIGHT); if (kula) scene.add(kula.group);   // [kula hook]
-  const treeGroup = buildTrees(d, g, bi, si, blds.list, d.piece ? [d.piece.c * d.W * T, -d.piece.r * d.H * T] : [0, 0]); scene.add(treeGroup);   // (where this piece lies in Goa: its trees match the neighbours' view of them)
-  if (tsm) { clearCompound(tsm, treeGroup); if (treeGroup.userData.far) clearCompound(tsm, treeGroup.userData.far as THREE.Object3D); }   // the temple's lawn: no forest on it
+  // the trees: those round you under the loader (`plantNear`, once it is known where you start), the rest of the map's a few
+  // milliseconds a frame once the town has been drawn (all of them first was four seconds of waiting: 25 Dec 2026)
+  const treeGroup = new THREE.Group(); treeGroup.name = 'trees'; const farGroup = new THREE.Group(); farGroup.name = 'far trees'; treeGroup.add(farGroup); treeGroup.userData.far = farGroup; scene.add(treeGroup);
+  const treeAt: [number, number] = d.piece ? [d.piece.c * d.W * T, -d.piece.r * d.H * T] : [0, 0];   // (where this piece lies in Goa: its trees match the neighbours' view of them)
+  const treeHave = new Set<number>(), treeKeep = new Map<string, unknown>(), treeTrims: ((o: THREE.Object3D) => void)[] = []; let treeSalt = false, onTrees: ((o: THREE.Object3D) => void) | null = null;
+  const plant = function* (x: number, z: number, r: number): Generator<void, void> {   // every square within r metres of (x, z) that has none yet
+    const [ox, oz] = treeAt, C = 240, now = new Set<number>(), k = (i: number, j: number) => (i + 2048) * 4096 + j + 2048;
+    for (let i = Math.floor((Math.max(-C, x - r) + ox) / C); i * C - ox <= Math.min(d.W * T + C, x + r); i++) for (let j = Math.floor((Math.max(-C, z - r) + oz) / C); j * C - oz <= Math.min(d.H * T + C, z + r); j++)
+      if (!treeHave.has(k(i, j)) && Math.hypot((i + 0.5) * C - ox - x, (j + 0.5) * C - oz - z) < r) now.add(k(i, j));
+    if (!now.size) return;
+    const salt = !treeSalt && (r === Infinity || !!(d as { salt?: number[][] }).salt?.some(f => Math.hypot(f[0] * T - x, f[1] * T - z) < 900)); if (salt) treeSalt = true;
+    const it = treeSteps(d, g, bi, si, blds.list, treeAt, { want: (i, j) => now.has(k(i, j)), keep: treeKeep, salt }); let got = it.next(); while (!got.done) { yield; got = it.next(); }
+    for (const t of treeTrims) t(got.value);
+    const far = got.value.userData.far as THREE.Group; got.value.remove(far); for (const m of [...far.children]) farGroup.add(m);
+    const due = slicer(2); for (const m of [...got.value.children]) { if (due()) yield; treeGroup.add(m); onTrees?.(m); }
+    for (const c of now) treeHave.add(c);
+  };
+  const plantNear = (x: number, z: number, r = 760) => { const it = plant(x, z, r); while (!it.next().done); };
+  if (tsm) treeTrims.push(o => clearCompound(tsm, o));   // the temple's lawn: no forest on it
   // (the clear look) a compound round every house in Panjim: walls, gates, drives, yards
   const lmAt = d.lm.flatMap(l => l.at.map(([x, y]) => l.name === 'church' ? [x * T - 35, y * T, 48] : [x * T, y * T, 22]));   // (no scrub on the landmarks' own ground, nor on the church's steps)
   if (CLEAR) patchLampShader(); const lampLight = CLEAR && lampMapReady ? new LampLight(blds.list) : null; if (lampLight) scene.add(lampLight.light, lampLight.light.target);   // (the clear look's nights: every lamp lights what is round it)
   const plots = CLEAR && STREET_DETAIL && !d.piece && !(d as { away?: string }).away ? new Plots(g, bi, blds.list, roads.segs, (x, z) => g.isWet(x, z), () => false, (x, z) => lmAt.some(([a, b, r]) => Math.hypot(a - x, b - z) < r) || !!g.fort?.bare(x, z)) : null; if (plots) { scene.add(plots.group, laneArrows(d, g)); }
-  for (const l of d.lm) if (l.name === 'church') for (const [x, y] of l.at) clearTrees(treeGroup, [x * T - 80, y * T - 16, x * T + 24, y * T + 20]);   // (none on the church's terrace and steps)
+  for (const l of d.lm) if (l.name === 'church') for (const [x, y] of l.at) treeTrims.push(o => clearTrees(o, [x * T - 80, y * T - 16, x * T + 24, y * T + 20]));   // (none on the church's terrace and steps)
   // the scenery that never moves, placed once instead of every frame (world/freeze.ts): the stutter flying over towns
   scene.matrixAutoUpdate = false; scene.updateMatrix();   // (the scene itself never moves: else it forces all of the below to update every frame)
   freeze(treeGroup); freeze(terrain); freeze(blds.group); freeze(roads.group);
@@ -229,7 +249,7 @@ async function start() {
   if (arrive) { px = arrive.x; pz = arrive.z; }
   // progress kept on this device (systems/save.ts); a plain visit carries on on the piece of Goa you were last on
   const saved = loadSave(), pieceK = (d as { away?: string }).away ? 'trip:' + (d as { away?: string }).away : (pieceKey() ?? '');
-  if (saved?.at && !arrive && !/[?&](piece|map|at)=/.test(location.search) && saved.at.piece !== pieceK) {
+  if (saved?.at && !arrive && !RIDE && !/[?&](piece|map|at)=/.test(location.search) && saved.at.piece !== pieceK) {
     const u = new URL(location.href); if (saved.at.piece) u.searchParams.set('piece', saved.at.piece); u.searchParams.set('at', `${saved.at.x},${saved.at.z}`); u.searchParams.set('h', String(saved.at.h)); u.searchParams.set('t', String(saved.min)); u.searchParams.set('pts', String(saved.points));
     location.replace(u.toString()); await new Promise(() => {});   // the page goes; nothing more to do here
   }
@@ -350,7 +370,7 @@ async function start() {
         .filter(w => w.x > 0 && w.z > 0 && w.x < d.W * T && w.z < d.H * T && !known.some(a => Math.hypot(a.x - w.x, a.z - w.z) < 80));
       happenings.replan();   // today's weddings, feasts and zatras need these churches and temples
     }).catch(() => { /* no list: the trail's places only */ });
-    spray.clearTrees(treeGroup); if (treeGroup.userData.far) spray.clearTrees(treeGroup.userData.far as THREE.Object3D);   // bare rock down the big falls
+    spray.clearTrees(treeGroup); treeTrims.push(o => spray.clearTrees(o));   // bare rock down the big falls
     for (const th of ths) { const here = th.places.filter(p => p.here); passport.addTheme(th.title, here.map(p => ({ id: disc.stampId(p), name: p.name, icon: th.icon }))); map.activities = [...map.activities, ...here.map(p => ({ x: p.x, z: p.z, icon: th.icon, name: p.name }))]; }
     if (saved) { for (const id of saved.finds) disc.restore(id); for (const id of saved.stamps) passport.restore(id); }
   });
@@ -421,7 +441,16 @@ async function start() {
     hud.whisper('Up we go! Stick left and right to turn, up to climb, down to dive; scroll or pinch to go higher or lower. Go high for the whole taluka! Land comes down anywhere.', 8, true);
   };
   bubbles.onTap = () => unlockAudio();
+  // (?ride=1) the scooter ride on 18th June Road, a test: the dressed street and the scooter, loaded only then
+  let scoot: Scooter | null = null, rideRain: RideRain | null = null, kerbed: { x: number; z: number }[] = []; const viewBtn = document.createElement('button');
+  const rideOff = () => { if (!scoot?.on) return; look.riding(false); scoot.dismount(); eye.on = false; viewBtn.style.display = 'none'; document.body.classList.remove('scoot'); const c = rig.camera; c.fov = 32; c.near = 1; c.up.set(0, 1, 0); c.updateProjectionMatrix(); child.obj.visible = true; rig.reset(); for (const o of [2, -2]) { const x = scoot.x - Math.sin(scoot.h) * o, z = scoot.z + Math.cos(scoot.h) * o; if (move.free(x, z)) { px = x; pz = z; break; } } };
+  const rideOn = () => { if (!scoot) return; walkTo = null; scoot.mount(); eye.on = true; look.riding(true); pace?.fresh(); viewBtn.style.display = 'block'; document.body.classList.add('scoot'); rig.aim(40, null, null); hud.whisper(LIGHT || matchMedia('(pointer: coarse)').matches ? 'Hold anywhere to go, slide to steer, slide down to brake.' : 'W to go, S to brake, A/D to lean into the turns. V for the view from behind.', 6); };
+  let pace: Pace | null = null;   // (30 frames a second at least: world/pace.ts; made at the end)
+  let rideStart: (() => void) | null = null;
+  const rideView = () => { if (scoot?.on) scoot.first = !scoot.first; };
   const lift = () => {
+    if (scoot?.on) { rideOff(); hud.whisper('Parked. Keys in your pocket, patrao.', 3); return; }
+    if (scoot?.near(px, pz) && !drive.riding && !traffic.riding && !bikes.riding) { rideOn(); return; }
     if (jeeps.riding) { jeeps.off(); return; }
     adoptHere();   // (a lift from the next piece's traffic: it is the one you are in now)
     if (drive.riding) { drive.lights(0); const o = drive.park(); if (o && move.free(o.x, o.z)) { px = o.x; pz = o.z; } child.obj.visible = true; pets.hopOut(px - ox, pz - oz); hud.whisper('Parked. Pull the handbrake, patrao, this is Goa, everything rolls downhill.', 3); return; }
@@ -452,7 +481,8 @@ async function start() {
     if (k === 'p') document.getElementById('bWhat')!.click();
     if (k === '0' || k === 'home') rig.reset();
     if (k === 'm') document.getElementById('map')!.click();
-    if (k === 'h' && drive.riding) sfx.honk();
+    if (k === 'h' && (drive.riding || scoot?.on)) sfx.honk();
+    if (k === 'v') rideView();
     if (k === 'k') keysEl.classList.toggle('open');
     if (k === 'escape') closeTop();
   };
@@ -623,6 +653,9 @@ async function start() {
   const flat = new Set(['roads', 'buildings', 'grass', 'street life', 'love sign']);
   const outlined = scene.children.filter(o => !flat.has(o.name) && o.type === 'Group');
   toonify(scene, outlined, o => { let p: THREE.Object3D | null = o; while (p) { if (flat.has(p.name)) return true; p = p.parent; } return false; });
+  // the shaders of what stands already: the graphics card makes them while the rest is being built here
+  { const s0 = RIDE && home ? [8878, 7080] : [px, pz]; plantNear(s0[0], s0[1]); }
+  if (lampLight) day.useMap(); if (AAA) aaaTick(scene, 9, true); warm(renderer, scene, rig.camera, scene, look.clipPlanes, false); rehearse(renderer, () => look.render()); if (FAST && !LIGHT) prepareAudio();
   let inkT = 0, edgeT = 0, wasNight = false;
   const card = document.createElement('div'); document.body.appendChild(card);
   card.style.cssText = 'position:fixed;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;gap:14px;background:#0a0814cc;color:#f6e7c1;font:700 34px Georgia,serif;text-align:center;z-index:20;padding:24px';
@@ -668,7 +701,19 @@ async function start() {
   let lazyFar = 900;   // how far out the squares are built (set with the culling)
   const shopTag = document.createElement('div'); shopTag.id = 'shopTag'; document.body.appendChild(shopTag);
   shopTag.style.cssText = 'position:fixed;left:50%;top:14px;transform:translateX(-50%);background:#7a1e1ee6;color:#fff4d8;font:600 14px Georgia,serif;padding:4px 12px;border-radius:6px;border:2px solid #f2c230;display:none;pointer-events:none;z-index:5';
-  (window as unknown as { rk: unknown }).rk = { jeeps, storm, kula, happenings, map, weather, clouds, birds, trawlers, rail, spray, disc, blist: blds.list, segs: roads.segs, farTrees, treeGroup, places2, nbrs, nbStats, plane, ferries, bubbles, guide, passport, get walkTo() { return walkTo; }, look, get rentals() { return rentals; }, get areaMgr() { return areaMgr; }, get cows() { return cows; }, THREE, d, g, si, bi, get signals() { return signals; }, scene, renderer, rig, child, day, get traffic() { return traffic; }, get people() { return people; }, get crowd() { return crowd; }, get quests() { return quests; }, lives, get cur() { return cur; }, get off() { return [ox, oz]; }, st, move, get drive() { return drive; }, carStep: (x: number, z: number, dx: number, dz: number) => carStep(x, z, dx, dz), get pos() { return [px, pz]; }, set pos(v: number[]) { px = v[0]; pz = v[1]; } };
+  /** The ground under the scooter: the road's own surface (drawn a little above the land), the pavement, or a deck. */
+  const rideY = (x: number, z: number) => { const y = move.standY(x, z); return y - g.heightAt(x, z) > 1 ? y : g.groundAt(x, z) + (si.at(x, z) ? 0.2 : onLine(x, z).d < 6.7 ? 0.35 : 0.12); };
+  if (RIDE && home) {
+    const [st2, sc2, rn2, lit] = await Promise.all([import('./areas/rideStreet'), import('./entities/scooter'), import('./areas/rideRain'), import('./areas/rideLight.bin?url').then(m => fetch(m.default)).then(r => r.arrayBuffer()).then(b => new Uint8Array(b)).catch(() => null)]), it = st2.buildRideStreet(d, g, blds.list, PACE, /[?&]soft=0/.test(location.search) ? null : lit); let r = it.next(); while (!r.done) r = it.next();
+    scene.add(r.value.group); kerbed = r.value.parked; rideRain = new rn2.RideRain(r.value.group, g, PACE); scene.add(rideRain.group); if (/[?&]rain=1(&|$)/.test(location.search)) { rainByHand = true; rain.set(true); look.wet = 1; } console.info('ride street', JSON.stringify(r.value.stats)); scoot = new sc2.Scooter(); scene.add(scoot.obj); scoot.obj.userData.stats = r.value.stats;
+    // parked at the left kerb, just in from Church Square, with you beside it (unless the address says where you are)
+    const q = onLine(8878, 7080), hd = Math.atan2(q.dz, q.dx); scoot.place(q.x + q.dz * 2.6, q.z - q.dx * 2.6, hd, rideY);
+    if (!/[?&]at=/.test(location.search)) { px = q.x + q.dz; pz = q.z - q.dx; }   // (known now, so the town is built round here and nowhere else first)
+    if (!/[?&]at=/.test(location.search)) rideStart = () => { day.min = Number(new URLSearchParams(location.search).get('t') ?? 600); px = q.x + q.dz * 1; pz = q.z - q.dx * 1; child.heading = hd; opening = null; rig.aim(34, 0.2, hd + Math.PI - 0.35, true); if (/[?&]on=1(&|$)/.test(location.search)) rideOn(); };   // (mid-morning; on=1: already on it)
+    const css = document.createElement('style'); css.textContent = 'body.scoot .btns, body.scoot .act > :not(#bLift):not(#bRain), body.scoot #help, body.scoot #guide, body.scoot #bubbles, body.scoot #stick, body.scoot #stickGhost, body.scoot #objective { display: none !important } body.scoot #say { bottom: auto !important; top: 64px !important } @media (max-width: 700px) { body.scoot #say { top: 182px !important } }'; document.head.append(css);
+    viewBtn.textContent = '👁 View'; viewBtn.id = 'bRide'; viewBtn.style.cssText = 'position:fixed;right:12px;bottom:26px;z-index:6;display:none;font:700 14px Mukta,sans-serif;padding:9px 13px;border:0;border-radius:18px;background:rgba(20,24,34,.72);color:#fff4d8'; viewBtn.addEventListener('click', () => { viewBtn.blur(); rideView(); }); document.body.append(viewBtn);
+  }
+  (window as unknown as { rk: unknown }).rk = { eye, get scoot() { return scoot; }, rideOn, rideOff, jeeps, storm, kula, happenings, map, weather, clouds, birds, trawlers, rail, spray, disc, blist: blds.list, segs: roads.segs, farTrees, treeGroup, places2, nbrs, nbStats, plane, ferries, bubbles, guide, passport, get walkTo() { return walkTo; }, look, get rentals() { return rentals; }, get areaMgr() { return areaMgr; }, get cows() { return cows; }, THREE, d, g, si, bi, get signals() { return signals; }, scene, renderer, rig, child, day, get traffic() { return traffic; }, get people() { return people; }, get crowd() { return crowd; }, get quests() { return quests; }, lives, get cur() { return cur; }, get off() { return [ox, oz]; }, st, move, get drive() { return drive; }, carStep: (x: number, z: number, dx: number, dz: number) => carStep(x, z, dx, dz), get pos() { return [px, pz]; }, set pos(v: number[]) { px = v[0]; pz = v[1]; } };
   // (development only: ?audit=r0c0,r1c0,...: run the roads/buildings/ground audit on each piece in turn, results to the local receiver)
   if (import.meta.env.DEV && location.search.includes('audit=')) setTimeout(async () => {
     const list = (new URLSearchParams(location.search).get('audit') ?? '').split(',').filter(Boolean), src = localStorage.getItem('goaAuditSrc');
@@ -815,13 +860,14 @@ async function start() {
     return null;
   };
   // the squares around where the child starts are built now; the rest of Goa as the child travels (or in idle moments)
-  blds.lazy.ensure(px, pz, 450); (terrain.userData.lazy as LazyChunks).ensure(px, pz, 1000); roads.lazy.ensure(px, pz, 1000);   // (out to 450 m and 1 km: the rest, in the haze, in the first second or two of play, below)
+  blds.lazy.ensure(px, pz, 450); (terrain.userData.lazy as LazyChunks).ensure(px, pz, 1000); roads.lazy.ensure(px, pz, 600);   // (out to 450 m, 1 km and 600 m: the rest, in the haze, in the first second or two of play, below)
+  if (above.on || plane.flying) plantNear(px, pz, Infinity); else plantNear(px, pz);   // (from the sky all of them are in sight)
   const startedAt = performance.now();
   // what you can bump into besides walls: trunks, posts, signals, bollards, the parked cars, traffic, taxis and cows
   let obsRef: Obstacles | null = null;
   {
     const obs = new Obstacles();
-    obs.addFrom(treeGroup, 0.5);
+    obs.addFrom(treeGroup, 0.5); onTrees = o => obs.addFrom(o, 0.5);
     scene.traverse(o => { if (o.name === 'street lights' || o.name === 'signals') obs.addFrom(o, 0.3); if (o.name === 'bollards') obs.addFrom(o, 0.35, 0); });
     for (const pc of streetLife.parked) for (const c of carCircles(pc.x, pc.z, pc.h, 7, 1.4, pc)) obs.add(c);
     obsRef = obs;
@@ -838,6 +884,7 @@ async function start() {
     if (arrive) for (let r = 5; r <= 60; r += 5) for (let a = 0; a < 6.28; a += Math.max(0.4, 6 / r)) add(px + Math.cos(a) * r, pz + Math.sin(a) * r);   // (come to a place, not back to where you were: a few steps aside where its walls hide you)
     const v = openView(rig, spots, app.clientWidth / Math.max(1, app.clientHeight), treeGroup, [...blds.list, ...sites], groundAt); px = v.at.x; pz = v.at.z; rig.aim(rig.wanted, v.tilt, v.yaw, true);
   }
+  if (AAA) aaaTick(scene, 9, true); if (lampLight) day.useMap();   // (the lamp map's town has no real lamp lights: with them still there every shader was made for four lights, and all over again in the first frame)
   warm(renderer, scene, rig.camera, scene, look.clipPlanes);   // every shader made now, under the loader, not as each thing first comes into view
   await loaderStep(100, 'Aao, welcome to Goa!');   // (it goes once the town has been drawn: see the loop at the end)
   // festivals by the real calendar: Christmas stars on the houses now
@@ -935,8 +982,9 @@ async function start() {
   const hyp = (a: number, b: number, c = 0) => Math.sqrt(a * a + b * b + c * c);
   const cells = { n: -1, at: new Float64Array(0), was: new Uint8Array(0) };   // the squares of trees: where each is, and whether it was in reach
   const was = { x: 0, z: 0, dx: 0, dz: 0 }; let behind = false, aheadN = 0;   // (which way the plane goes; whether squares in reach still wait to be built)
+  let treeRest: Generator<void, void> | null = null;   // the rest of the trees, nearest first (begun when the loader goes)
   let ownWork = 0, buildT = 0;   // ms a frame: the game's work without the building of what comes into view, and that building
-  const frame = (dt: number) => { const f0 = performance.now(); buildT = room.used = 0; room.at = f0; const save = FAST && !PACE && f0 - startedAt > 4000, share = Math.max(plane.flying ? 4 : 2.5, 22 - ownWork); room.credit = save ? Math.min(share, room.credit + share) : 1; room.ms = save ? Math.max(0.6, room.credit) : Infinity; step(dt); ownWork += (performance.now() - f0 - buildT - room.used - ownWork) * 0.1; if (save) room.credit = Math.max(-60, room.credit - buildT - room.used); };
+  const frame = (dt: number) => { if (rideStart) { rideStart(); rideStart = null; } const f0 = performance.now(); buildT = room.used = 0; room.at = f0; const save = FAST && !PACE && f0 - startedAt > 4000, share = Math.max(plane.flying ? 4 : 2.5, 22 - ownWork); room.credit = save ? Math.min(share, room.credit + share) : 1; room.ms = save ? Math.max(0.6, room.credit) : Infinity; step(dt); ownWork += (performance.now() - f0 - buildT - room.used - ownWork) * 0.1; if (save) room.credit = Math.max(-60, room.credit - buildT - room.used); };
   const step = (dt: number) => {
     if (title) rig.turn(dt * 0.07);   // the start screen: the camera circles slowly
     photo.update(dt); rain.update(dt, rig.camera.position); look.wet += ((rain.on ? 1 : 0) - look.wet) * Math.min(1, dt * 0.5); day.wet = look.wet;
@@ -1004,6 +1052,14 @@ async function start() {
       if (drive.bump > 0.05) { sfx.thud(drive.bump); shake = Math.max(shake, drive.bump * 0.9); if (drive.bump > 0.6) sfx.crash(); }
       px = drive.riding.x; pz = drive.riding.z; child.heading = drive.riding.h; rig.chase(drive.riding.h, dt);
       drive.lights(day.dark);
+    } else if (scoot?.on) {
+      // the scooter: W or a held finger to go, A/D or a slide to steer (entities/scooter.ts)
+      const f = input.held(), ax = (input.has('d') || input.has('arrowright') ? 1 : 0) - (input.has('a') || input.has('arrowleft') ? 1 : 0), dead = (v: number, n: number) => Math.sign(v) * Math.max(0, Math.abs(v) - n);
+      const stop = f ? Math.max(0, Math.min(1, (f.dy - 50) / 50)) : input.has('s') || input.has('arrowdown') || input.has(' ') ? 1 : 0;
+      const go = stop ? 0 : f ? 1 : input.has('w') || input.has('arrowup') ? 1 : 0, steer = f ? Math.max(-1, Math.min(1, dead(f.dx, 10) / 85)) : ax;
+      const n = Math.max(1, Math.ceil(dt / 0.034)); let hit = 0; for (let i = 0; i < n; i++) { scoot.update(dt / n, go, stop, steer, !!f, (x, z) => move.clear(x, z, 0.4) && !kerbed.some(k => Math.hypot(k.x - x, k.z - z) < 0.75), rideY, (x, z) => !!si.at(x, z)); hit = Math.max(hit, scoot.bump); }
+      if (hit > 0.15) { sfx.thud(hit); shake = Math.max(shake, hit * 0.12); }
+      px = scoot.x; pz = scoot.z; child.heading = scoot.h; rig.chase(scoot.h, dt);
     } else if (traffic.riding) {
       // riding: the child sits on the vehicle
       const v = traffic.riding; px = v.x + ox; pz = v.z + oz; child.heading = Math.atan2(v.hz, v.hx);
@@ -1059,6 +1115,7 @@ async function start() {
     bikes.follow(px - ox, pz - oz, child.heading, performance.now() / 1000, (x, z) => move.standY(x + ox, z + oz));
     const py = plane.flying ? plane.y : held ? held.y : rowboat.on ? rowboat.seat : drive.riding ? gy + 1.2 : traffic.riding ? traffic.riding.obj.position.y + 2.2 : bikes.riding ? bikes.riding.obj.position.y + 0.45 : gy;
     child.obj.position.set(px, py, pz);
+    if (scoot?.on) { child.obj.visible = !scoot.first; if (!scoot.first) { const q = scoot.seat.getWorldPosition(new THREE.Vector3()); child.obj.position.set(q.x, q.y - 0.55, q.z); } }
     const lampLit = st.lamp;   // the child's torch (L turns it off)
     rowboat.update(dt, px, pz, child.heading, speed > 0);
     child.update(dt, rowboat.on ? 0 : speed, night && lampLit);
@@ -1082,13 +1139,14 @@ async function start() {
     if (cur !== W0) { cur.lamps.min = day.min; cur.lamps.lampsNow(lx, lz); }   // (the home piece's lamps are the game clock's, above)
     signals.update(dt);
     const hit = traffic.update(dt, lx, lz, night);
-    if (hit && !traffic.riding && !drive.riding && !up) { knockX = hit.kx; knockZ = hit.kz; hurtT = 0.6; }
+    if (hit && scoot?.on) { if (Math.abs(scoot.v) > 1) sfx.thud(0.4); scoot.v *= 0.3; }
+    else if (hit && !traffic.riding && !drive.riding && !up) { knockX = hit.kx; knockZ = hit.kz; hurtT = 0.6; }
     people.update(dt, day.min, lx, lz);
     crowd.update(dt, day.min, lx, lz, plane.flying && plane.above > 200, PACE ? 0.6 : 1.5);
     if (!drive.riding && !traffic.riding && !up) { const call = assistants.update(dt, lx, lz, performance.now() / 1000); if (call) { const t = assistants.near(lx, lz) ?? assistants.list.reduce((a, b) => Math.hypot(a.x - lx, a.z - lz) < Math.hypot(b.x - lx, b.z - lz) ? a : b); say(call, 4, G(t)); passport.give('assistant'); } }
     { const c = rentals.closest(lx, lz); pets.update(dt, lx, lz, input.has('shift'), !!(drive.riding || traffic.riding || bikes.riding || up), c ? c.d : 1e9, sfx.bark); }
     // the rental cars: hit by one and you lose (safe while riding a pilot or the bus)
-    if (rentals.update(dt, lx, lz, night, !!traffic.riding || up)) {
+    if (rentals.update(dt, lx, lz, night, !!traffic.riding || up || !!scoot?.on)) {
       sfx.crash(); rentals.clearNear(lx, lz); st.points = Math.max(0, st.points - 25); if (drive.riding) { drive.park(); child.obj.visible = true; }
       if (bikes.riding) bikes.park(lx, lz);
       // you wake up in one of the town's places: Panjim's, or the piece you are on (its own town)
@@ -1121,7 +1179,7 @@ async function start() {
     // the shop the child is standing by
     shopT -= dt;
     if (shopT <= 0) {
-      const lb = document.getElementById('bLift')!, lt = drive.riding ? 'Park' : bikes.riding ? 'Get off' : traffic.riding ? 'Get off' : drive.near(px, pz) ? '🚗 Drive' : bikes.near(lx, lz) ? 'Ride' : 'Lift';
+      const lb = document.getElementById('bLift')!, lt = scoot?.on ? 'Get off' : scoot?.near(px, pz) ? '🛵 Ride' : drive.riding ? 'Park' : bikes.riding ? 'Get off' : traffic.riding ? 'Get off' : drive.near(px, pz) ? '🚗 Drive' : bikes.near(lx, lz) ? 'Ride' : 'Lift';
       if (lb.textContent !== lt) { lb.textContent = lt; lb.classList.toggle('hot', lt === '🚗 Drive'); }
       const ab = document.getElementById('bAuto')!; ab.style.display = drive.riding ? '' : 'none'; const at = drive.auto ? 'Stop auto' : 'Auto drive'; if (ab.textContent !== at) { ab.textContent = at; ab.classList.toggle('hot', !!drive.auto); }
       shopT = 0.4; let nm = '';
@@ -1141,11 +1199,12 @@ async function start() {
     if (q) { st.points += q.pts; const big = q.msg.length > 40; (big ? sfx.done : sfx.pick)(); hud.whisper(q.msg, big ? 9 : 2); }
 
     // the view: held keys turn it steadily, the mouse turns it as it is dragged, it zooms in steps
-    rig.turn(input.heldTurn() * 2.2 * dt + input.turnDelta); input.turnDelta = 0;
+    const looked = scoot?.on ? (input.held() ? 0 : input.turnDelta * 0.6) + input.heldTurn() * 2 * dt : 0; if (!scoot?.on) rig.turn(input.heldTurn() * 2.2 * dt + input.turnDelta); input.turnDelta = 0;
     if (input.tiltDelta) { rig.tiltBy(input.tiltDelta); input.tiltDelta = 0; }
     if (input.zoomDelta) { zoomOrClimb(input.zoomDelta); input.zoomDelta = 0; }
     above.jumped(child.obj.position);
     rig.update(dt, child.obj.position, app.clientWidth / Math.max(1, app.clientHeight));
+    if (scoot?.on) { opening = null; scoot.camera(rig.camera, dt, looked, (x, z) => move.free(x, z), day.dark, look.wet); }
     if (opening) {   // the whole of it from the air, then a glide down to the usual view behind you (at once if you set off or turn the view)
       const c = rig.camera, o = opening, now = performance.now(), el = o.was ? Math.min(0.5, (now - o.was) / 1000) : 0; o.was = now;   // (by the clock: a slow phone does not wait longer)
       if (!document.getElementById('loading')) { o.wait -= el; if (Math.hypot(px - o.x, pz - o.z) > 0.5) o.wait = 0; if (o.wait <= 0) o.t = Math.min(1, o.t + el / 4); }
@@ -1153,7 +1212,7 @@ async function start() {
       c.position.set(...o.eye); c.lookAt(...o.at); c.quaternion.slerp(q, k); c.position.lerp(p, k); c.fov = 46 + (32 - 46) * k; c.far = Math.max(c.far, 4000 * (1 - k)); c.updateProjectionMatrix(); c.updateMatrixWorld(true);
       if (o.t >= 1) { c.fov = 32; opening = null; }
     }
-    { const cp = rig.camera.position, low = groundAt(cp.x, cp.z) + 4; if (!plane.flying && cp.y < low) { cp.y = low; rig.camera.lookAt(child.obj.position.x, child.obj.position.y + 2, child.obj.position.z); } }   // never inside a hill (looking low, out to the horizon)
+    { const cp = rig.camera.position, low = groundAt(cp.x, cp.z) + 4; if (!plane.flying && !eye.on && cp.y < low) { cp.y = low; rig.camera.lookAt(child.obj.position.x, child.obj.position.y + 2, child.obj.position.z); } }   // never inside a hill (looking low, out to the horizon)
     if (plane.flying && rig.camera.far < 9000) { rig.camera.far = 9000; rig.camera.updateProjectionMatrix(); }   // flying: out to the clouds and the boats at sea
     if (shake > 0.01) { rig.camera.position.x += (Math.random() - 0.5) * shake; rig.camera.position.y += (Math.random() - 0.5) * shake; shake *= Math.pow(0.02, dt); }
     // the sun follows the child so its shadows are always sharp where you are
@@ -1162,7 +1221,7 @@ async function start() {
     sun.position.set(px + Math.cos(sa) * 260, py + sh * 260, pz + 80); sun.target.position.set(px, py, pz);
     if (lampLight) { day.useMap(); lampLight.update(day.dark, px, pz, () => day.litLamps().map(p => new THREE.Vector3(p.x + ox, p.y, p.z + oz)), day.litKey + ox + ',' + oz); }
     if (CLEAR) { const s = goaSun(day.min); sun.position.set(px + s.x * 330, py + s.y * 330, pz + s.z * 330); { const lit = 1 - day.dark; sun.intensity *= 1 + 0.75 * lit; hemi.intensity *= 1 - 0.38 * lit; } }   // where the sun really stands over Goa: in December low in the south even at noon, long shadows all day
-    plots?.near(px, pz, plane.flying && plane.above > 350 ? 60 : PACE ? 160 : FAST && plane.flying ? 200 : 300, room.credit > 0 && !(plane.flying && behind) ? 2.5 : 0, FAST && plane.flying);
+    plots?.near(px, pz, plane.flying && plane.above > 350 ? 60 : PACE || (AAA && !detailView.high && !above.on && !plane.flying) ? 160 : FAST && plane.flying ? 200 : 300, room.credit > 0 && !(plane.flying && behind) ? 2.5 : 0, FAST && plane.flying);
     viewUp.on = rig.camera.position.y - py > 45; viewUp.far = plane.flying || (viewUp.on && rig.tilt < 0.42);   // (looking down on the town, the top of the picture is still well under the horizon)
     if (STREET_DETAIL) detailView.high = viewUp.on;   // (the pilot's detail reaches out to the edge of the high view)
     if (STREET_DETAIL) { const want = rig.span < 45 ? 70 : rig.span < 130 && !detailView.high ? 110 : SHADOW_FAR, sc = sun.shadow.camera; if (CLEAR) { sun.shadow.normalBias = want / 2048 * 1.7; sun.shadow.bias = -0.0003; }   // (a texel or so: at the old 1.4 m a shadow stood clear of what cast it, and small things had none)
@@ -1258,7 +1317,7 @@ async function start() {
       const groundReady = terrain.userData.ready as (x: number, z: number, half: number) => boolean;   // (trees wait for their ground)
       // (where each square is, kept in a list: to ask forty thousand squares one by one was a 10 ms frame, three times a second. Only
       // those in reach, or shown the last time, are looked at; the ground is asked once for all the kinds of tree on a square)
-      const tk = treeGroup.children; if (cells.n !== tk.length) { cells.n = tk.length; cells.at = new Float64Array(tk.length * 2).fill(NaN); cells.was = new Uint8Array(tk.length).fill(1); tk.forEach((m, i) => { const c = m.userData.cell as [number, number] | undefined; if (c) { cells.at[i * 2] = c[0]; cells.at[i * 2 + 1] = c[1]; } }); }
+      const tk = treeGroup.children; if (cells.n !== tk.length) { const n0 = Math.min(Math.max(0, cells.n), tk.length); cells.n = tk.length; if (cells.was.length < tk.length) { const at = new Float64Array(tk.length * 4).fill(NaN), was = new Uint8Array(tk.length * 2).fill(1); at.set(cells.at); was.set(cells.was); cells.at = at; cells.was = was; } for (let i = n0; i < tk.length; i++) { const c = tk[i].userData.cell as [number, number] | undefined; if (c) { cells.at[i * 2] = c[0]; cells.at[i * 2 + 1] = c[1]; } } }
       const treeR2 = treeR + 210; let gx = NaN, gz = NaN, gr = false;
       for (let i = 0; i < tk.length; i++) { const cx = cells.at[i * 2], cz = cells.at[i * 2 + 1]; if (cx !== cx) continue; const inR = Math.abs(cx - tcx) < treeR2 && hyp(cx - tcx, cz - tcz) < treeR2; if (!inR && !cells.was[i]) continue;
         if (inR && (cx !== gx || cz !== gz)) { gx = cx; gz = cz; gr = groundReady(cx, cz, 119); } const c = [cx, cz], m = tk[i]; m.visible = inR && gr; cells.was[i] = inR ? 1 : 0; const lod = m.userData.lod as THREE.BufferGeometry[] | undefined; if (lod && m.visible) { const f = fine(c[0], c[1]); (m as THREE.Mesh).geometry = f ? lod[1] : farOff(c[0], c[1]) ? lod[2] ?? lod[0] : lod[0]; m.castShadow = f; } }   // (only the near trees cast shadows: the rest were half the frame's triangles again in the shadow pass)
@@ -1292,10 +1351,12 @@ async function start() {
         const prev = groundShade.at; groundShade.at = best.shade; best.lz.ensureOne(best.x, best.z, best.r, slice); groundShade.at = prev;
         if (performance.now() - t0 >= budget || (more && !behind)) break;
       }
+      if (treeRest && !PACE && (room.credit > 0 || plane.flying)) { const t1 = performance.now(), ms = plane.flying ? 8 : above.on ? 10 : scoot?.on ? 2 : 5; do { if (treeRest.next().done) { treeRest = null; break; } } while (performance.now() - t1 < ms); room.ms = Math.max(0.6, room.ms - (performance.now() - t1)); }
       if (room.credit > 0 && !(air && behind)) lifeStep(PACE ? 3 : Math.min(5, Math.max(1.5, room.ms))); buildT = performance.now() - t0; room.used = used0; }   // (and a slice of the next piece's living layer, when one is being made)
     if (horizon) { const c = rig.camera.position, over = c.y - horizon.userData.heightAt(c.x, c.z); look.farNear = 60 + 1400 * Math.max(0, Math.min(1, (260 - over) / 200)) * Math.max(0, Math.min(1, (g.groundAt(px, pz) - 40) / 60)); }   // (down in a valley of the Ghats the far land's coarse hills would hang over the camera)
-    child.carry();
+    child.carry(); if (AAA) aaaTick(scene, dt);   // (the realistic pilot: what has been built since, upgraded)
     if (FAST) cullView(scene, rig.camera, px, pz, sun.shadow.camera.right, dt);   // (only what is in sight, or throws a shadow into it)
+    if (rideRain) { const o = onLine(px, pz); rideRain.update(dt, look.wet, day.dark, rig.camera, renderer, g.groundAt(o.x, o.z) + 0.2, o.d < 150); }
     if (!(PACE && map.busy && ++mapSkip % 8) || sizeDue) { sizeNow(); if (FAST) drawShown(treeGroup, () => look.render()); else look.render(); }   // (a phone: while the big map moves, the town behind it is drawn only now and then)
     // the things you can tap, a few times a second
     bubT -= dt;
@@ -1356,14 +1417,23 @@ async function start() {
   (window as unknown as { rkFrame: (dt: number) => void }).rkFrame = frame;   // for tests: run one frame by hand
   // adaptive resolution: draw fewer pixels when frames run slow, more when there is room, so it stays smooth
   let pr = renderer.getPixelRatio(), slow = 0, fast = 0, odd = false;
-  const pace = FAST && !PACE && !pixelMode ? new Pace(renderer, look) : null; if (FAST) { placeShown(scene); shadePass(renderer, scene); }
+  pace = FAST && !PACE && !pixelMode ? new Pace(renderer, look) : null; (window as unknown as { rk: { pace: unknown } }).rk.pace = pace; if (FAST) { placeShown(scene); shadePass(renderer, scene); }
   const maxPR = LIGHT ? Math.min(1.75, devicePixelRatio) : Math.min(2, Math.max(1.5, devicePixelRatio)), minPR = LIGHT ? 1.25 : Math.min(1.25, devicePixelRatio);   // never so low it looks blurry
   // phones: 30 frames a second is smooth enough here and runs the GPU half as hard (they were getting hot)
   let fxMade = !above.on, wasUp = false, acc = 0, still = 0, shadowT = 0, lastPx = 0, lastPz = 0;
   for (const ev of ['pointerdown', 'pointermove', 'keydown', 'wheel']) addEventListener(ev, () => { still = 0; }, { passive: true });
   above.open();
-  let veil = 2; const drawn = () => { if (veil && !--veil) hideLoader(); };   // (the first frame puts everything near you on the card, seconds of it on a first visit: under the loader, not after it)
+  let prep = 0; const prepT = performance.now();   // the first frame: gone through once without drawing, drawn when its shaders are made
+  let veil = 2; const drawn = () => { if (veil && !--veil) { hideLoader(); if (FAST && !LIGHT) patient(renderer); treeRest = (function* () { for (const r of [1300, 2200, 3500, 6000, 8500, 11000, 14000, Infinity]) yield* plant(px, pz, r); })(); } };   // (the first frame puts everything near you on the card, seconds of it on a first visit: under the loader, not after it)
   renderer.setAnimationLoop(() => {
+    // gone through again until a round asks for no new shader (each round builds a little more of what is round you)
+    if (prep < 9 && !above.asleep) {
+      const late = performance.now() - prepT > 12000; if (prep && !late && !shadersReady(renderer)) return;
+      const n = renderer.info.programs?.length ?? 0; if (AAA) aaaTick(scene, 9, true);
+      if (!late) rehearse(renderer, () => { try { frame(0.016); } catch (e) { frameError(e); } });
+      prep++; if (late || (prep > 1 && (renderer.info.programs?.length ?? 0) === n)) prep = 9; else return;
+    }
+    if (treeRest && (above.asleep || PACE)) { const t0 = performance.now(); do { if (treeRest.next().done) { treeRest = null; break; } } while (performance.now() - t0 < (above.asleep ? 12 : plane.flying || above.on ? 9 : 5)); }   // (a computer's game: out of what the frame has left for building, below)
     if (above.asleep) { drawn(); clock.getDelta(); if (!fxMade) { fxMade = true; look.rest(false); look.render(); look.rest(above.on); } return; }   // (the map has the screen)
     if (PACE) {
       acc += clock.getDelta();

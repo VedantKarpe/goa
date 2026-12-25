@@ -1,6 +1,7 @@
 // The day: a game minute passes every real second (so a day is 24 minutes). The sky, sun and moon follow it; at dusk
 // the street tubelights come on, and the few nearest the child light the ground for real.
 import * as THREE from 'three';
+import { AAA, aaaLight } from '../world/aaa';
 import { NEW_LOOK, REAL, PAINTED, CLEAR } from '../world/look';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Network } from '../world/network';
@@ -141,6 +142,7 @@ export class Clock {
     sun.intensity += (this.moonLight - 0.45) * k; sun.color.lerp(new THREE.Color(0xa8bce8), 0.35 * k);   // moonlight: as strong as the moon is full and high, blue-silver
     hemi.intensity *= 1 + (this.moonLight - 0.45) * 0.35 * k;
     if (this.wet > 0) { sun.intensity *= 1 - 0.75 * this.wet; hemi.intensity *= 1 - 0.3 * this.wet; hemi.color.lerp(new THREE.Color(0xa8b4c0), 0.6 * this.wet); }   // the monsoon: grey, flat light
+    if (AAA) aaaLight(k, eve, this.wet, hemi, sun);   // (the realistic pilot's daylight)
     if (scene.fog) (scene.fog as THREE.Fog).color.copy(scene.background as THREE.Color);
     this.lampsNow(cx, cz);
   }
