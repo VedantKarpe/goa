@@ -265,6 +265,11 @@ function kindOf(m: THREE.Material, path: string, leafy: boolean): string | null 
   return 'plain';
 }
 let wait = 0;
+/** Is this still in the plain look? Then it is upgraded in the next frame. (Shown plain first, its shader was made twice, the second time in full view: 0.27 s.) */
+export function aaaPlain(o: THREE.Object3D): boolean {
+  const m = (o as THREE.Mesh).material as THREE.MeshLambertMaterial | undefined; if (STEP < 2 || !m || Array.isArray(m) || !(o as THREE.Mesh).isMesh || o.userData.ink || done.has(m) || !(m.isMeshLambertMaterial || (m as unknown as THREE.MeshToonMaterial).isMeshToonMaterial)) return false;
+  wait = 0; return true;
+}
 /** Every so often: upgrade what has been built since. */
 /** (`all`: under the loader, the trees not shown yet too, so their shaders are made in the right look) */
 export function aaaTick(scene: THREE.Scene, dt: number, all = false) {

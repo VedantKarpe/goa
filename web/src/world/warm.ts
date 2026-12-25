@@ -115,13 +115,14 @@ export const shadersReady = (renderer: THREE.WebGLRenderer) => (renderer.info.pr
  *  where it used to hold the whole game (25 Dec 2026: 300-700 ms as a street's details came in ahead of the scooter). A
  *  thing drawn before that now needs another shader (the rain comes, the lamps go on) still waits for it, as ever, so
  *  nothing in sight blinks out; nor does this touch the effects' own passes. */
-export function patient(renderer: THREE.WebGLRenderer) {
+export function patient(renderer: THREE.WebGLRenderer, plain?: (o: THREE.Object3D) => boolean) {
   const gl = renderer.getContext(), par = gl.getExtension('KHR_parallel_shader_compile'); if (!par) return;
-  const real = renderer.renderBufferDirect, log = gl.getProgramInfoLog, stop = new Error('not made yet'), seen = new WeakSet<THREE.Object3D>(), shaded = new WeakSet<THREE.Object3D>(); let may = false;
+  const real = renderer.renderBufferDirect, log = gl.getProgramInfoLog, stop = new Error('not made yet'), seen = new WeakSet<THREE.Object3D>(), shaded = new WeakSet<THREE.Object3D>(), tries = new WeakMap<THREE.Object3D, number>(); let may = false;
   gl.getProgramInfoLog = p => { if (may && !gl.getProgramParameter(p, par.COMPLETION_STATUS_KHR)) throw stop; return log.call(gl, p); };
   renderer.renderBufferDirect = function (this: unknown, ...a: Parameters<typeof real>) {
     const o = a[4], m = (o as THREE.Mesh).material, drawn = m === a[3] || Array.isArray(m) ? seen : shaded;   // (on the screen, and into the shadows: each has a shader of its own)
     if (drawn.has(o) || !o.parent) { real.apply(renderer, a); return; }
+    if (plain?.(o)) { const n = tries.get(o) ?? 0; if (n < 6) { tries.set(o, n + 1); renderer.shadowMap.needsUpdate = true; return; } }   // (not in its final look yet: three frames at the most, in the picture and in the shadows)
     may = true;
     try { real.apply(renderer, a); drawn.add(o); } catch (e) { if (e !== stop) throw e; renderer.shadowMap.needsUpdate = true; } finally { may = false; }
   } as typeof real;

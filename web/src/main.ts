@@ -2,7 +2,7 @@
 // townspeople, the day and its street lights, tasks from people, the minimap with fog of war.
 import './systems/hypot';
 import * as THREE from 'three';
-import { AAA, aaaTick } from './world/aaa'; import { RIDE, eye, onLine } from './entities/rideFlag'; import type { Scooter } from './entities/scooter'; import type { RideRain } from './areas/rideRain';
+import { AAA, aaaTick, aaaPlain } from './world/aaa'; import { RIDE, eye, onLine } from './entities/rideFlag'; import type { Scooter } from './entities/scooter'; import type { RideRain } from './areas/rideRain';
 import './world/shadowDepth';   // (first: each kind of mesh its own shadow material, before anything is made)
 import { CLEAR, FAST, STREET_DETAIL, detailView, viewUp, QUALITY, saveQuality } from './world/look'; import { skylineHouses } from './world/skyline'; import { cullView, drawShown, shadePass } from './world/cull'; import { placeShown } from './world/place'; import { room } from './world/slice'; import { Pace } from './world/pace';
 import { loadPanjim, T, pieceKey } from './world/data';
@@ -1424,7 +1424,7 @@ async function start() {
   for (const ev of ['pointerdown', 'pointermove', 'keydown', 'wheel']) addEventListener(ev, () => { still = 0; }, { passive: true });
   above.open();
   let prep = 0; const prepT = performance.now();   // the first frame: gone through once without drawing, drawn when its shaders are made
-  let veil = 2; const drawn = () => { if (veil && !--veil) { hideLoader(); if (FAST && !LIGHT) patient(renderer); treeRest = (function* () { for (const r of [1300, 2200, 3500, 6000, 8500, 11000, 14000, Infinity]) yield* plant(px, pz, r); })(); } };   // (the first frame puts everything near you on the card, seconds of it on a first visit: under the loader, not after it)
+  let veil = 2; const drawn = () => { if (veil && !--veil) { hideLoader(); if (FAST && !LIGHT) patient(renderer, AAA ? aaaPlain : undefined); treeRest = (function* () { for (const r of [1300, 2200, 3500, 6000, 8500, 11000, 14000, Infinity]) yield* plant(px, pz, r); })(); } };   // (the first frame puts everything near you on the card, seconds of it on a first visit: under the loader, not after it)
   renderer.setAnimationLoop(() => {
     // gone through again until a round asks for no new shader (each round builds a little more of what is round you)
     if (prep < 9 && !above.asleep) {
