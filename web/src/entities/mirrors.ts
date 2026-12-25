@@ -2,9 +2,11 @@
 // car coming up from behind is seen in them. Both mirrors look into one picture, the left one into its left part.
 import * as THREE from 'three';
 
-const GREY = new THREE.Color(0.42, 0.45, 0.48), FAR = 130, SHARE = 0.62;   // metres; how much of the picture each mirror takes in
+const GREY = new THREE.Color(0.42, 0.45, 0.48), FAR = 110, SHARE = 0.62;   // metres; how much of the picture each mirror takes in
+/** Too small to make out in a mirror, or drawn whole wherever you are (the bridges' kilometres): together a third of its picture. */
+const UNSEEN = new Set(['bridges', 'christmas stars', 'signals', 'street lights', 'overview', 'parked scooter', 'bollards']);
 export class Mirrors {
-  private rt: THREE.WebGLRenderTarget; private cam: THREE.PerspectiveCamera; private n = 0; private t = 0; private ms = 22; private at = new THREE.Vector3(); private sky = new THREE.Color();
+  private rt: THREE.WebGLRenderTarget; private cam: THREE.PerspectiveCamera; private n = 0; private t = 0; private ms = 22; private at = new THREE.Vector3(); private sky = new THREE.Color(); private rest: THREE.Object3D[] = []; private looked = -1e9;
   /** `every`: drawn once in so many frames. */
   constructor(private renderer: THREE.WebGLRenderer, private scene: THREE.Scene, private every = 2, w = 512) {
     this.rt = new THREE.WebGLRenderTarget(w, w / 2, { type: THREE.HalfFloatType }); this.cam = new THREE.PerspectiveCamera(32, 2, 0.3, FAR);
@@ -13,9 +15,10 @@ export class Mirrors {
   /** (x, y, z): the rider's eye; h: which way the scooter goes; `hide`: what must not be in its own mirrors. Returns whether it was drawn. */
   draw(x: number, y: number, z: number, h: number, lean: number, clip: THREE.Plane[], hide: THREE.Object3D[], dark: number, wet: number, slow = 1): boolean {
     const t = performance.now(), dt = t - this.t; this.t = t; if (dt < 200) this.ms += (dt - this.ms) * 0.05; if (this.ms > 31) slow *= 2;   // (when the game is short of time they are drawn half as often)
-    if (this.n++ % (this.every * slow)) return false;
-    const c = this.cam, r = this.renderer, ch = Math.cos(h), sh = Math.sin(h); c.position.set(x - ch * 1.2, y, z - sh * 1.2); c.up.set(0, 1, 0); c.lookAt(this.at.set(x - ch * 20, y - 1.1, z - sh * 20)); c.rotateZ(lean * 0.5); c.updateMatrixWorld();
-    const seen = hide.filter(o => o.visible), rt = r.getRenderTarget(), cp = r.clippingPlanes, ac = r.autoClear, au = r.shadowMap.autoUpdate, nu = r.shadowMap.needsUpdate, bg = this.scene.background;
+    const c = this.cam, r = this.renderer, due = this.every * slow; if (++this.n < due || (r.shadowMap.needsUpdate && this.n < due * 2)) return false; this.n = 0;   // (never in a frame that draws the shadows too: every other frame came late, and the ride felt uneven)
+    if (t - this.looked > 4000) { this.looked = t; this.rest = []; const find = (o: THREE.Object3D, deep: number) => { for (const q of o.children) if (UNSEEN.has(q.name)) this.rest.push(q); else if (deep) find(q, deep - 1); }; find(this.scene, 3); }
+    const ch = Math.cos(h), sh = Math.sin(h); c.position.set(x - ch * 1.2, y, z - sh * 1.2); c.up.set(0, 1, 0); c.lookAt(this.at.set(x - ch * 20, y - 1.1, z - sh * 20)); c.rotateZ(lean * 0.5); c.updateMatrixWorld();
+    const seen = [...hide, ...this.rest].filter(o => o.visible), rt = r.getRenderTarget(), cp = r.clippingPlanes, ac = r.autoClear, au = r.shadowMap.autoUpdate, nu = r.shadowMap.needsUpdate, bg = this.scene.background;
     this.sky.setRGB(0.3, 0.5, 0.74).lerp(GREY, wet * 0.85).multiplyScalar(1 - 0.94 * dark);   // (the sky is drawn apart from the town: here a plain one does)
     for (const o of seen) o.visible = false;
     try { r.shadowMap.autoUpdate = false; r.shadowMap.needsUpdate = false; r.clippingPlanes = clip; r.autoClear = true; this.scene.background = this.sky; r.setRenderTarget(this.rt); r.render(this.scene, c); }

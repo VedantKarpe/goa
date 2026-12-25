@@ -11,7 +11,7 @@ export class Pace {
   private gl: WebGL2RenderingContext; private ext: { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null; private q: WebGLQuery | null = null; private asked = false; private count = 0;
   /** What the graphics chip took for a frame lately, ms (0: it cannot say). */
   gpu = 0;
-  constructor(r: THREE.WebGLRenderer, private dial: Dial) { this.gl = r.getContext() as WebGL2RenderingContext; this.ext = this.gl.getExtension('EXT_disjoint_timer_query_webgl2'); }
+  constructor(r: THREE.WebGLRenderer, private dial: Dial, private phone = false) { this.gl = r.getContext() as WebGL2RenderingContext; this.ext = this.gl.getExtension('EXT_disjoint_timer_query_webgl2'); }
 
   /** Round the making of a frame: one in four is timed on the chip. */
   open() { if (!this.ext || this.q || this.count++ % 4) return; this.q = this.gl.createQuery(); if (this.q) { this.gl.beginQuery(this.ext.TIME_ELAPSED_EXT, this.q); this.asked = true; } }
@@ -44,7 +44,7 @@ export class Pace {
       if (this.since < 8) this.wait = Math.min(40, this.wait * 2);   // (given back too soon: longer the next time)
       this.chip0 = this.gpu; if (this.dial.degrade()) { if (late > 0.45) this.dial.degrade(); this.before = ms; this.gpu = 0; this.skip = 1; }   // (half of them late, as on taking off: two steps at once)
     } else if (late < 0.06) {
-      const room = this.gpu > 0 && this.gpu < 23;   // (the next step up is a third more pixels at the most)
+      const room = this.gpu > 0 ? this.gpu < 23 : this.phone && own < 24;   // (the next step up is a third more pixels at the most)
       if (++this.calm >= (room ? Math.min(4, this.wait) : Math.max(20, this.wait))) { this.calm = 0; if (this.dial.improve()) { this.since = 0; this.skip = 1; } }
     }
   }

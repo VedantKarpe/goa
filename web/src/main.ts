@@ -6,7 +6,7 @@ import './systems/hypot';
 import * as THREE from 'three';
 import { AAA, aaaTick, aaaPlain } from './world/aaa'; import { RIDE, eye, onLine } from './entities/rideFlag'; import type { Scooter } from './entities/scooter'; import type { RideRain } from './areas/rideRain';
 import './world/shadowDepth';   // (first: each kind of mesh its own shadow material, before anything is made)
-import { CLEAR, FAST, STREET_DETAIL, detailView, viewUp, QUALITY, saveQuality } from './world/look'; import { skylineHouses } from './world/skyline'; import { cullView, drawShown, shadePass } from './world/cull'; import { placeShown } from './world/place'; import { nearFirst, room } from './world/slice'; import { Pace } from './world/pace';
+import { CLEAR, FAST, STREET_DETAIL, detailView, viewUp, QUALITY, saveQuality } from './world/look'; import { skylineHouses } from './world/skyline'; import { cullView, drawNear, drawShown, shadePass } from './world/cull'; import { placeShown } from './world/place'; import { nearFirst, room } from './world/slice'; import { Pace } from './world/pace';
 import { loadPanjim, T, pieceKey } from './world/data';
 import { showLoader, loaderStep, loaderBar, hideLoader } from './ui/loader';
 import { buildTerrain, groundShade, buildWater, buildStreams, waterTime, ringFade, satHooks } from './world/terrain';
@@ -725,7 +725,7 @@ async function start() {
     const q = onLine(8878, 7080), hd = Math.atan2(q.dz, q.dx); [scoot, ...scoots.filter(o => o !== scoot)].forEach((o, i) => o.place(q.x + q.dz * 2.6 - q.dx * i * 2.7, q.z - q.dx * 2.6 - q.dz * i * 2.7, hd, rideY));   // (all four in a row, take the one you like)
     if (!/[?&]at=/.test(location.search)) { px = q.x + q.dz; pz = q.z - q.dx; }   // (known now, so the town is built round here and nowhere else first)
     if (!/[?&]at=/.test(location.search)) rideStart = () => { day.min = Number(new URLSearchParams(location.search).get('t') ?? 600); px = q.x + q.dz * 1; pz = q.z - q.dx * 1; child.heading = hd; opening = null; rig.aim(34, 0.2, hd + Math.PI - 0.35, true); const cm = new URLSearchParams(location.search).get('car') as keyof typeof SPECS | null; if (cm && SPECS[cm]) { drive.enter(drive.bring(cm, SPECS[cm].colours[0], q.x + q.dz * 2 + q.dx * 6, q.z - q.dx * 2 + q.dz * 6, hd)); child.obj.visible = false; seatOn(); } else if (/[?&]on=1(&|$)/.test(location.search)) rideOn(); };   // (mid-morning; on=1: already on it)
-    const css = document.createElement('style'); css.textContent = 'body.scoot .btns, body.scoot .act > :not(#bLift):not(#bRain), body.scoot #help, body.scoot #guide, body.scoot #bubbles, body.scoot #stick, body.scoot #stickGhost, body.scoot #objective { display: none !important } body.scoot #say { bottom: auto !important; top: 64px !important } @media (max-width: 700px) { body.scoot #say { top: 182px !important } body.incar #say { top: auto !important; bottom: 150px !important } } @media (min-width: 701px) { body.incar #say { translate: 150px 0 } }'; document.head.append(css);
+    const css = document.createElement('style'); css.textContent = 'body.scoot .btns, body.scoot .act > :not(#bLift):not(#bRain), body.scoot #help, body.scoot #guide, body.scoot #bubbles, body.scoot #stick, body.scoot #stickGhost, body.scoot #objective { display: none !important } body.scoot #say { bottom: auto !important; top: 64px !important } @media (max-width: 700px) { body.scoot #say { top: 182px !important } body.incar #say { top: 182px !important; bottom: auto !important } } @media (min-width: 701px) { body.incar #say { translate: 150px 0 } }'; document.head.append(css);
     viewBtn.textContent = '👁 View'; viewBtn.id = 'bRide'; viewBtn.style.cssText = 'position:fixed;right:12px;bottom:26px;z-index:6;display:none;font:700 14px Mukta,sans-serif;padding:9px 13px;border:0;border-radius:18px;background:rgba(20,24,34,.72);color:#fff4d8'; viewBtn.addEventListener('click', () => { viewBtn.blur(); rideView(); }); document.body.append(viewBtn);
     hornBtn.textContent = '📣 Horn'; hornBtn.id = 'bHorn'; hornBtn.style.cssText = viewBtn.style.cssText; hornBtn.style.bottom = '78px'; hornBtn.addEventListener('pointerdown', e => { e.stopPropagation(); hornBtn.setPointerCapture(e.pointerId); hornDown = true; }); for (const k of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) hornBtn.addEventListener(k, () => { hornDown = false; hornBtn.blur(); }); document.body.append(hornBtn);
   }
@@ -1001,7 +1001,7 @@ async function start() {
   const was = { x: 0, z: 0, dx: 0, dz: 0 }; let behind = false, aheadN = 0;   // (which way the plane goes; whether squares in reach still wait to be built)
   let treeRest: Generator<void, void> | null = null;   // the rest of the trees, nearest first (begun when the loader goes)
   let ownWork = 0, buildT = 0;   // ms a frame: the game's work without the building of what comes into view, and that building
-  const frame = (dt: number) => { if (rideStart) { rideStart(); rideStart = null; } const f0 = performance.now(); buildT = room.used = 0; room.at = f0; const save = FAST && !PACE && f0 - startedAt > 4000, share = Math.max(plane.flying ? 4 : nearFirst() ? Math.min(5, Math.max(2.5, 29 - ownWork)) : 2.5, 22 - ownWork); room.credit = save ? Math.min(share, room.credit + share) : 1; room.ms = save ? Math.max(0.6, room.credit) : Infinity; step(dt); ownWork += (performance.now() - f0 - buildT - room.used - ownWork) * 0.1; if (save) room.credit = Math.max(-60, room.credit - buildT - room.used); };
+  const frame = (dt: number) => { if (rideStart) { rideStart(); rideStart = null; } const f0 = performance.now(); buildT = room.used = 0; room.at = f0; const save = (FAST && !PACE || (PACE && RIDE && !!(scoot?.on || seat?.on))) && f0 - startedAt > 4000, share = Math.max(plane.flying ? 4 : nearFirst() ? Math.min(5, Math.max(2.5, 29 - ownWork)) : 2.5, 22 - ownWork); room.credit = save ? Math.min(share, room.credit + share) : 1; room.ms = save ? Math.max(0.6, room.credit) : Infinity; step(dt); ownWork += (performance.now() - f0 - buildT - room.used - ownWork) * 0.1; if (save) room.credit = Math.max(-60, room.credit - buildT - room.used); };
   const step = (dt: number) => {
     if (title) rig.turn(dt * 0.07);   // the start screen: the camera circles slowly
     photo.update(dt); rain.update(dt, rig.camera.position); look.wet += ((rain.on ? 1 : 0) - look.wet) * Math.min(1, dt * 0.5); day.wet = look.wet;
@@ -1382,7 +1382,7 @@ async function start() {
     child.carry(); if (AAA) aaaTick(scene, dt);   // (the realistic pilot: what has been built since, upgraded)
     if (FAST) cullView(scene, rig.camera, px, pz, sun.shadow.camera.right, dt);   // (only what is in sight, or throws a shadow into it)
     if (rideRain) { const o = onLine(px, pz); rideRain.update(dt, look.wet, day.dark, rig.camera, renderer, g.groundAt(o.x, o.z) + 0.2, o.d < 150); }
-    if (!(PACE && map.busy && ++mapSkip % 8) || sizeDue) { sizeNow(); if (FAST) drawShown(treeGroup, () => look.render()); else look.render(); }   // (a phone: while the big map moves, the town behind it is drawn only now and then)
+    if (!(PACE && map.busy && ++mapSkip % 8) || sizeDue) { sizeNow(); if (FAST) { const draw = () => drawShown(treeGroup, () => look.render()); if (PACE && RIDE && (scoot?.on || seat?.on)) drawNear(scene, px, pz, draw); else draw(); } else look.render(); }   // (a phone: while the big map moves, the town behind it is drawn only now and then)
     // the things you can tap, a few times a second
     bubT -= dt;
     if (bubT <= 0) {
@@ -1442,9 +1442,11 @@ async function start() {
   (window as unknown as { rkFrame: (dt: number) => void }).rkFrame = frame;   // for tests: run one frame by hand
   // adaptive resolution: draw fewer pixels when frames run slow, more when there is room, so it stays smooth
   let pr = renderer.getPixelRatio(), slow = 0, fast = 0, odd = false;
-  pace = FAST && !PACE && !pixelMode ? new Pace(renderer, look) : null; (window as unknown as { rk: { pace: unknown } }).rk.pace = pace; if (FAST) { placeShown(scene); shadePass(renderer, scene); }
+  pace = FAST && (!PACE || RIDE) && !pixelMode ? new Pace(renderer, look, PACE) : null;   // (phones in the ride too: a phone short of processor time was given fewer and fewer pixels, which helped nothing and never came back)
+  (window as unknown as { rk: { pace: unknown } }).rk.pace = pace; if (FAST) { placeShown(scene); shadePass(renderer, scene); }
   const maxPR = LIGHT ? Math.min(1.75, devicePixelRatio) : Math.min(2, Math.max(1.5, devicePixelRatio)), minPR = LIGHT ? 1.25 : Math.min(1.25, devicePixelRatio);   // never so low it looks blurry
   // phones: 30 frames a second is smooth enough here and runs the GPU half as hard (they were getting hot)
+  let plantTurn = false, resting = false;   // (riding on a phone: the far trees take turns with the other builders, which share one small budget a frame; five of them at work at once were a third of each frame, 25 Dec 2026)
   let fxMade = !above.on, wasUp = false, acc = 0, still = 0, shadowT = 0, lastPx = 0, lastPz = 0;
   for (const ev of ['pointerdown', 'pointermove', 'keydown', 'wheel']) addEventListener(ev, () => { still = 0; }, { passive: true });
   above.open();
@@ -1458,12 +1460,12 @@ async function start() {
       if (!late) rehearse(renderer, () => { try { frame(0.016); } catch (e) { frameError(e); } });
       prep++; if (late || (prep > 1 && (renderer.info.programs?.length ?? 0) === n)) prep = 9; else return;
     }
-    if (treeRest && (above.asleep || PACE)) { const t0 = performance.now(); do { if (treeRest.next().done) { treeRest = null; break; } } while (performance.now() - t0 < (above.asleep ? 12 : plane.flying || above.on ? 9 : 5)); }   // (a computer's game: out of what the frame has left for building, below)
+    if (treeRest && (above.asleep || (PACE && !(RIDE && (scoot?.on || seat?.on) && !(plantTurn = !plantTurn && room.credit > 0))))) { const t0 = performance.now(); do { if (treeRest.next().done) { treeRest = null; break; } } while (performance.now() - t0 < (above.asleep ? 12 : plane.flying || above.on ? 9 : 5)); if (PACE) room.credit -= performance.now() - t0; }   // (a computer's game: out of what the frame has left for building, below)
     if (above.asleep) { drawn(); clock.getDelta(); if (!fxMade) { fxMade = true; look.rest(false); look.render(); look.rest(above.on); } return; }   // (the map has the screen)
     if (PACE) {
       acc += clock.getDelta();
       const idle = still > 3 && !plane.flying && !drive.riding && !traffic.riding && !map.busy;   // nothing going on: 15 frames a second
-      if (acc < (idle ? 1 / 15.5 : 1 / 31)) return;
+      resting = idle; if (acc < (idle ? 1 / 15.5 : 1 / 31)) return;
       still += acc; if (Math.hypot(px - lastPx, pz - lastPz) > 0.05) still = 0; lastPx = px; lastPz = pz;
       shadowT -= acc; if (shadowT <= 0) { shadowT = 0.25; renderer.shadowMap.needsUpdate = true; }
     }
@@ -1477,7 +1479,7 @@ async function start() {
     const t0 = performance.now(); pace?.open();
     try { frame(Math.min(0.05, dt)); above.drawn(); } catch (e) { frameError(e); } drawn();
     pace?.close();
-    if (pace) { if (!above.on) pace.tick(dt, performance.now() - t0); return; }   // (30 frames a second at least: world/pace.ts)
+    if (pace) { if (!above.on && !resting) pace.tick(dt, performance.now() - t0); return; }   // (30 frames a second at least: world/pace.ts)
     if (dt > (PACE ? 1 / 22 : 1 / 28)) { slow++; fast = 0; } else if (dt < (PACE ? 1 / 29 : 1 / 57)) { fast++; slow = 0; }
     if (slow > 60 && !above.on && look.degrade()) slow = 0;   // too slow: first drop an effect, then draw fewer pixels
     if (pixelMode || above.on) { slow = fast = 0; return; }   // pixel-art mode has its own fixed resolution

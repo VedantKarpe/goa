@@ -159,6 +159,16 @@ export function cullView(scene: THREE.Scene, cam: THREE.PerspectiveCamera, px: n
   }
 }
 
+/** Riding on a phone: how far off the small things that move are still drawn, metres (each is several draws of its own, and past this a
+ *  few pixels: together a quarter of all there was to draw). They carry on out of sight. */
+const SMALL: Record<string, number> = { people: 110, cows: 130, traffic: 220, trawlers: 700, 'christmas stars': 560 };
+let trims: { g: THREE.Object3D; r: number; all: THREE.Object3D[]; list: THREE.Object3D[] }[] = [], trimAge = 0;
+export function drawNear(scene: THREE.Object3D, px: number, pz: number, draw: () => void): void {
+  if (trimAge++ % 90 === 0) { trims = []; const find = (o: THREE.Object3D, deep: number) => { for (const c of o.children) if (SMALL[c.name]) trims.push({ g: c, r: SMALL[c.name], all: [], list: [] }); else if (deep) find(c, deep - 1); }; find(scene, 2); }
+  for (const t of trims) { t.all = t.g.children; if (trimAge % 6 === 1 || !t.list.length) { const e = t.g.matrixWorld.elements; t.list = t.all.filter(o => Math.hypot((o.userData.cx ?? o.position.x) + e[12] - px, (o.userData.cz ?? o.position.z) + e[14] - pz) < t.r); } t.g.children = t.list; }
+  try { draw(); } finally { for (const t of trims) t.g.children = t.all; }
+}
+
 /** Draw with only the blocks of trees now shown in the list: three.js otherwise looks at all forty thousand, three times a frame. */
 export function drawShown(trees: THREE.Object3D, draw: () => void): void {
   const all = trees.children; if (listed !== all.length || listAge++ > 5) { list = all.filter(c => c.visible); listed = all.length; listAge = 0; }   // (looked through anew six times slower than it is drawn: that alone was a millisecond)

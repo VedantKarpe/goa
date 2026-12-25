@@ -4,9 +4,11 @@
 import * as THREE from 'three';
 import type { Spec } from './cars';
 import { Mirrors } from './mirrors';
+import { PHONE_RIDE } from '../world/look';
 import { ball, box, join, matt, pipe, rod, type Part, type V3 } from './scooters/kit';
 
-const DASH = 0x2b2d31, DARK = 0x1a1b1e, LINING = 0xa39c8e, SEAT = 0x5a5650, TRIM = 0x8d9095, SKIN = 0xa86f49, SLEEVE = 0xd9a021, RIM = 0.185, TILT = 0.42;
+// (the phones' plainer light left a dark dashboard, the wheel and the dial one black shape)
+const DASH = PHONE_RIDE ? 0x5d6066 : 0x34373c, DARK = PHONE_RIDE ? 0x3f4146 : 0x222327, GRIP = PHONE_RIDE ? 0x85888e : 0x4a4d52, LINING = 0xa39c8e, SEAT = 0x5a5650, TRIM = 0x8d9095, SKIN = 0xa86f49, SLEEVE = 0xd9a021, RIM = 0.185, TILT = 0.42;
 const quad = (a: V3, b: V3, c: V3, d: V3): THREE.BufferGeometry => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([...a, ...b, ...c, ...a, ...c, ...d], 3)); g.computeVertexNormals(); return g; };
 /** A flat bar between two points: `w` across, `t` thick. */
 const bar = (a: V3, b: V3, r: number): THREE.BufferGeometry => rod(a, b, r, r, 8);
@@ -27,7 +29,8 @@ function pane(w: number, h: number, r: number): THREE.BufferGeometry {
 export class Cockpit {
   readonly obj = new THREE.Group(); readonly eye: THREE.Vector3;
   private wheel = new THREE.Group(); private needle: THREE.Mesh; private glass = new THREE.MeshBasicMaterial({ color: 0x5f6c78, side: THREE.DoubleSide }); private inside = new THREE.Group(); private right = new THREE.Group(); private left = new THREE.Group();
-  private hands: { hand: THREE.Object3D; arm: THREE.Mesh; elbow: THREE.Vector3 }[] = []; private lit: [THREE.MeshBasicMaterial, THREE.Color][] = []; private places: Record<'wide' | 'tall', { inside: V3; right: V3 }>; private tall = false;
+  private hands: { hand: THREE.Object3D; arm: THREE.Mesh; elbow: THREE.Vector3 }[] = []; private lit: [THREE.MeshBasicMaterial, THREE.Color][] = []; private places: { inside: V3; right: V3; left: V3 }; private tall = false;
+  private stems = [0, 1].map(() => new THREE.Mesh(join([[new THREE.CylinderGeometry(0.007, 0.007, 1, 8), 0x222327]], 0), matt())); private roof: V3 = [0, 0, 0]; private sill: V3 = [0, 0, 0];
 
   constructor(S: Spec, paint: number) {
     const w = S.W / 2, b = S.clear + (S.H - S.clear) * (S.boxy ? 0.56 : 0.53), H = S.H, cx = (S.boot - S.bonnet) * S.L / 2 + (S.boxy ? 0.05 : 0), x0 = cx - S.L * S.cabin / 2, x1 = cx + S.L * S.cabin / 2;   // (as carBody.ts has them)
@@ -40,7 +43,7 @@ export class Cockpit {
     P.push([quad([x1 + 0.04, top - 0.01, -Z], [near, top + 0.02, -Z], [near, top + 0.02, Z], [x1 + 0.04, top - 0.01, Z]), DASH], [bar([near, top, -Z], [near, top, Z], 0.026), DASH], [box([0.1, 0.42, Z * 2], [near + 0.05, top - 0.23, 0]), DARK], [box([0.02, 0.1, Z * 0.8], [near - 0.004, top - 0.13, -ez - 0.02]), LINING]);
     for (const z of [-Z + 0.12, -0.1, 0.1, Z - 0.1]) { P.push([box([0.016, 0.07, 0.13], [near - 0.008, top - 0.07, z]), TRIM]); for (const k of [-1, 0, 1]) P.push([box([0.018, 0.009, 0.115], [near - 0.012, top - 0.07 + k * 0.018, z]), 0x0d0e10]); }
     P.push([box([0.016, 0.1, 0.2], [near - 0.008, top - 0.2, 0]), 0x0d0e10], [box([0.018, 0.04, 0.12], [near - 0.012, top - 0.19, 0]), 0x3c5a55]); for (const z of [-0.082, 0.082]) P.push([rod([near, top - 0.19, z], [near - 0.035, top - 0.19, z], 0.013), TRIM]);
-    const dy = top + 0.04, dx = near - 0.03; { const arc: V3[] = []; for (let i = 0; i <= 10; i++) { const a = Math.PI * i / 10; arc.push([dx + 0.01, dy - 0.02 + Math.sin(a) * 0.125, ez + Math.cos(a) * 0.15]); } P.push([pipe(arc, 0.017, 8, 24), DASH], [box([0.02, 0.2, 0.27], [dx + 0.055, dy - 0.01, ez]), DARK]); }
+    const dy = ey - 0.358, dx = near - 0.09; { const arc: V3[] = []; for (let i = 0; i <= 10; i++) { const a = Math.PI * i / 10; arc.push([dx + 0.01, dy - 0.02 + Math.sin(a) * 0.1, ez + Math.cos(a) * 0.105]); } P.push([pipe(arc, 0.017, 8, 24), DASH], [box([0.03, 0.15, 0.195], [dx + 0.055, dy - 0.02, ez]), DARK]); }
     // pillars, the edge of the roof over the windscreen, the lining above you
     both(s => { const f: V3 = [x1, b, s * w * 0.93], h: V3 = [rf, H - 0.07, s * w * 0.79], r: V3 = [x0 + 0.25, H - 0.08, s * w * 0.79]; return [[bar(f, h, 0.034), LINING], [bar(h, r, 0.03), LINING], [bar([ex - 0.3, b, s * w * 0.95], [ex - 0.32, H - 0.07, s * w * 0.8], 0.045), LINING], [bar([x0 + 0.05, b, s * w * 0.9], r, 0.05), LINING],
       // the doors: the sill where an elbow rests, the panel, an armrest, the wiper and the window's own edge
@@ -48,33 +51,44 @@ export class Cockpit {
     P.push([bar([rf, H - 0.055, -w * 0.8], [rf, H - 0.055, w * 0.8], 0.034), LINING], [quad([rf, H - 0.045, -w * 0.8], [x0 + 0.2, H - 0.045, -w * 0.8], [x0 + 0.2, H - 0.045, w * 0.8], [rf, H - 0.045, w * 0.8]), LINING], [bar([x0 + 0.03, b, -w * 0.9], [x0 + 0.03, b, w * 0.9], 0.05), DASH], [quad([x0, b, -w * 0.9], [x0, b, w * 0.9], [x0, S.clear + 0.1, w * 0.9], [x0, S.clear + 0.1, -w * 0.9]), SEAT], [quad([x1, S.clear + 0.08, -w], [x0, S.clear + 0.08, -w], [x0, S.clear + 0.08, w], [x1, S.clear + 0.08, w]), DARK]);
     // the seat beside you and the bench behind
     const sb = S.clear + 0.4; P.push([box([0.5, 0.14, 0.48], [ex + 0.12, sb, -ez]), SEAT], [box([0.13, 0.56, 0.46], [ex - 0.17, sb + 0.32, -ez], 0.16), SEAT], [box([0.09, 0.15, 0.24], [ex - 0.24, sb + 0.69, -ez], 0.16), SEAT], [box([0.13, 0.55, S.W * 0.8], [Math.max(x0 + 0.3, ex - 1.05), sb + 0.32, 0], 0.16), SEAT]);
+    for (const s of [1, -1]) P.push([rod([ex + 0.12, ey - 0.545, ez + s * 0.267], [ex - 0.12, ey - 0.4, ez + s * 0.24], 0.05, 0.058, 14), SLEEVE]);   // your sleeves
     // wipers, lying on the glass
     for (const z of [ez + 0.1, -ez + 0.2]) P.push([bar([x1 + 0.0, b + 0.03, z], [x1 - 0.045, b + 0.075, z - 0.52], 0.006), 0x0d0e10]);
     const mesh = (p: Part[]) => { const m = new THREE.Mesh(join(p, paint), matt()); m.frustumCulled = false; return m; };
     this.obj.add(mesh(P));
 
     // the dial, and its needle
-    const dm = new THREE.MeshBasicMaterial({ map: face() }), dial = new THREE.Group(), nm = new THREE.MeshBasicMaterial({ color: 0xff4a24 }), nd = this.needle = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.0045, 0.002).translate(0.024, 0, 0.004), nm);
-    dial.add(new THREE.Mesh(new THREE.CircleGeometry(0.078, 40), dm), nd, new THREE.Mesh(new THREE.CircleGeometry(0.008, 16).translate(0, 0, 0.006), nm)); dial.position.set(dx, dy, ez); dial.rotation.set(0, -Math.PI / 2, 0); dial.rotateX(-0.28); this.obj.add(dial); for (const q of [dm, nm]) this.lit.push([q, q.color.clone()]);
+    const dm = new THREE.MeshBasicMaterial({ map: face() }), dial = new THREE.Group(), nm = new THREE.MeshBasicMaterial({ color: 0xff4a24 }), nd = this.needle = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.0045, 0.002).translate(0.022, 0, 0.004), nm);
+    dial.add(new THREE.Mesh(new THREE.CircleGeometry(0.066, 40), dm), nd, new THREE.Mesh(new THREE.CircleGeometry(0.008, 16).translate(0, 0, 0.006), nm)); dial.position.set(dx, dy, ez); dial.rotation.set(0, -Math.PI / 2, 0); dial.rotateX(-0.42); this.obj.add(dial); for (const q of [dm, nm]) this.lit.push([q, q.color.clone()]);
     // the wheel, facing you; and your hands on it
-    const W = this.wheel, hub = new THREE.Group(); hub.position.set(ex + 0.44, ey - 0.435, ez); hub.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, 1), new THREE.Vector3(Math.sin(TILT), Math.cos(TILT), 0), new THREE.Vector3(-Math.cos(TILT), Math.sin(TILT), 0))); hub.add(W); this.obj.add(hub);
-    W.add(mesh([[new THREE.TorusGeometry(RIM, 0.0155, 12, 56), DARK, 0.6], [ball([0.062, 0.05, 0.022], [0, -0.008, -0.012]), DASH], [pipe([[-RIM, 0.0, 0], [-0.09, -0.006, -0.018], [0, -0.01, -0.022], [0.09, -0.006, -0.018], [RIM, 0.0, 0]], 0.0125, 8, 20), DASH], [pipe([[0, -0.02, -0.02], [0, -0.1, -0.014], [0, -RIM, 0]], 0.0125, 8, 10), DASH], [rod([0, 0, -0.02], [0, 0, -0.26], 0.026, 0.032), DARK]]));
+    const W = this.wheel, hub = new THREE.Group(); hub.position.set(ex + 0.44, ey - 0.405, ez); hub.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, 1), new THREE.Vector3(Math.sin(TILT), Math.cos(TILT), 0), new THREE.Vector3(-Math.cos(TILT), Math.sin(TILT), 0))); hub.add(W); this.obj.add(hub);
+    W.add(mesh([[new THREE.TorusGeometry(RIM, 0.0155, 12, 56), GRIP, 0.6], [ball([0.055, 0.036, 0.022], [0, -0.016, -0.012]), DASH], [pipe([[-RIM, 0.0, 0], [-0.09, -0.006, -0.018], [0, -0.01, -0.022], [0.09, -0.006, -0.018], [RIM, 0.0, 0]], 0.0125, 8, 20), DASH], [pipe([[0, -0.02, -0.02], [0, -0.1, -0.014], [0, -RIM, 0]], 0.0125, 8, 10), DASH], [rod([0, 0, -0.02], [0, 0, -0.26], 0.026, 0.032), DARK]]));
     for (const s of [1, -1]) {
-      const a = Math.PI * 0.09, hand = new THREE.Group(), q: Part[] = [[ball([0.021, 0.043, 0.03], [s * 0.021, 0, 0.012], 14, 10), SKIN]];   // round the rim: the palm outside, four fingers over the top of it, the thumb along it
-      for (let i = 0; i < 4; i++) { const y = 0.03 - i * 0.0205; q.push([pipe([[s * 0.03, y, 0.02], [s * 0.012, y, 0.034], [-s * 0.014, y, 0.026], [-s * 0.021, y, 0.004], [-s * 0.012, y, -0.014]], 0.0098, 8, 14), SKIN]); } q.push([pipe([[s * 0.026, 0.02, 0.018], [s * 0.012, 0.045, 0.024], [-s * 0.004, 0.066, 0.02]], 0.0105, 8, 10), SKIN]);
+      const a = Math.PI * 0.16, hand = new THREE.Group(), q: Part[] = [[ball([0.021, 0.043, 0.03], [s * 0.021, 0, 0.012], 14, 10), SKIN]];   // round the rim: the palm outside, four fingers over the top of it, the thumb along it
+      for (let i = 0; i < 4; i++) { const y = 0.03 - i * 0.0205; q.push([pipe([[s * 0.03, y, 0.02], [s * 0.012, y, 0.034], [-s * 0.014, y, 0.026], [-s * 0.021, y, 0.004], [-s * 0.012, y, -0.014]], 0.0098, 8, 14), SKIN]); } q.push([pipe([[s * 0.026, 0.02, 0.018], [s * 0.012, 0.045, 0.024], [s * 0.004, 0.058, 0.019]], 0.0105, 8, 10), SKIN], [ball([0.0104, 0.0104, 0.0104], [s * 0.004, 0.058, 0.019]), SKIN]);
       hand.add(mesh(q)); hand.position.set(s * Math.cos(a) * RIM, Math.sin(a) * RIM, 0); hand.rotation.z = s * a; W.add(hand);
       const arm = mesh([[new THREE.CylinderGeometry(0.0265, 0.042, 1, 14).translate(0, -0.5, 0), SKIN]]); this.obj.add(arm); this.hands.push({ hand, arm, elbow: new THREE.Vector3(ex + 0.1, ey - 0.56, ez + s * 0.27) });
-      this.obj.add(mesh([[rod([ex + 0.12, ey - 0.545, ez + s * 0.267], [ex - 0.12, ey - 0.4, ez + s * 0.24], 0.05, 0.058, 14), SLEEVE]]));
     }
     // the mirrors: one over the dashboard, one on each door
     const put = (g: THREE.Group, iw: number, ih: number, r: number, lay: (q: THREE.BufferGeometry) => void) => { const gl = pane(iw, ih, r); lay(gl); const back = pane(iw + 0.022, ih + 0.02, r + 0.008).translate(0.004, 0, 0); g.add(new THREE.Mesh(gl, this.glass), mesh([[back, 0x111214], [ball([0.03, ih * 0.52, iw * 0.5], [0.036, 0, 0]), DARK]])); g.traverse(o => { o.frustumCulled = false; }); this.obj.add(g); };
     put(this.inside, 0.25, 0.068, 0.02, g => { const p = g.attributes.position, uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.5 - p.getZ(i) / 0.25, 0.28 + (p.getY(i) / 0.068 + 0.5) * 0.55); }); put(this.right, 0.17, 0.115, 0.03, g => Mirrors.lay(g, false)); put(this.left, 0.17, 0.115, 0.03, g => Mirrors.lay(g, true));
-    this.left.position.set(x1 + 0.1, b + 0.09, -w - 0.09); this.left.rotation.y = 0.5;
-    this.places = { wide: { inside: [ex + 0.56, ey + 0.125, ez - 0.36], right: [x1 - 0.1, b + 0.09, w + 0.1] }, tall: { inside: [ex + 0.6, ey + 0.13, ez - 0.03], right: [x1 + 0.3, b + 0.12, w * 0.83] } };
-    this.stand(false); this.turn(0); this.speed(0); this.obj.traverse(o => { o.userData.hasInk = true; o.receiveShadow = o.castShadow = false; }); this.obj.visible = false;
+    this.places = { inside: [ex + 0.56, ey + 0.125, ez - 0.36], right: [x1 - 0.1, b + 0.09, w + 0.1], left: [x1 + 0.1, b + 0.09, -w - 0.09] };
+    for (const m of this.stems) this.obj.add(m); this.roof = [rf - 0.01, H - 0.06, 0]; this.sill = [x1 - 0.02, b, w * 0.93];
+    this.stand(false); this.turn(0); this.speed(0); this.obj.traverse(o => { o.userData.hasInk = true; o.receiveShadow = o.castShadow = false; o.renderOrder = -5; });   // (drawn before the street: what the dashboard hides is then never coloured in) this.obj.visible = false;
   }
-  /** On an upright phone the view is narrow: the right mirror stands on the bonnet's corner, as on the old cars, the inside one straight above. */
-  stand(tall: boolean) { if (tall === this.tall && this.right.userData.set) return; this.tall = tall; this.right.userData.set = true; const p = this.places[tall ? 'tall' : 'wide']; this.inside.position.set(...p.inside); this.right.position.set(...p.right); this.inside.rotation.y = tall ? 0 : 0.3; this.right.rotation.y = tall ? -0.1 : -0.3; this.left.visible = !tall; }
+  /** On an upright phone the car's own mirrors would be off the screen: two blocks at its edges instead (blocks). */
+  stand(tall: boolean) {
+    if (tall === this.tall && this.right.userData.set) return; this.tall = tall; this.right.userData.set = true; this.inside.visible = !tall; for (const m of this.stems) m.visible = !tall;
+    if (tall) return; const p = this.places; for (const [g, at, r] of [[this.inside, p.inside, 0.3], [this.right, p.right, -0.3], [this.left, p.left, 0.5]] as [THREE.Group, V3, number][]) { g.position.set(...at); g.rotation.set(0, r, 0); g.scale.setScalar(1); }
+    const hold = (m: THREE.Mesh, a: V3, q: V3) => { const A = new THREE.Vector3(...a), d = new THREE.Vector3(...q).sub(A); m.frustumCulled = false; m.position.copy(A).addScaledVector(d, 0.5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize()); m.scale.y = d.length(); };   // (what each hangs from: the roof's edge, the door)
+    hold(this.stems[0], [p.inside[0] + 0.02, p.inside[1] + 0.046, p.inside[2]], [this.roof[0], this.roof[1], p.inside[2]]); hold(this.stems[1], [p.right[0] + 0.03, p.right[1], p.right[2]], this.sill);
+  }
+  /** The two mirrors of an upright phone, alike, at the screen's left and right edges and just over the dashboard. They keep to the screen, whichever way you turn. */
+  blocks(c: THREE.PerspectiveCamera) {
+    if (!this.tall) return; c.updateMatrixWorld(true); this.obj.updateWorldMatrix(true, false); const D = 0.5, half = D * Math.tan(c.fov * Math.PI / 360), wide = half * c.aspect, k = wide * 0.62 / 0.192, inv = this.obj.matrixWorld.clone().invert().multiply(c.matrixWorld);
+    const y = -half * 0.27 + 0.0675 * k, turn = new THREE.Matrix4().makeRotationY(Math.PI / 2);   // (the dashboard's far edge is a little over a quarter of the way down from the middle)
+    for (const [g, s] of [[this.right, 1], [this.left, -1]] as [THREE.Group, number][]) { new THREE.Matrix4().makeTranslation(s * (wide - 0.1 * k), y, -D).multiply(turn).premultiply(inv).decompose(g.position, g.quaternion, g.scale); g.scale.setScalar(k); }
+  }
   /** The wheel: `a` radians, + to the right. */
   turn(a: number) {
     this.wheel.rotation.z = -a; this.wheel.parent!.updateMatrix(); this.wheel.updateMatrix(); const M = new THREE.Matrix4().multiplyMatrices(this.wheel.parent!.matrix, this.wheel.matrix), up = new THREE.Vector3(0, 1, 0);
@@ -107,6 +121,6 @@ export class Seat {
       this.chaseH += Math.atan2(Math.sin(h - this.chaseH), Math.cos(h - this.chaseH)) * Math.min(1, dt * 3.2); const a = this.chaseH + this.look, ch = Math.cos(a), sh = Math.sin(a); let D = tall ? 8.4 : 6.6; for (let q = 2.4; q < D; q += 0.5) if (!free(x - ch * q, z - sh * q)) { D = Math.max(2.6, q - 0.4); break; }
       const y = car.position.y; c.position.set(x - ch * D, y + 2.7, z - sh * D); c.lookAt(x + ch * 2.6, y + 1.2, z + sh * 2.6); c.near = 0.25; c.fov = (tall ? 64 : 50) + Math.min(1, sp / 19) ** 2 * 6;
     }
-    c.updateProjectionMatrix(); c.updateMatrixWorld(true);
+    c.updateProjectionMatrix(); c.updateMatrixWorld(true); if (this.first) pit.blocks(c);
   }
 }
