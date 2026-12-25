@@ -1,5 +1,6 @@
 // The game's look (soft, painterly, warm Goan light); ?look=old still shows the old cartoon one. The new look: filmic colour, a real sky the sun moves across, soft contact shadows in the
 // corners (ambient occlusion), a gentle glow on bright lamps at night, and no hard cel bands or ink outlines.
+import { RIDE } from '../entities/rideFlag';
 import * as THREE from 'three';
 import './noise'; import './quickLight';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
@@ -89,6 +90,8 @@ export const PAINTED = REAL && !q.includes('look=real');
 /** The clear look (22 December 2026, after the user's city-builder picture): the same town in crisp, natural light. Real
  *  December sun and sharp shadows, true tile and plaster colours, a compound round every house. The
  *  game's look since then; ?look=painted shows the painted look before it. */
+/** The scooter ride where the realistic look is off (phones): the painted look's daylight is made for looking down on the town. */
+export const PHONE_RIDE = RIDE && !AAA;
 export const CLEAR = PAINTED && !q.includes('look=painted');
 if (PAINTED && !CLEAR) THREE.ShaderChunk.lights_lambert_pars_fragment = THREE.ShaderChunk.lights_lambert_pars_fragment.replace(
   'float dotNL = saturate( dot( geometryNormal, directLight.direction ) );',
@@ -233,6 +236,10 @@ export class Look {
       const u = (this.dome.material as THREE.ShaderMaterial).uniforms, dusk = Math.max(0, 1 - Math.abs(dir.y) * 3.2), k = (1 - dark) * (1 - dusk) * (1 - this.wet);
       (u.top.value as THREE.Color).lerp(new THREE.Color(0.11, 0.27, 0.66), k); (u.low.value as THREE.Color).lerp(new THREE.Color(0.5, 0.7, 0.95), k);
     }
+    if (PHONE_RIDE && this.dome) {   // (from the saddle, on a phone: the sky is half the picture, so a real one's blue, paler towards the roofs)
+      const u = (this.dome.material as THREE.ShaderMaterial).uniforms, dusk = Math.max(0, 1 - Math.abs(dir.y) * 3.2), k = (1 - dark) * (1 - dusk) * (1 - this.wet);
+      (u.top.value as THREE.Color).lerp(new THREE.Color(0.1, 0.26, 0.62), k); (u.low.value as THREE.Color).lerp(new THREE.Color(0.36, 0.58, 0.86), k);
+    }
     if (!this.sky) return;
     const u = this.sky.material.uniforms;
     u.sunPosition.value.copy(dir).multiplyScalar(1000);
@@ -247,9 +254,10 @@ export class Look {
       if (this.dome) fc.lerp(new THREE.Color(0.6 - dark * 0.5, 0.74 - dark * 0.6, 0.94 - dark * 0.66), Math.min(1, dusk * 1.6)).lerp(new THREE.Color(0.95, 0.6, 0.48), dusk * 0.75);
       if (this.upland > 0) fc.lerp(new THREE.Color(0.47, 0.515, 0.60).multiplyScalar(1 - dark * 0.88), this.upland * (1 - dusk * 0.6));   // round Dudhsagar cloud and spray, grey, not the blue of dry air
     }
+    if (PHONE_RIDE && this.scene.fog) (this.scene.fog as THREE.Fog).color.lerp(new THREE.Color(0.5, 0.68, 0.88), (1 - dark) * (1 - this.wet) * 0.7);
     if (AAA && this.scene.fog) (this.scene.fog as THREE.Fog).color.lerp(new THREE.Color(0.6, 0.74, 0.9), (1 - dark) * (1 - this.wet) * 0.75);
     this.renderer.toneMappingExposure = (AAA ? 1 + 0.12 * (1 - dark) : 1) - dark * (CLEAR ? 0.12 : 0.4) - this.wet * 0.12;
-    if (CLEAR && !AAA && this.paint) { const u = this.paint.uniforms; u.con.value = 0.32 - 0.16 * dark; u.lift.value.set(0.004 + 0.006 * dark, 0.006 + 0.010 * dark, 0.014 + 0.026 * dark); }   // the night's darks stay open and blue
+    if (CLEAR && !AAA && this.paint) { const u = this.paint.uniforms; u.con.value = 0.32 - 0.16 * dark; u.lift.value.set(0.004 + 0.006 * dark, 0.006 + 0.010 * dark, 0.014 + 0.026 * dark); if (PHONE_RIDE) u.con.value = 0.12; }   // the night's darks stay open and blue
     if (this.wet > 0) {   // the monsoon: a low grey sky, the haze closing in grey
       const grey = new THREE.Color(0.42 - dark * 0.35, 0.46 - dark * 0.38, 0.5 - dark * 0.4);
       if (this.scene.fog) (this.scene.fog as THREE.Fog).color.lerp(grey, 0.7 * this.wet);

@@ -2,7 +2,7 @@
 // the street tubelights come on, and the few nearest the child light the ground for real.
 import * as THREE from 'three';
 import { AAA, aaaLight } from '../world/aaa';
-import { NEW_LOOK, REAL, PAINTED, CLEAR } from '../world/look';
+import { NEW_LOOK, REAL, PAINTED, CLEAR, PHONE_RIDE } from '../world/look';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Network } from '../world/network';
 import type { Ground } from '../world/data';
@@ -139,6 +139,7 @@ export class Clock {
       hemi.intensity = 1.35 + 0.55 * k + 0.5 * dusk; hemi.color.set(0xa9c4ff).lerp(new THREE.Color(0x6f8be0), k).lerp(new THREE.Color(0xd59cc0), 0.45 * dusk); hemi.groundColor.set(0xd9a877).lerp(new THREE.Color(0x4a4468), k);
       sun.intensity += 0.5 * k;
     }
+    if (PHONE_RIDE) { const d = 1 - k; hemi.intensity += 1.25 * d; hemi.color.lerp(new THREE.Color(0.72, 0.8, 0.95), 0.75 * d); hemi.intensity += 0.9 * k; hemi.color.lerp(new THREE.Color(0.42, 0.44, 0.6), 0.75 * k); sun.color.lerp(new THREE.Color(0.75, 0.75, 0.85), 0.6 * k); }   // (down in the street the shade is where you ride: lighter, and less blue)
     sun.intensity += (this.moonLight - 0.45) * k; sun.color.lerp(new THREE.Color(0xa8bce8), 0.35 * k);   // moonlight: as strong as the moon is full and high, blue-silver
     hemi.intensity *= 1 + (this.moonLight - 0.45) * 0.35 * k;
     if (this.wet > 0) { sun.intensity *= 1 - 0.75 * this.wet; hemi.intensity *= 1 - 0.3 * this.wet; hemi.color.lerp(new THREE.Color(0xa8b4c0), 0.6 * this.wet); }   // the monsoon: grey, flat light
