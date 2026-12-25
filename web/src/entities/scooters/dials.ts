@@ -1,0 +1,58 @@
+// The speedometers: each scooter's own face, drawn here, with numbers and signs only, no names. Two have a needle, two a digital screen.
+import * as THREE from 'three';
+import { soft, type V3 } from './kit';
+
+/** `shape` in halves of width and height, right and up; `max` in km/h. */
+export interface Dial { at: V3; tilt: number; w: number; h: number; shape: [number, number][]; face: Face }
+interface Face { max: number; needle?: { at: [number, number]; from: number; to: number; long: number; color: number; hub: number }; digits?: { at: [number, number]; h: number; ink: string; glass: string }; draw(c: CanvasRenderingContext2D, W: number, H: number): void }
+const rad = Math.PI / 180, FONT = 'Arial, sans-serif';
+export const SHIELD: [number, number][] = [[-0.22, -1.04], [0.22, -1.04], [1.02, -0.02], [1.02, 0.36], [0.6, 0.98], [0, 1.04], [-0.6, 0.98], [-1.02, 0.36], [-1.02, -0.02]];
+export const ALMOND: [number, number][] = [[-1.1, 0], [-0.55, 0.78], [0, 1.08], [0.55, 0.78], [1.1, 0], [0.55, -0.78], [0, -1.08], [-0.55, -0.78]];
+export const SCREEN: [number, number][] = [[-1, -0.86], [-0.9, -1], [0.9, -1], [1, -0.86], [1, 0.86], [0.9, 1], [-0.9, 1], [-1, 0.86]];
+const text = (c: CanvasRenderingContext2D, s: string, x: number, y: number, px: number, ink: string, w = 700) => { c.fillStyle = ink; c.font = `${w} ${px | 0}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(s, x, y); };
+/** Ticks and numbers round an oval arc; `red` from that speed on. */
+function arc(c: CanvasRenderingContext2D, x: number, y: number, rx: number, ry: number, n: { max: number; step: number; from: number; to: number; red: number; px: number; out: number; ink: string }) {
+  for (let v = 0; v <= n.max; v += n.step / 4) { const a = -(n.from + (n.to - n.from) * v / n.max) * rad, big = v % n.step === 0, L = big ? 0.82 : 0.9; c.strokeStyle = v >= n.red ? '#e23a2a' : n.ink; c.lineWidth = big ? 5 : 2.5; c.beginPath(); c.moveTo(x + Math.cos(a) * rx, y + Math.sin(a) * ry); c.lineTo(x + Math.cos(a) * rx * L, y + Math.sin(a) * ry * L); c.stroke(); if (big) text(c, String(v), x + Math.cos(a) * rx * n.out, y + Math.sin(a) * ry * n.out, n.px, n.ink); }
+}
+const miles = (c: CanvasRenderingContext2D, x: number, y: number, px: number) => { c.fillStyle = '#050607'; c.fillRect(x - px * 2, y - px * 0.62, px * 4, px * 1.24); c.strokeStyle = '#6d7276'; c.lineWidth = 2; c.strokeRect(x - px * 2, y - px * 0.62, px * 4, px * 1.24); [...'012470'].forEach((s, i) => { if (i === 5) { c.fillStyle = '#e8e6e0'; c.fillRect(x + px * 1.36, y - px * 0.6, px * 0.62, px * 1.2); } text(c, s, x + (i - 2.5) * px * 0.66, y + 1, px, i === 5 ? '#b3261c' : '#e8e6e0', 600); }); };
+const pump = (c: CanvasRenderingContext2D, x: number, y: number, s: number, ink: string) => { c.fillStyle = ink; c.fillRect(x - s / 2, y - s / 2, s * 0.62, s); c.fillStyle = '#101214'; c.fillRect(x - s * 0.38, y - s * 0.36, s * 0.38, s * 0.28); c.strokeStyle = ink; c.lineWidth = s * 0.12; c.beginPath(); c.moveTo(x + s * 0.12, y - s * 0.1); c.lineTo(x + s * 0.34, y); c.lineTo(x + s * 0.34, y + s * 0.4); c.stroke(); };
+const cells = (c: CanvasRenderingContext2D, n: number, on: number, at: (u: number) => [number, number, number, number], ink: string) => { for (let i = 0; i < n; i++) { const [x, y, w, h] = at(i / n); c.fillStyle = ink; c.globalAlpha = i < on ? 1 : 0.16; c.fillRect(x, y, w, h); } c.globalAlpha = 1; };
+/** Three digits as a digital screen writes them, side by side in a strip: 0 to 9, then an empty one. */
+const LIT = ['abcdef', 'bc', 'abged', 'abgcd', 'fgbc', 'afgcd', 'afgedc', 'abc', 'abcdefg', 'abcdfg', ''];
+function seven(c: CanvasRenderingContext2D, s: string, x: number, y: number, w: number, h: number, ink: string, ghost = 0.07) { const t = w * 0.17, m = (h - t) / 2; const R: Record<string, number[]> = { a: [t, 0, w - 2 * t, t], b: [w - t, t * 0.6, t, m - t * 0.4], c: [w - t, m + t * 0.8, t, m - t * 0.4], d: [t, h - t, w - 2 * t, t], e: [0, m + t * 0.8, t, m - t * 0.4], f: [0, t * 0.6, t, m - t * 0.4], g: [t, m, w - 2 * t, t] };
+  c.fillStyle = ink; for (const k in R) { c.globalAlpha = s.includes(k) ? 1 : ghost; const r = R[k]; c.fillRect(x + r[0], y + r[1], r[2], r[3]); } c.globalAlpha = 1; }
+const row = (c: CanvasRenderingContext2D, n: string, x: number, y: number, h: number, ink: string) => [...n].forEach((d, i) => seven(c, LIT[+d], x + i * h * 0.72, y, h * 0.5, h, ink, 0));
+
+/** Activa: a black shield; white scale turning red, an orange needle lying level at rest, the fuel gauge under it. */
+export const ACTIVA: Face = { max: 110, needle: { at: [0, 0.02], from: 183, to: 0, long: 0.27, color: 0xff5a26, hub: 0.035 }, draw(c, W, H) {
+  c.fillStyle = '#14171b'; c.fillRect(0, 0, W, H); const x = W / 2, y = H * 0.48; c.strokeStyle = '#8b9196'; c.lineWidth = 2; c.beginPath(); c.moveTo(W * 0.1, H * 0.42); c.lineTo(W * 0.4, H * 0.99); c.moveTo(W * 0.9, H * 0.42); c.lineTo(W * 0.6, H * 0.99); c.stroke();
+  arc(c, x, y, W * 0.27, H * 0.31, { max: 100, step: 20, from: 183, to: 16.6, red: 65, px: H * 0.092, out: 1.24, ink: '#f1f2f0' }); miles(c, x + W * 0.005, y - H * 0.105, H * 0.075); text(c, 'km/h', W * 0.86, H * 0.47, H * 0.065, '#f1f2f0');
+  const fy = H * 0.86; for (let i = 0; i <= 4; i++) { const a = -(150 - i * 30) * rad; c.strokeStyle = i ? '#f1f2f0' : '#e23a2a'; c.lineWidth = 4; c.beginPath(); c.moveTo(x + Math.cos(a) * H * 0.17, fy + Math.sin(a) * H * 0.17); c.lineTo(x + Math.cos(a) * H * 0.13, fy + Math.sin(a) * H * 0.13); c.stroke(); } text(c, 'E', x - H * 0.2, fy - H * 0.11, H * 0.07, '#e23a2a'); text(c, 'F', x + H * 0.2, fy - H * 0.11, H * 0.07, '#f1f2f0'); pump(c, x + H * 0.36, fy - H * 0.17, H * 0.085, '#f1f2f0');
+  c.strokeStyle = '#ff5a26'; c.lineWidth = 6; c.beginPath(); c.moveTo(x, fy); c.lineTo(x + H * 0.055, fy - H * 0.135); c.stroke(); c.fillStyle = '#2a2d31'; c.beginPath(); c.arc(x, fy, H * 0.03, 0, 7); c.fill(); } };
+/** Chetak: an almond in a chrome rim; cream figures on black, a pale needle from the lower edge. */
+export const CHETAK: Face = { max: 120, needle: { at: [0, -0.2], from: 168, to: 12, long: 0.5, color: 0xe9e6da, hub: 0.075 }, draw(c, W, H) {
+  c.fillStyle = '#15171a'; c.fillRect(0, 0, W, H); const x = W / 2, y = H * 0.7; arc(c, x, y, W * 0.3, H * 0.44, { max: 120, step: 20, from: 168, to: 12, red: 999, px: H * 0.115, out: 1.2, ink: '#efe6bd' }); miles(c, x, y - H * 0.19, H * 0.09); text(c, 'km/h', x + W * 0.17, y + H * 0.06, H * 0.075, '#efe6bd'); } };
+/** Fascino 125: a black shield with a pale blue digital screen: a rising row of bars, the speed, the distance, the fuel. */
+export const FASCINO: Face = { max: 199, digits: { at: [0.055, 0.13], h: 0.22, ink: '#0f1a22', glass: '#b9dcec' }, draw(c, W, H) {
+  c.fillStyle = '#121417'; c.fillRect(0, 0, W, H); const x0 = W * 0.22, x1 = W * 0.78, y0 = H * 0.16, y1 = H * 0.72, ink = '#0f1a22'; c.fillStyle = '#b9dcec'; c.beginPath(); c.moveTo(x0 + 12, y0); c.lineTo(x1 - 12, y0); c.lineTo(x1, y0 + 14); c.lineTo(x1 - W * 0.035, y1); c.lineTo(x0 + W * 0.035, y1); c.lineTo(x0, y0 + 14); c.closePath(); c.fill();
+  cells(c, 14, 6, u => [x0 + W * 0.025 + u * W * 0.51, y0 + H * 0.03 + Math.max(0, 0.35 - u) * H * 0.2, W * 0.03, H * 0.055], ink); text(c, 'km/h', x1 - W * 0.085, H * 0.515, H * 0.055, ink); text(c, 'ODO', x0 + W * 0.085, H * 0.575, H * 0.045, ink); row(c, '012470', W * 0.39, H * 0.545, H * 0.06, ink); text(c, 'km', W * 0.68, H * 0.575, H * 0.045, ink);
+  text(c, 'E', x0 + W * 0.06, H * 0.67, H * 0.045, ink); text(c, 'F', x1 - W * 0.06, H * 0.67, H * 0.045, ink); cells(c, 6, 4, u => [x0 + W * 0.09 + u * W * 0.39, H * 0.645, W * 0.055, H * 0.045], ink);
+  c.fillStyle = '#2b2f34'; c.beginPath(); c.arc(W / 2, H * 0.84, H * 0.05, 0, 7); c.fill(); c.fillStyle = '#39c46a'; c.beginPath(); c.arc(W * 0.86, H * 0.42, H * 0.016, 0, 7); c.fill(); } };
+/** Dio: a flat black panel with a grey digital screen; the speed large, the fuel in blocks beside it. */
+export const DIO: Face = { max: 199, digits: { at: [0.02, 0.1], h: 0.42, ink: '#12171a', glass: '#bcc5c0' }, draw(c, W, H) {
+  c.fillStyle = '#15171a'; c.fillRect(0, 0, W, H); const x0 = W * 0.15, x1 = W * 0.85, ink = '#12171a'; c.fillStyle = '#bcc5c0'; c.fillRect(x0, H * 0.12, x1 - x0, H * 0.76);
+  text(c, 'km/h', x1 - W * 0.085, H * 0.55, H * 0.1, ink); cells(c, 6, 4, u => [x0 + W * 0.045, H * 0.66 - u * H * 0.5, W * 0.06 + u * W * 0.03, H * 0.06], ink); text(c, 'F', x0 + W * 0.025, H * 0.22, H * 0.09, ink); text(c, 'E', x0 + W * 0.025, H * 0.69, H * 0.09, ink);
+  c.fillStyle = ink; c.fillRect(x0 + W * 0.02, H * 0.755, x1 - x0 - W * 0.04, 2); text(c, 'ODO', x0 + W * 0.075, H * 0.82, H * 0.085, ink); row(c, '012470', W * 0.42, H * 0.775, H * 0.085, ink); text(c, 'km', W * 0.7, H * 0.82, H * 0.085, ink); ['#39c46a', '#e8a92c', '#4a8ff0'].forEach((k, i) => { c.fillStyle = k; c.globalAlpha = 0.55; c.beginPath(); c.arc(i === 1 ? W * 0.92 : W * 0.075, H * (0.25 + i * 0.25), H * 0.025, 0, 7); c.fill(); }); c.globalAlpha = 1; } };
+
+const canvas = (W: number, H: number, f: (c: CanvasRenderingContext2D) => void) => { const cv = document.createElement('canvas'); cv.width = W; cv.height = H; f(cv.getContext('2d')!); const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
+/** The face, lying in its own plane, and what sets its speed. */
+export function buildDial(d: Dial): { obj: THREE.Group; speed(kmh: number): void } {
+  const g = new THREE.Group(), W = 512, H = Math.round(W * d.h / d.w), f = d.face, k = 0.99, s = new THREE.Shape(soft(d.shape, 2).map(p => new THREE.Vector2(p[0] * d.w / 2 * k, p[1] * d.h / 2 * k))), geo = new THREE.ShapeGeometry(s), uv = geo.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / d.w + 0.5, uv.getY(i) / d.h + 0.5); g.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: canvas(W, H, c => f.draw(c, W, H)) })));
+  if (f.needle) { const n = f.needle, L = n.long * d.h, m = new THREE.MeshBasicMaterial({ color: n.color }), a = new THREE.Group(); a.position.set(n.at[0] * d.w, n.at[1] * d.h, 0.0014); a.add(new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape([[-0.18, -0.0016], [1, -0.0005], [1, 0.0005], [-0.18, 0.0016]].map(p => new THREE.Vector2(p[0] * L, p[1])))), m)); const hub = new THREE.Mesh(new THREE.CircleGeometry(n.hub * d.h, 16), m); hub.position.z = 0.0003; a.add(hub); g.add(a);
+    return { obj: g, speed: v => { a.rotation.z = (n.from + (n.to - n.from) * Math.min(f.max, Math.max(0, v)) / f.max) * rad; } }; }
+  const q = f.digits!, h = q.h * d.h, w = h * 0.62, N = LIT.length, tex = canvas(64 * N, 104, c => { c.fillStyle = q.glass; c.fillRect(0, 0, 64 * N, 104); LIT.forEach((l, i) => seven(c, l, i * 64 + 8, 2, 48, 100, q.ink)); });
+  const pos: number[] = [], idx: number[] = []; for (let i = 0; i < 3; i++) { const x = q.at[0] * d.w + (i - 1.5) * w, y = q.at[1] * d.h - h / 2, b = i * 4; pos.push(x, y, 0.0006, x + w, y, 0.0006, x + w, y + h, 0.0006, x, y + h, 0.0006); idx.push(b, b + 1, b + 2, b, b + 2, b + 3); }
+  const dg = new THREE.BufferGeometry(), t = new THREE.Float32BufferAttribute(new Float32Array(24), 2); dg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); dg.setAttribute('uv', t); dg.setIndex(idx); g.add(new THREE.Mesh(dg, new THREE.MeshBasicMaterial({ map: tex }))); let was = -1;
+  return { obj: g, speed: v => { const n = Math.round(Math.min(f.max, Math.max(0, v))); if (n === was) return; was = n; const D = [n > 99 ? Math.floor(n / 100) : 10, n > 9 ? Math.floor(n / 10) % 10 : 10, n % 10]; D.forEach((e, i) => { const a = e / N, b = (e + 1) / N; t.setXY(i * 4, a, 0); t.setXY(i * 4 + 1, b, 0); t.setXY(i * 4 + 2, b, 1); t.setXY(i * 4 + 3, a, 1); }); t.needsUpdate = true; } };
+}
