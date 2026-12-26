@@ -204,7 +204,7 @@ export class Look {
       u.tint.value.set(1.0, 0.98, 0.93); u.lift.value.set(0.012, 0.012, 0.016);
       if (PAINTED) { u.sat.value = 1.12; u.con.value = 0.1; u.vig.value = 0.12; u.tint.value.set(1.04, 1.01, 0.95); u.lift.value.set(0.035, 0.03, 0.045); }   // bright and cheerful but soft (1.25 / 0.2 burnt the roofs on phones), the shade lifted and a little violet
       if (CLEAR) { u.sat.value = 0.98; u.con.value = 0.32; u.vig.value = 0.1; u.tint.value.set(1.16, 1.12, 1.06); u.lift.value.set(0.004, 0.006, 0.014); }   // natural colour, solid darks: the light does the work
-      if (AAA) { renderer.toneMapping = THREE.AgXToneMapping; u.sat.value = 1.28; u.con.value = 0.62; u.vig.value = 0.16; u.tint.value.set(1.04, 1.02, 0.98); u.lift.value.set(0, 0, 0); u.up.value = 1; }   // (the realistic pilot: a neutral film grade)
+      if (AAA) { renderer.toneMapping = THREE.NeutralToneMapping; u.sat.value = 1.06; u.con.value = 0.15; u.vig.value = 0.16; u.tint.value.set(1.04, 1.02, 0.98); u.lift.value.set(0, 0, 0); u.up.value = 1; }   // (the realistic pilot: a neutral film grade)
     }
   }
 
