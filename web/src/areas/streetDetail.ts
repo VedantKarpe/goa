@@ -21,6 +21,7 @@ import { LIGHT, detailView } from '../world/look';
 import { room, slicer } from '../world/slice';
 
 import { RIDE, onLine, rideHouse } from '../entities/rideFlag';
+import { wireMesh } from '../world/wires';
 export { STREET_DETAIL } from '../world/look';   // the pilot is behind a flag until it is approved: ?detail=street
 export const PHONE = LIGHT || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
 /** The town scooters at the kerb, fetched along with the places that use them (areas/registry.ts); without them, the plain one below. */
@@ -228,7 +229,7 @@ export function buildStreetDetail(d: PanjimData, g: Ground, houses: Building[], 
   return {
     group, get done() { return done; },
     near(px, pz, build = true) {
-      if (!done && build) room.near = performance.now(); if (!done && build && room.credit > 0) done = !!it.next().done;   // (built a few milliseconds a frame: in one go it held a frame 40 ms)
+      if (!done && build) room.near = performance.now(); if (!done && build && room.credit > 0) do done = !!it.next().done; while (!done && room.used < room.more);   // (built a few milliseconds a frame: in one go it held a frame 40 ms)
       const R = reach(SHOW);
       for (const c of groups) { const [x, z] = c.userData.at as [number, number]; const dd = Math.hypot(x - px, z - pz); c.visible = Math.abs(x - px) < R + CELL / 2 && Math.abs(z - pz) < R + CELL / 2 && dd < R + CELL * 0.4; if (c.visible) for (const f of c.userData.fine as THREE.Object3D[]) f.visible = dd < SHOW + CELL * 0.4; }   // (the wires and name plates: near only, from up high the wires were a scribble)
     },
@@ -384,10 +385,10 @@ function* streetSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: nu
   }
   // the wires: three conductors between poles (a little sag), a heavier bundle of cables lower down that sags more,
   // and a service wire from a pole to a house or two nearby
-  const wire = (c: Cell, a: THREE.Vector3, b: THREE.Vector3, sag: number, n = 8) => {
+  const wire = (c: Cell, a: THREE.Vector3, b: THREE.Vector3, sag: number, thick = 0.02, n = 8) => {
     for (let k = 0; k < n; k++) {
       const t0 = k / n, t1 = (k + 1) / n, s0 = 4 * sag * t0 * (1 - t0), s1 = 4 * sag * t1 * (1 - t1);
-      c.wires.push(a.x + (b.x - a.x) * t0, a.y + (b.y - a.y) * t0 - s0, a.z + (b.z - a.z) * t0, a.x + (b.x - a.x) * t1, a.y + (b.y - a.y) * t1 - s1, a.z + (b.z - a.z) * t1);
+      c.wires.push(a.x + (b.x - a.x) * t0, a.y + (b.y - a.y) * t0 - s0, a.z + (b.z - a.z) * t0, a.x + (b.x - a.x) * t1, a.y + (b.y - a.y) * t1 - s1, a.z + (b.z - a.z) * t1, thick);
     }
   };
   for (let i = 0; i < poles.length; i++) {
@@ -396,7 +397,7 @@ function* streetSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: nu
     const tip = (q: typeof P, o: number, h: number) => new THREE.Vector3(q.x + q.nx * o, q.y + h, q.z + q.nz * o);
     if (Q && Q.ri === P.ri && Math.hypot(Q.x - P.x, Q.z - P.z) < 45) {
       for (const o of [-0.75, 0, 0.75]) wire(c, tip(P, o, 8.3), tip(Q, o, 8.3), 0.35);
-      wire(c, tip(P, 0.12, 6.9), tip(Q, 0.12, 6.9), 0.75); wire(c, tip(P, 0.16, 6.75), tip(Q, 0.16, 6.75), 0.8);
+      wire(c, tip(P, 0.12, 6.9), tip(Q, 0.12, 6.9), 0.75, 0.05); wire(c, tip(P, 0.16, 6.75), tip(Q, 0.16, 6.75), 0.8, 0.035);
     }
     // service wires: to the nearest wall points of the nearest houses
     const drops: { x: number; z: number; d: number; h: Building }[] = [];
@@ -410,7 +411,22 @@ function* streetSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: nu
       if (best.d > 3 && best.d < 16) drops.push({ ...best, h });
     }
     drops.sort((a, b) => a.d - b.d);
-    for (const dr of drops.slice(0, PHONE ? 1 : 2)) wire(c, tip(P, 0, 7.3), new THREE.Vector3(dr.x, Math.min(dr.h.top - 0.6, dr.h.base + 5.2), dr.z), 0.3, 6);
+    for (const dr of drops.slice(0, PHONE ? 1 : 2)) wire(c, tip(P, 0, 7.3), new THREE.Vector3(dr.x, Math.min(dr.h.top - 0.6, dr.h.base + 5.2), dr.z), 0.3, 0.016, 6);
+  }
+  // the poles and wires go up first: everything used to appear together at the very end, and on a slow computer or phone the
+  // street had no wires for minutes (26 Dec 2026). The poles here only stand in until their square is finished, below.
+  const solidMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  const squares = new Map<Cell, { cg: THREE.Group; early: THREE.Mesh | null }>();
+  const square = (k: string, c: Cell) => {
+    let q = squares.get(c); if (q) return q;
+    const cg = new THREE.Group(); cg.name = 'street detail square'; cg.userData.at = k.split(',').map(v => (Number(v) + 0.5) * CELL); cg.userData.fine = [];
+    squares.set(c, q = { cg, early: null }); groups.push(cg); group.add(cg); return q;
+  };
+  for (const [k, c] of cells) {
+    if (!c.wires.length) continue;
+    if (due()) yield;
+    const q = square(k, c), w = wireMesh(c.wires); q.cg.add(w); q.cg.userData.fine.push(w);
+    if (c.parts.length) { q.early = new THREE.Mesh(mergeGeometries(c.parts.map(s => s.index ? s.toNonIndexed() : s))!, solidMat); q.early.castShadow = q.early.receiveShadow = true; q.cg.add(q.early); }
   }
 
   // where a street meets another: its name on a corner wall; where it meets a bigger road, a zebra across the lane
@@ -637,13 +653,11 @@ function* streetSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: nu
   // the squares: each its own meshes, shown near the child only
   const paveMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: paverTexture() });
   const signMat = opts.shops ? new THREE.MeshLambertMaterial({ map: signTexture(), side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }) : null;
-  const solidMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   const flatMat = new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const aoMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, side: THREE.DoubleSide });
-  const wireMat = new THREE.LineBasicMaterial(CLEAR ? { color: 0x2a2826, transparent: true, opacity: 0.42, depthWrite: false } : { color: 0x1d1c1b });
   for (const [k, c] of cells) {
     if (due()) yield;
-    const [cx, cz] = k.split(',').map(v => (Number(v) + 0.5) * CELL), cg = new THREE.Group(); cg.name = 'street detail square'; cg.userData.at = [cx, cz];
+    const q = square(k, c), cg = q.cg, [cx, cz] = cg.userData.at as [number, number];
     const solid = [c.solid.empty ? null : c.solid.build(), ...c.parts].filter(Boolean) as THREE.BufferGeometry[];
     for (const s of solid) if (!s.attributes.normal) s.computeVertexNormals();
     if (solid.length) { const m = new THREE.Mesh(mergeGeometries(solid.map(s => s.index ? s.toNonIndexed() : s))!, solidMat); m.castShadow = m.receiveShadow = true; cg.add(m); }
@@ -651,11 +665,10 @@ function* streetSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: nu
     if (signMat && !c.signs.empty) { const sg = c.signs.build(); sg.deleteAttribute('color'); const m = new THREE.Mesh(sg, signMat); m.receiveShadow = true; cg.add(m); }
     if (!c.flat.empty) { const m = new THREE.Mesh(c.flat.build(), flatMat); m.receiveShadow = true; cg.add(m); }
     if (!c.ao.empty) { const m = new THREE.Mesh(c.ao.build(), aoMat); m.renderOrder = 6; cg.add(m); }
-    const fine: THREE.Object3D[] = []; cg.userData.fine = fine;
-    if (c.wires.length) { const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(c.wires, 3)); const ln = new THREE.LineSegments(lg, wireMat); cg.add(ln); fine.push(ln); }
+    if (q.early) { cg.remove(q.early); q.early.geometry.dispose(); q.early = null; }
+    const fine = cg.userData.fine as THREE.Object3D[];
     for (const p of c.plates) { cg.add(p); fine.push(p); }
     if (kerb && c.scoots.length) for (const m of kerb.parkedScooters(c.scoots, Math.abs(Math.round(cx / CELL - 0.5) * 3 + Math.round(cz / CELL - 0.5)))) { m.castShadow = true; cg.add(m); }   // (one kind to a square: two draws)
-    groups.push(cg); group.add(cg);
   }
   group.userData.spots = spots;
 }

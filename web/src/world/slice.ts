@@ -7,7 +7,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 /** The street you stand in is still being dressed (its builder says so as it works): the next pieces of Goa and the far trees
  *  hold back meanwhile. On a warm laptop they took all but a fiftieth of the time, and a town stood bare for a minute (25 Dec 2026). */
 export const nearFirst = () => performance.now() - room.near < 250;
-export const room = { ms: Infinity, used: 0, credit: 0, at: 0, near: -1e9 };   // (at: when this frame started: a builder that rests of its own accord was charged for the whole frames between)   // (credit: what is saved up; a single step can overrun its frame, and the next frames then build nothing until it is paid back)
+export const room = { ms: Infinity, used: 0, credit: 0, at: 0, near: -1e9, more: 0 };   // (more: ms a frame the street you stand in may take on a slow computer, in several steps: one small step a frame, at a few frames a second, left it without poles and wires for minutes; 0 otherwise)   // (at: when this frame started: a builder that rests of its own accord was charged for the whole frames between)   // (credit: what is saved up; a single step can overrun its frame, and the next frames then build nothing until it is paid back)
 // (ms: what this frame has left for building, shared by all the builders (each with 3 ms of its own, five at work at once made 15); main.ts sets it as each frame starts)
 export function slicer(ms = 3): () => boolean {
   let t = performance.now(), resumed = false;
