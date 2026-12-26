@@ -1,0 +1,4 @@
+/scooter /?play=1&ride=1&on=1 302
+/scooter-rain /?play=1&ride=1&on=1&rain=1 302
+/car /?play=1&ride=1&car=swift 302
+/car-rain /?play=1&ride=1&car=swift&rain=1 302
