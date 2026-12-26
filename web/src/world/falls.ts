@@ -6,6 +6,7 @@ import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferG
 import type { Ground } from './data';
 import { T } from './data';
 import { Dudhsagar } from './dudhsagarFalls';
+import { TambdiFall } from './tambdiFall';
 
 function puffTexture(): THREE.Texture {
   const c = document.createElement('canvas'); c.width = c.height = 64;
@@ -20,13 +21,16 @@ const N = 70;
 
 export class FallSpray {
   readonly group = new THREE.Group();
-  private falls: Fall[] = []; private dudh: Dudhsagar | null = null;
+  private falls: Fall[] = []; private dudh: Dudhsagar | null = null; private tambdi: TambdiFall | null = null;
   private tex = puffTexture();
   constructor(private g: Ground) { this.group.name = 'waterfall spray'; }
 
+  /** Starting beside the Tambdi Surla falls, and they are not here yet. */
+  coming(px: number, pz: number): boolean { const g = this.g.glen; return !!g && Math.hypot(g.x - px, g.z - pz) < 400 && !this.tambdi?.done; }
   /** A fall near (x, z): its foot is the lowest river tile within reach of the point, its top the highest. */
   add(x: number, z: number, reach = 260) {
     const own = Dudhsagar.at(this.g); if (own && Math.hypot(own.x - x, own.z - z) < 500) { if (!this.dudh) { this.dudh = new Dudhsagar(this.g); this.group.add(this.dudh.group); } return; }   // Dudhsagar is built from measurements
+    const gl = this.g.glen; if (gl && Math.hypot(gl.x - x, gl.z - z) < 200) { if (!this.tambdi) { this.tambdi = new TambdiFall(this.g); this.group.add(this.tambdi.group); } return; }   // and Tambdi Surla has a gorge of its own (world/glen.ts)
     const g = this.g, W = g.W, H = g.H, R = Math.ceil(reach / T);
     const tx = Math.floor(x / T), tz = Math.floor(z / T);
     let lo: [number, number, number] | null = null, hi: [number, number, number] | null = null;
@@ -183,7 +187,7 @@ float fn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
 
   /** Each frame: the mist rises and drifts, each puff on its own few-second loop (only the falls within `near` m drawn). */
   update(t: number, px: number, pz: number, near = 2500, eye?: THREE.Vector3) {
-    this.time.value = t; this.dudh?.update(t, px, pz, eye);
+    this.time.value = t; this.dudh?.update(t, px, pz, eye); this.tambdi?.update(t, px, pz, eye);
     for (const f of this.falls) {
       f.pts.visible = Math.hypot(f.foot.x - px, f.foot.z - pz) < near;
       if (!f.pts.visible) continue;

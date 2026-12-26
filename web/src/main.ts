@@ -17,7 +17,7 @@ import { buildHorizon, lightHorizon, buildOverview } from './world/horizon';
 import { buildBuildings, BuildingIndex, windowsLit, cullChunks, lodBuildings } from './world/buildings';
 import type { LazyChunks } from './world/lazy';
 import { treeSteps, farTrees } from './world/trees'; import { slicer } from './world/slice';
-import { canopyAmount } from './world/canopy';
+import { canopyAmount, hillWood } from './world/canopy';
 import { Player } from './entities/player'; import type { Horn } from './entities/scooters/horns';
 import { Input } from './systems/input';
 import { CameraRig } from './systems/cameraRig'; import { openView } from './systems/openView';
@@ -48,7 +48,7 @@ import { areas as areaList } from './areas/registry';
 import { sfx, audio, prepareAudio, unlockAudio, setSound, isSoundOn } from './systems/sfx';
 import { loadModels, loadLandmarks, rawModel } from './world/models';
 import { groundFor } from './world/groundCache';
-import { tambdiSurlaAt, clearCompound, walkOnly, forestAround } from './areas/tambdiSurlaSpot';
+import { tambdiSurlaAt, templeModel, clearCompound, walkOnly, forestAround } from './areas/tambdiSurlaSpot';
 import { widenBeaches } from './world/beachSand';
 import { churchSteps } from './world/churchSteps';
 import { Boats } from './entities/boats';
@@ -141,7 +141,7 @@ async function start() {
   scene.add(hemi, sun, sun.target);
   scene.fog = new THREE.Fog(0xdcdcd4, 300, 1500);   // the humid haze that greys the far shore and Altinho
 
-  { const ts0 = tambdiSurlaAt(d); if (ts0) { walkOnly(d, ts0); forestAround(d, ts0); } }   // Tambdi Surla: deep in the forest, and no road to the temple: the last stretch is on foot
+  { const ts0 = tambdiSurlaAt(d); if (ts0) { walkOnly(d, ts0); forestAround(d, ts0, 800); } }   // Tambdi Surla: deep in the forest, and no road to the temple: the last stretch is on foot
   if (d.casinos) d.b = d.b.filter(([f]) => { let x = 0, y = 0; for (let i = 0; i < f.length; i += 2) { x += f[i] * 2 / f.length; y += f[i + 1] * 2 / f.length; } return !g.isWet(x * T, y * T) || !d.casinos!.some(c => Math.hypot(c[1] - x, c[2] - y) * T < c[4] * 0.6); });   // (the map has the casino ships as buildings too, each on its own patch of land)
   const church = churchSteps(d, g);   // the Immaculate Conception's stairway, to climb (world/churchSteps.ts)
   const roads = lazyRoads(d, g, part => toonify(part, [], () => true)); scene.add(roads.group);   // (the layout now; the surfaces a square at a time, nearest first)
@@ -364,6 +364,7 @@ async function start() {
   const spray = new FallSpray(g); scene.add(spray.group);   // the mist off each waterfall's pool (its white water is on the ground)
   disc.loadAll().then(ths => {   // the Goa trail: each theme's places here are stamps, and pins on the big map
     for (const th of ths) for (const p of th.places) if (p.here && p.kind === 'fall') spray.add(p.x, p.z);
+    spray.update(0, px, pz, 2500);   // (arriving at a big fall: its parts are fetched under the loader)
     // every other named church, chapel, temple and mosque here, on the maps (those already in the trail are shown as such)
     fetch(`${import.meta.env.BASE_URL}data/worship.json`).then(r => r.ok ? r.json() : null).then((wj: { places: [string, string, number, number][] } | null) => {
       if (!wj) return;
@@ -649,8 +650,9 @@ async function start() {
   const look = new Look(renderer, scene, rig.camera);
   // the far land and sea round the map, drawn behind the game (loaded after the town: the game starts without it)
   let horizon: THREE.Group | null = null;
+  let hills: { group: THREE.Group; update(time: number, px: number, pz: number, lit: number): void } | null = null;   // the mist on the hills behind the Tambdi Surla temple
   let sharp: SharpLand | null = null;   // from high up, the pieces round this one as sharp as its own overview
-  if (HORIZON) buildHorizon(d).then(h => { if (!h) return; horizon = h; const far = new THREE.Scene(); far.add(h); const ov = buildOverview(d, g, map.base, (d as { away?: string }).away ? null : d.piece ? `r${d.piece.r}c${d.piece.c}` : 'r0c0'); far.add(ov); (h.userData.mats as THREE.Material[]).push(ov.material as THREE.Material); sharp = new SharpLand(d, h.userData.heightAt, h.userData.mats); far.add(sharp.group); look.addFar(far); });
+  if (HORIZON) buildHorizon(d).then(h => { if (!h) return; horizon = h; const far = new THREE.Scene(); far.add(h); if (g.glen?.temple && !g.patch) void import('./areas/tambdiMist').then(m => { hills = m.hillMist(g, g.glen!.temple!.x, g.glen!.temple!.z); h.add(hills.group); look.farSmooth = true; }); const ov = buildOverview(d, g, map.base, (d as { away?: string }).away ? null : d.piece ? `r${d.piece.r}c${d.piece.c}` : 'r0c0'); far.add(ov); (h.userData.mats as THREE.Material[]).push(ov.material as THREE.Material); sharp = new SharpLand(d, h.userData.heightAt, h.userData.mats); far.add(sharp.group); look.addFar(far); });
   const resize = () => {
     if (pixelMode) renderer.setPixelRatio(pixelPR());
     renderer.setSize(app.clientWidth, app.clientHeight, false); look.setSize(app.clientWidth, app.clientHeight, renderer.getPixelRatio());
@@ -828,14 +830,14 @@ async function start() {
   let opening: { eye: [number, number, number]; at: [number, number, number]; x: number; z: number; wait: number; t: number; was: number } | null = null;   // coming to a great sight: seen whole first, then down to where you stand
   if (arrive) {   // come over from the next piece of Goa: where we were, the time, the points, still flying
     px = arrive.x; pz = arrive.z; child.heading = arrive.h; st.points = arrive.pts || 0;
-    const seen = arrive.fly ? null : fallsArrival(d, px, pz); if (seen) { px = seen.x; pz = seen.z; child.heading = -Math.PI / 2; }
+    const seen = arrive.fly ? null : fallsArrival(d, px, pz); if (seen) { px = seen.x; pz = seen.z; child.heading = seen.heading; }
     if (!arrive.fly && !(move.free(px, pz) && !g.isWet(px, pz))) {   // on foot (a place picked on the map home): the nearest open, dry ground
       let spot: [number, number] | null = null;
       for (let r = 3; r < 150 && !spot; r += 3) for (let a = 0; a < 6.28 && !spot; a += 3 / r) { const x = px + Math.cos(a) * r, z = pz + Math.sin(a) * r; if (move.free(x, z) && !g.isWet(x, z)) spot = [x, z]; }
       if (spot) [px, pz] = spot;
     }
     if (church && !arrive.fly && Math.hypot(px - church.mid[0], pz - church.mid[1]) < 45) { [px, pz] = church.foot; child.heading = 0; rig.aim(rig.wanted, null, Math.PI, true); }   // Panjim's church: from the square, looking up the stairs (its pin is behind the terrace wall)
-    if (seen && !above.on) { opening = { eye: seen.eye, at: seen.at, x: px, z: pz, wait: 2.5, t: 0, was: 0 }; rig.aim(CameraRig.SPAN, CameraRig.TILT, Math.PI / 2, true); }
+    if (seen && !above.on) { opening = { eye: seen.eye, at: seen.at, x: px, z: pz, wait: 2.5, t: 0, was: 0 }; rig.aim(CameraRig.SPAN, seen.tilt ?? CameraRig.TILT, seen.yaw, true); }
     if (Number.isFinite(arrive.t)) day.min = arrive.t;
     if (arrive.fly) { plane.takeOff(px, pz, move.standY(px, pz) + arrive.alt, arrive.h); plane.phase = 'cruise'; plane.above = arrive.alt; plane.speed = 65; child.obj.visible = false; rig.flyView(); flyBtn.textContent = '🛬 Land'; document.body.classList.add('flying'); }
     if (above.on) { above.x = px; above.z = pz; child.obj.visible = false; } else hud.whisper(`Welcome to ${nearestPlace(px, pz)}, patrao!`, 4, true);
@@ -899,8 +901,10 @@ async function start() {
   if (!above.on && !plane.flying && !opening) {   // the first view: not from inside a tree or behind a wall
     const spots = [new THREE.Vector3(px, move.standY(px, pz), pz)], add = (x: number, z: number) => { if (move.clear(x, z) && !g.isWet(x, z)) spots.push(new THREE.Vector3(x, move.standY(x, z), z)); };
     if (arrive) for (let r = 5; r <= 60; r += 5) for (let a = 0; a < 6.28; a += Math.max(0.4, 6 / r)) add(px + Math.cos(a) * r, pz + Math.sin(a) * r);   // (come to a place, not back to where you were: a few steps aside where its walls hide you)
-    const v = openView(rig, spots, app.clientWidth / Math.max(1, app.clientHeight), treeGroup, [...blds.list, ...sites], groundAt); px = v.at.x; pz = v.at.z; rig.aim(rig.wanted, v.tilt, v.yaw, true);
+    const ts1 = g.glen?.temple, folds = !!ts1 && Math.hypot(px - ts1.x, pz - ts1.z) < 60;   // (at the Tambdi Surla temple the trees in the way fold aside: the usual view, not one turned away from them)
+    const v = openView(rig, spots, app.clientWidth / Math.max(1, app.clientHeight), folds ? new THREE.Group() : treeGroup, [...blds.list, ...sites], groundAt); px = v.at.x; pz = v.at.z; rig.aim(rig.wanted, v.tilt, v.yaw, true);
   }
+  { const t = g.glen?.temple; if (t && !above.on && !plane.flying && Math.hypot(px - t.x, pz - t.z) < 150) await Promise.race([areaMgr.ready(px, pz), new Promise(r => setTimeout(r, 6000))]); }   // (arriving at the Tambdi Surla temple: it is there when the loader goes)
   if (AAA) aaaTick(scene, 9, true); if (lampLight) day.useMap();   // (the lamp map's town has no real lamp lights: with them still there every shader was made for four lights, and all over again in the first frame)
   warm(renderer, scene, rig.camera, scene, look.clipPlanes);   // every shader made now, under the loader, not as each thing first comes into view
   await loaderStep(100, 'Aao, welcome to Goa!');   // (it goes once the town has been drawn: see the loop at the end)
@@ -1227,6 +1231,7 @@ async function start() {
     if (input.tiltDelta) { rig.tiltBy(input.tiltDelta); input.tiltDelta = 0; }
     if (input.zoomDelta) { zoomOrClimb(input.zoomDelta); input.zoomDelta = 0; }
     above.jumped(child.obj.position);
+    rig.rise = g.glen && !plane.flying && !above.on ? g.glen.lift(px, pz, rig.yaw) * Math.max(0, Math.min(1, (0.5 - rig.tilt) / 0.25)) : 0;   // (looking up the Tambdi Surla falls)
     rig.update(dt, child.obj.position, app.clientWidth / Math.max(1, app.clientHeight));
     if (scoot?.on) { opening = null; scoot.camera(rig.camera, dt, looked, (x, z) => move.free(x, z), day.dark, look.wet); if (mirrors) { const e = scoot.eyeAt; if (mirrors.draw(e.x, e.y, e.z, scoot.h, scoot.lean, look.clipPlanes, [scoot.obj, child.obj], day.dark, look.wet, scoot.first ? 1 : 4)) scoot.mirror(mirrors.picture); } }
     if (seat?.on && drive.riding) { const c = drive.riding; opening = null; seat.camera(rig.camera, dt, looked, c.x, c.z, c.h, drive.v, (x, z) => move.free(x, z), day.dark); if (mirrors && seat.first) { const e = seat.eyeAt; if (mirrors.draw(e.x, e.y, e.z, c.h, 0, look.clipPlanes, [c.obj, child.obj], day.dark, look.wet)) seat.mirror(mirrors.picture); } }
@@ -1254,8 +1259,9 @@ async function start() {
     if (day.dark > 0.5 && moon.up > 0) { const md = moon.dir; sun.position.set(px + md.x * 260, py + Math.max(0.6, md.y) * 260, pz + md.z * 260); }   // at night the light is the moon's, from where it is
     look.setMoon(moon.dir, moon.sun, moon.lit, day.dark);
     { const mu = moonUniforms; mu.uMoon.value.set(moon.dir.x, moon.dir.y, moon.dir.z, moon.lit * moon.up * Math.max(0, day.dark * 1.6 - 0.6) * (1 - day.wet)); mu.uMoonT.value += dt; }   // its path on the water: only at night
-    if (look.upland > 0) { const k = look.upland * (1 - day.dark); sun.intensity *= 1 - 0.62 * k; hemi.intensity *= 1 + 1.75 * k; }   // round Dudhsagar the soft light of the monsoon's cloud, as in every photograph of it running full
-    look.upland = !plane.flying && g.patch ? g.patch.jungle(px, pz) : 0; look.setSun(new THREE.Vector3(Math.cos(sa), Math.sin(sa) * 0.9 + (day.dark > 0.5 ? -0.4 : 0), 0.3).normalize(), day.dark);   // the sky follows the sun (the new look)
+    farTrees.grey.value = g.glen && !g.patch ? look.upland : 0;
+    if (look.upland > 0) { const k = look.upland * (1 - day.dark); sun.intensity *= 1 - 0.62 * k; hemi.intensity *= 1 + (g.glen ? 3.2 : 1.75) * k; }   // round Dudhsagar the soft light of the monsoon's cloud, as in every photograph of it running full
+    look.upland = !plane.flying && g.wild ? g.glen && !g.patch ? g.glen.mood(px, pz) : g.wild.jungle(px, pz) : 0; look.setSun(new THREE.Vector3(Math.cos(sa), Math.sin(sa) * 0.9 + (day.dark > 0.5 ? -0.4 : 0), 0.3).normalize(), day.dark);   // the sky follows the sun (the new look)
     // the sun itself, low over the sea in the evening: yellow, then deep orange as it goes down
     const eve = Math.max(0, Math.min(1, (day.min - 990) / 130));
     sunDisc.visible = !NEW_LOOK && day.min > 900 && day.min < 1150;   // the new look's sky draws its own sun
@@ -1268,11 +1274,12 @@ async function start() {
     const fog = scene.fog as THREE.Fog; fog.near = Math.max(260, camD * 1.5) * (NEW_LOOK ? 1.6 : 1);
     let cullFar = (Math.max(900, camD * 4.5) * (NEW_LOOK ? 1.4 : 1) + 150) * (LIGHT ? 0.72 : 1);   // the town is drawn out to here (phones: less far)
     if (plane.flying && plane.above > 350) cullFar = Math.min(cullFar, plane.above > 500 ? 80 : LIGHT ? 1400 : 2600);   // high up the overview shows the ground: less 3D under the plane, and above 500 m only the plane itself
+    const vale = g.glen && !g.patch && !plane.flying && !above.on ? g.glen.clearing(px, pz) : 0; if (vale > 0) { cullFar = Math.max(cullFar, cullFar + ((LIGHT ? 1350 : 1800) - cullFar) * vale); rig.camera.far = Math.max(rig.camera.far, cullFar + 500); rig.camera.updateProjectionMatrix(); }   // (from the Tambdi Surla temple the hills behind are seen, their forest with them: the far land starts only 1.4 km off down in a valley)
     if (above.on) { cullFar = Math.min(cullFar, camRaw * 1.5 + 300); fog.near = camRaw * 2; }   // looking down on the town: only what the screen shows
     if (plane.flying) fog.near = Math.max(fog.near, camRaw * 1.2);   // high up: the haze starts further out, so the taluka shows
     fog.far = horizon ? 2 * Math.max(cullFar, camRaw * 4) - fog.near : cullFar - 150;
     { const hz = Math.max(0.5, Math.min(1, weather.now.vis / 15000)) * (1 - look.wet * 0.35); fog.near *= hz; fog.far *= 0.4 + 0.6 * hz; }   // thick air: the haze closes in   // with the far land behind, the haze is half way at the town's edge (look.ts bends the rest)
-    if (look.upland > 0 && !above.on && g.patch) { const k = look.upland, cp = rig.camera.position, D = Math.max(camRaw * 0.4, hyp(cp.x - g.patch.ox - 4205, cp.z - g.patch.oz - 1850)); fog.near += (-150 - fog.near) * k; fog.far += (Math.max(1600, D * 4.2) - fog.far) * k; }   // round Dudhsagar the air itself is wet: the haze starts at once and greys the far slopes (the drone film), as much from further back as from close
+    if (look.upland > 0 && !above.on && g.wild) { const k = look.upland, cp = rig.camera.position, D = Math.max(camRaw * 0.4, g.patch ? hyp(cp.x - g.patch.ox - 4205, cp.z - g.patch.oz - 1850) : g.glen!.far(cp.x, cp.z)); fog.near += (-150 - fog.near) * k; fog.far += (Math.max(g.glen && !g.patch ? 1600 + 6400 * g.glen.clearing(cp.x, cp.z) : 1600, D * 4.2) - fog.far) * k; }   // round Dudhsagar the air itself is wet: the haze starts at once and greys the far slopes (the drone film), as much from further back as from close
     const hzA = Math.max(0.5, Math.min(1, weather.now.vis / 15000));   // (thick air brings even the plane's haze in)
     if (plane.flying) {   // in the air the ground is at least the plane's height away: the haze is measured from there, so the land
       // below keeps its own colours (the Ghats' dark forest, the paddy's patchwork, as from space) and only the far
@@ -1281,6 +1288,8 @@ async function start() {
       fog.near = Math.max(fog.near, plane.above * 4 * hzA);
       fog.far = Math.max(fog.far, fog.near + plane.above * 30);
     }
+    if (g.glen?.temple && !g.patch) hillWood.value = [g.glen.temple.x, g.glen.temple.z, plane.flying ? 0 : g.glen.clearing(px, pz), 9000];
+    hills?.update(waterTime.value, px, pz, Math.max(0.05, (1 - 0.93 * day.dark) * (1 - 0.3 * look.wet)));
     if (horizon) { lightHorizon(horizon, day.dark, look.dusk, (0.65 + moon.light) / 1.1, look.wet); look.setClip(px, pz, cullFar); ringFade.value.set(px, pz, cullFar); }
     let near = '', nd = 1e9;
     for (const p of places) { const dd = hyp(p.X - px, p.Z - pz); if (dd < nd) { nd = dd; near = p.n; } }
@@ -1378,7 +1387,7 @@ async function start() {
       }
       if (treeRest && !PACE && (room.credit > 0 || plane.flying)) { const t1 = performance.now(), ms = plane.flying ? 8 : above.on ? 10 : scoot?.on || nearFirst() ? 2 : 5; do { if (treeRest.next().done) { treeRest = null; break; } } while (performance.now() - t1 < ms); room.ms = Math.max(0.6, room.ms - (performance.now() - t1)); }
       if (room.credit > 0 && !(air && behind)) lifeStep(PACE ? 3 : Math.min(5, Math.max(1.5, room.ms))); buildT = performance.now() - t0; room.used = used0; }   // (and a slice of the next piece's living layer, when one is being made)
-    if (horizon) { const c = rig.camera.position, over = c.y - horizon.userData.heightAt(c.x, c.z); look.farNear = 60 + 1400 * Math.max(0, Math.min(1, (260 - over) / 200)) * Math.max(0, Math.min(1, (g.groundAt(px, pz) - 40) / 60)); }   // (down in a valley of the Ghats the far land's coarse hills would hang over the camera)
+    if (horizon) { const c = rig.camera.position, over = c.y - horizon.userData.heightAt(c.x, c.z); look.farNear = 60 + 1400 * Math.max(0, Math.min(1, (260 - over) / 200)) * Math.max(0, Math.min(1, (g.groundAt(px, pz) - 40) / 60)); if (hillWood.value[2]) look.farNear += (300 - look.farNear) * hillWood.value[2]; }   // (down in a valley of the Ghats the far land's coarse hills would hang over the camera)
     child.carry(); if (AAA) aaaTick(scene, dt);   // (the realistic pilot: what has been built since, upgraded)
     if (FAST) cullView(scene, rig.camera, px, pz, sun.shadow.camera.right, dt);   // (only what is in sight, or throws a shadow into it)
     if (rideRain) { const o = onLine(px, pz); rideRain.update(dt, look.wet, day.dark, rig.camera, renderer, g.groundAt(o.x, o.z) + 0.2, o.d < 150); }
@@ -1455,7 +1464,7 @@ async function start() {
   renderer.setAnimationLoop(() => {
     // gone through again until a round asks for no new shader (each round builds a little more of what is round you)
     if (prep < 9 && !above.asleep) {
-      const late = performance.now() - prepT > 12000; if (prep && !late && !shadersReady(renderer)) return;
+      const late = performance.now() - prepT > 12000; if (prep && !late && !shadersReady(renderer) || !late && (spray.coming(px, pz) || templeModel.coming)) return;   // (at the foot of a big fall its rock and water too are made before the loader goes; at Tambdi Surla the temple)
       const n = renderer.info.programs?.length ?? 0; if (AAA) aaaTick(scene, 9, true);
       if (!late) rehearse(renderer, () => { try { frame(0.016); } catch (e) { frameError(e); } });
       prep++; if (late || (prep > 1 && (renderer.info.programs?.length ?? 0) === n)) prep = 9; else return;

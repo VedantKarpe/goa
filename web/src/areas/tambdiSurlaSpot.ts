@@ -10,6 +10,19 @@ export const TS_AXIS = 21.9 * Math.PI / 180;   // the temple's axis, north of ea
 const COMPOUND: [number, number][] = [[-30.1, 15.8], [-26.6, -32.8], [32.9, -14.6], [16.6, 13.0], [7.5, 28.2], [-11.6, 21.9]];
 export const TS_GATE: [number, number] = [16.6, 13.0];   // the gate, at the compound's north-east corner
 
+/** The way in: the map's road from where the cars stop, over the stream, past the gate and along the compound (metres east
+ *  and north of the temple; OpenStreetMap). Its cobbles and walls: areas/tambdiPath.ts. */
+export const TS_WAY: [number, number][] = [[-84, 217], [-64.7, 197.6], [-50.8, 166.8], [-7.1, 70.7], [24.1, 15.9], [38.9, -9.9]];
+/** Within `r` metres of the middle of that way? */
+export function onWay(t: TambdiSurla, x: number, z: number, r: number): boolean {
+  const e = x - t.x, n = t.z - z;
+  for (let i = 1; i < TS_WAY.length; i++) { const [ax, ay] = TS_WAY[i - 1], vx = TS_WAY[i][0] - ax, vy = TS_WAY[i][1] - ay, k = Math.max(0, Math.min(1, ((e - ax) * vx + (n - ay) * vy) / (vx * vx + vy * vy))); if (Math.hypot(e - ax - vx * k, n - ay - vy * k) < r) return true; }
+  return false;
+}
+
+/** Is the temple's model still on its way? (Arriving there, the loader waits for it: main.ts.) */
+export const templeModel = { coming: false };
+
 export interface TambdiSurla { x: number; z: number; compound: [number, number][] }
 
 export function tambdiSurlaAt(d: PanjimData): TambdiSurla | null {
@@ -31,7 +44,8 @@ export function walkOnly(d: PanjimData, t: TambdiSurla, r = 230) {
     // split into runs: the stretches near the temple are footpaths, the rest stays road (they share the joining point)
     let run: number[] = [], walking = near(f, 0);
     const flush = (end: boolean) => {
-      if (run.length >= 4) { if (walking) d.p.push([run as never, 0]); else { const c = road.slice() as typeof road; c[0] = run as never; keep.push(c); } }
+      if (run.length >= 4) { if (walking) d.p.push([run as never, onWay(t, run[run.length - 2] * T, run[run.length - 1] * T, 8) ? 1024 : 0]);   // (1024: laid by areas/tambdiPath.ts, not by world/roads.ts)
+      else { const c = road.slice() as typeof road; c[0] = run as never; keep.push(c); } }
       run = end ? [] : run.slice(-2);
     };
     for (let i = 0; i < f.length; i += 2) {
@@ -41,6 +55,18 @@ export function walkOnly(d: PanjimData, t: TambdiSurla, r = 230) {
     }
     flush(true);
   }
+  // the map's path from the gate to the temple is laid by areas/tambdiPath.ts, with the hedges' opening: not drawn twice
+  const under = (x: number, y: number) => inCompound(t, x * T, y * T, 0.5) || Math.hypot(x * T - t.x - TS_GATE[0], t.z - y * T - TS_GATE[1]) < 7;
+  d.p = d.p.flatMap(q => {
+    const f = q[0] as unknown as number[], out: typeof d.p = []; let part: number[] = [], any = false;
+    const end = () => { if (part.length > 2) out.push([part as never, q[1]]); part = []; };
+    if (!f.some((v, i) => i % 2 === 0 && Math.hypot(v * T - t.x, f[i + 1] * T - t.z) < 80)) return [q];
+    for (let i = 0; i + 3 < f.length; i += 2) {
+      const n = Math.max(1, Math.ceil(Math.hypot(f[i + 2] - f[i], f[i + 3] - f[i + 1]) * T));   // (a metre at a time)
+      for (let k = i ? 1 : 0; k <= n; k++) { const x = f[i] + (f[i + 2] - f[i]) * k / n, y = f[i + 1] + (f[i + 3] - f[i + 1]) * k / n; if (under(x, y)) { any = true; end(); } else if (k === 0 || k === n || !part.length || under(x + (f[i + 2] - f[i]) / n, y + (f[i + 3] - f[i + 1]) / n)) part.push(x, y); }
+    }
+    end(); return any ? out : [q];
+  });
   d.r = keep;
 }
 

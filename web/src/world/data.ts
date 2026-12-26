@@ -1,6 +1,6 @@
 // Panjim's map data (written by tools/export_web.py from the canvas game) and the ground's height.
 // Map coordinates are tiles (x east, y south; one tile is 20 m). In the 3D world: X = x * T east, Z = y * T south, Y up, metres.
-import { loadPatch, patchOf, type Patch } from './patch'; import { fortOf, type FortGround } from '../areas/aguadaGround'; import { onPad, padsOf, type Pad } from './pads';
+import { loadPatch, patchOf, type Patch } from './patch'; import { glenOf, type Glen } from './glen'; import { fortOf, type FortGround } from '../areas/aguadaGround'; import { onPad, padsOf, type Pad } from './pads';
 
 export const T = 20;            // metres a tile
 export const EXAG = 1;          // heights are drawn as they are (Copernicus GLO-30)
@@ -178,6 +178,10 @@ export class Ground {
   readonly wet: Uint8Array;            // 1 where a tile is the sea's water (the sea, the rivers and creeks it reaches), 2 a pond or stream up on the land (at its own height)
   /** A place measured finer than the tiles (Dudhsagar Falls), if this map has it: world/patch.ts. */
   readonly patch: Patch | null = null;
+  /** The gorge of the Tambdi Surla waterfall, if this map has it: world/glen.ts. */
+  readonly glen: Glen | null = null;
+  /** Whichever of the two this map has: how closed its forest is, where nothing grows, its middle. */
+  get wild(): { jungle(X: number, Z: number): number; bare(X: number, Z: number): boolean; rock(X: number, Z: number): number } | null { return this.patch ?? this.glen; }
   /** Fort Aguada's court, moat and sea walls, if this map has them: areas/aguadaGround.ts. */
   readonly fort: FortGround | null = null;
   /** Close to a river wall (world/promenade.ts): the ground there stays under the water, or its bank stuck out past the stones. */
@@ -188,7 +192,7 @@ export class Ground {
 
   /** A ground worked out elsewhere (world/groundWorker.ts, off the main thread): its water and corner heights. */
   static from(d: PanjimData, wet: Uint8Array, corner: Float32Array): Ground {
-    const g = Object.create(Ground.prototype) as Ground; Object.assign(g, { d, W: d.W, H: d.H, wet, corner, patch: patchOf(d), fort: fortOf(d), pads: [] }); g.pads = padsOf(d, (X, Z) => g.plainAt(X, Z)); return g;
+    const g = Object.create(Ground.prototype) as Ground; Object.assign(g, { d, W: d.W, H: d.H, wet, corner, patch: patchOf(d), glen: glenOf(d), fort: fortOf(d), pads: [] }); g.pads = padsOf(d, (X, Z) => g.plainAt(X, Z)); return g;
   }
 
   constructor(readonly d: PanjimData) {
@@ -311,7 +315,7 @@ export class Ground {
     for (let i = 0; i < W * H; i++) if (inland(i)) this.wet[i] = 2;
     if (d.crest) this.dam(d.crest);
     if (!RAW_GROUND) this.levelStreets(d);
-    this.patch = patchOf(d); this.fort = fortOf(d); this.pads = padsOf(d, (X, Z) => this.plainAt(X, Z));
+    this.patch = patchOf(d); this.glen = glenOf(d); this.fort = fortOf(d); this.pads = padsOf(d, (X, Z) => this.plainAt(X, Z));
   }
 
   /** An earth dam: the ground inside its outline (and close to its crest) is raised to a bank, level along the crest
@@ -378,7 +382,7 @@ export class Ground {
     const i = x | 0, j = y | 0, tx = x - i, ty = y - j, w = W + 1, k = j * w + i, c = this.corner;
     const h = (c[k] * (1 - tx) + c[k + 1] * tx) * (1 - ty) + (c[k + w] * (1 - tx) + c[k + w + 1] * tx) * ty;
     for (const p of this.pads) if (Math.abs(X - p.x) < 60 && Math.abs(Z - p.z) < 40) return onPad(p, X, Z, h);
-    return this.patch ? this.patch.height(X, Z, h) : h;
+    return this.patch ? this.patch.height(X, Z, h) : this.glen ? this.glen.height(X, Z, h) : h;
   }
 
   /** 0 on water, 1 on land, blending smoothly between tile centres: the drawn shoreline is where this is 0.5. */
@@ -388,7 +392,7 @@ export class Ground {
     return (L(0, 0) * (1 - u) + L(1, 0) * u) * (1 - v) + (L(0, 1) * (1 - u) + L(1, 1) * u) * v;
   }
 
-  isWet(X: number, Z: number): boolean { if (this.fort?.dry(X, Z)) return false;
+  isWet(X: number, Z: number): boolean { if (this.fort?.dry(X, Z)) return false; if (this.glen?.owns(X, Z)) return this.glen.wet(X, Z);
     const x = Math.floor(X / T), y = Math.floor(Z / T);
     return x < 0 || y < 0 || x >= this.W || y >= this.H || this.wet[y * this.W + x] !== 0;   // the sea's water or a pond
   }

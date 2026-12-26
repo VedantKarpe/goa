@@ -377,7 +377,7 @@ function crownTexture(): THREE.Texture {
 const farMat = new THREE.MeshLambertMaterial({ color: 0xffffff, map: typeof document === 'undefined' ? null : crownTexture(), alphaTest: 0.5, side: THREE.DoubleSide });
 /** Where the child is and how far out the full trees reach (set by main.ts): nearer than that, the far canopies fold
  *  away on the graphics card, so a big square of them can be drawn in one go without doubling the full trees. */
-export const farTrees = { eye: { value: new THREE.Vector2() }, near: { value: 0 }, band: { value: 110 }, clear: { value: 0 }, fold: { value: 0 } };   // (clear: in the jungle, how far the camera is from you; fold: 0 to 1, how much the trees between shrink away)
+export const farTrees = { eye: { value: new THREE.Vector2() }, near: { value: 0 }, band: { value: 110 }, clear: { value: 0 }, fold: { value: 0 }, grey: { value: 0 } };   // (clear: in the jungle, how far the camera is from you; fold: 0 to 1, how much the trees between shrink away; grey: 0 to 1, the trunks' brown gone grey, as in the Tambdi Surla forest)
 /** The hand-over between the full trees and the far canopies: over `band` metres before `near`, each full tree shrinks
  *  away into its spot as its canopy grows in there. The canopy is there first: it grows inside the crown over the first
  *  half of the band, and only then does the full tree go, so no tree is ever gone from the hill (both half size at once,
@@ -392,11 +392,43 @@ const fadeShare = (near: boolean) => `
 const FADE_CULL = `
     if (vFade <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);   // wholly the other kind here: nothing to draw`;
 /** The full trees' material: fades out towards the far canopies. */
+/** Many small leaves cut out of each big leaf spray: cells through the crown's own space, a leaf in each, turned and
+ *  shaded its own way, with the light between them. Too small to see (far off), it fades back to the plain spray.
+ *  `q`: the place, in leaves; `k`: how much; `thick`: 0 airy, 1 closed. For the Tambdi Surla forest and its bushes. */
+export const SMALL_LEAVES = `
+vec3 lh(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }
+bool smallLeaves(vec3 q, vec2 card, float k, float thick, inout vec3 col) {
+  float w = length(fwidth(q)), L = exp2(clamp(floor(log2(max(w / 0.42, 1.0))), 0.0, 2.0)); q /= L; w /= L;   // (further off, fewer and bigger leaves: still leaves, never a flat square)
+  q.x += 0.5 * mod(floor(q.y), 2.0); float near = k * (1.0 - smoothstep(0.30, 0.95, w)); if (w > 2.0) return false;
+  vec3 i = floor(q), h = lh(i + 7.0), f = q - i - 0.5 - (h - 0.5) * 0.46, ax = normalize(h.zxy - 0.5 + vec3(0.01, 0.0, 0.0));
+  float along = dot(f, ax), d = length(f - ax * along * 0.52), edge = 0.40 + 0.10 * h.y + 0.16 * thick;
+  if (d > edge + (1.0 - near) * 0.9 || abs(card.x) + abs(card.y) + (h.z - 0.62) * 0.95 * k * (1.0 - smoothstep(1.0, 2.0, w)) > 1.02) return true;   // (whole leaves missing along the spray's rim: no square outline)
+  float vein = 1.0 - 0.22 * (1.0 - smoothstep(0.0, 0.07, length(f - ax * along)));   // the midrib
+  col *= mix(1.0, (0.62 + 0.86 * h.x) * vein * (1.12 - 0.5 * smoothstep(edge * 0.4, edge, d)), near); col.r *= 1.0 + (h.z - 0.45) * 0.45 * near; return false; }
+`;
+/** Marks where each point of a leaf spray (a diamond of two faces) lies across it, for `SMALL_LEAVES`: 0 in its middle, 1 at its rim. */
+export function leafCards(geo: THREE.BufferGeometry): THREE.BufferGeometry {
+  const p = geo.attributes.position; if (geo.index || geo.attributes.aCard || !p) return geo;
+  const a = new Float32Array(p.count * 2), eq = (i: number, j: number) => Math.abs(p.getX(i) - p.getX(j)) + Math.abs(p.getY(i) - p.getY(j)) + Math.abs(p.getZ(i) - p.getZ(j)) < 1e-4, put = (i: number, u: number, v: number) => { a[i * 2] = u; a[i * 2 + 1] = v; };
+  for (let i = 0; i + 5 < p.count; i += 6) { const one = eq(i, i + 3) && eq(i + 2, i + 4), two = !one && eq(i, i + 3) && eq(i + 1, i + 5); if (!one && !two) continue; put(i, -1, 0); put(i + 3, -1, 0); if (one) { put(i + 1, 0, 1); put(i + 2, 1, 0); put(i + 4, 1, 0); put(i + 5, 0, -1); } else { put(i + 1, 1, 0); put(i + 2, 0, 1); put(i + 4, 0, -1); put(i + 5, 1, 0); } }
+  geo.setAttribute('aCard', new THREE.BufferAttribute(a, 2)); return geo;
+}
 function nearTreeMaterial(m: THREE.MeshLambertMaterial) {
   m.onBeforeCompile = sh => {
-    sh.uniforms.uEye = farTrees.eye; sh.uniforms.uNear = farTrees.near; sh.uniforms.uBand = farTrees.band; sh.uniforms.uClear = farTrees.clear; sh.uniforms.uFold = farTrees.fold;
-    sh.vertexShader = FADE_V + 'uniform float uClear; uniform float uFold;\n' + sh.vertexShader.replace('#include <project_vertex>', fadeShare(true) + `
-    if (uFold > 0.0) { vec3 cv = (viewMatrix * modelMatrix * instanceMatrix * vec4(0.0, 6.0, 0.0, 1.0)).xyz; float inWay = uFold * smoothstep(-uClear + 4.0, -uClear + 13.0, cv.z); fadeS *= 1.0 - inWay * (1.0 - smoothstep(5.0, 11.0, length(vec3(cv.xy, max(cv.z, 0.0))))); }` + '\n    transformed *= fadeS;   // shrinks into its foot\n#include <project_vertex>' + FADE_CULL);
+    sh.uniforms.uEye = farTrees.eye; sh.uniforms.uNear = farTrees.near; sh.uniforms.uBand = farTrees.band; sh.uniforms.uClear = farTrees.clear; sh.uniforms.uFold = farTrees.fold; sh.uniforms.uGrey = farTrees.grey;
+    sh.vertexShader = FADE_V + 'uniform float uClear; uniform float uFold; uniform float uGrey; varying float vHeart; varying float vLeaf; varying vec3 vHp; attribute vec2 aCard; varying vec2 vCard;\n' + sh.vertexShader.replace('#include <color_vertex>', `#include <color_vertex>
+    #ifdef USE_COLOR
+    vHeart = 0.0; vHp = position; vCard = aCard; vLeaf = color.r > color.g * 1.12 ? 0.0 : uGrey;
+    if (uGrey > 0.0 && color.r > color.g * 1.12) vColor.rgb = mix(vColor.rgb, dot(vColor.rgb, vec3(0.4, 0.4, 0.2)) * vec3(1.75, 1.62, 1.35), 0.85 * uGrey);
+    else if (uGrey > 0.0 && color.g < 0.09) { vHeart = uGrey * (1.0 - smoothstep(0.025, 0.05, color.g)); vColor.rgb += vec3(0.42, 1.0, 0.22) * (0.09 - color.g) * 0.8 * uGrey; }   // seen from under the trees, the inside of a crown is dim green, not black
+    #endif`).replace('#include <project_vertex>', fadeShare(true) + `
+    #ifdef USE_COLOR
+    if (uGrey > 0.0 && color.r > color.g * 1.12) transformed.xz *= 1.0 - 0.42 * uGrey;   // tall slim stems, as in that forest
+    #endif
+    if (uFold > 0.0) { vec3 cv = (viewMatrix * modelMatrix * instanceMatrix * vec4(0.0, 6.0, 0.0, 1.0)).xyz; float inWay = uFold * smoothstep(-uClear + 4.0, -uClear + 13.0, cv.z); fadeS *= 1.0 - inWay * (1.0 - smoothstep(5.0, 11.0, length(vec3(cv.xy, max(cv.z, 0.0))))); if (uGrey > 0.0) fadeS *= 1.0 - uFold * uGrey * smoothstep(0.0, 1.0, (uClear - 14.0) / 20.0) * (1.0 - smoothstep(0.58, 0.72, length(cv) / min(uClear, 58.0))); }   // (round the Tambdi Surla temple the trees right at the camera too, or one of them covers half the view)` + '\n    transformed *= fadeS;   // shrinks into its foot\n#include <project_vertex>' + FADE_CULL);
+    // ...and the crown's heart is leaves with light between them, not a lump (only in that forest: uGrey)
+    sh.fragmentShader = 'varying float vHeart; varying float vLeaf; varying vec3 vHp; varying vec2 vCard;\n' + SMALL_LEAVES + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+    if (vLeaf > 0.01 && smallLeaves(vHp * 5.2, vCard, vLeaf, vHeart, diffuseColor.rgb)) discard;`);
   };
   m.customProgramCacheKey = () => 'near-trees';
   return m;
@@ -495,13 +527,13 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
     for (let y = 0; y < d.H; y++) for (let x = 0; x < d.W; x++) {
       if (x === 0 && due()) yield;
       if (part && !inPart((x + 0.5) * T, (y + 0.5) * T)) continue;   // (12 tiles to a square, to the metre)
-      const own = d.rows[y][x], wild = !!jungle && (own === 'F' || own === 'G') && jungle((x + 0.5) * T, (y + 0.5) * T) > 0.5;   // the jungle round Dudhsagar and along its jeep road: a closed canopy, no coconut palms
+      const river = d.rows[y][x] === 'W' && !!g.glen?.owns((x + 0.5) * T, (y + 0.5) * T), own = river ? 'F' : d.rows[y][x], wild = !!jungle && (own === 'F' || own === 'G') && jungle((x + 0.5) * T, (y + 0.5) * T) > 0.5;   // the jungle round Dudhsagar and along its jeep road: a closed canopy, no coconut palms
       if (wild ? letter !== 'F' || per < 0.9 : own !== letter) continue;
       const rnd = stream(hash3(x + tx0, y + tz0, salt));   // this tile's own
-      const tall = wild ? g.patch?.jungle((x + 0.5) * T, (y + 0.5) * T) ?? 0 : 0;   // (round the falls the trees are half as big again, and need fewer to close over)
+      const tall = wild ? g.wild?.jungle((x + 0.5) * T, (y + 0.5) * T) ?? 0 : 0;   // (round the falls the trees are half as big again, and need fewer to close over)
       for (let k = 0; k < Math.floor((wild ? per * (3 - 0.9 * tall) : per) + rnd()); k++) {
         const X = (x + rnd()) * T, Z = (y + rnd()) * T;
-        if (wild && (g.patch?.bare(X, Z) || onRoad(X, Z))) continue;
+        if (wild && (g.wild?.bare(X, Z) || onRoad(X, Z))) continue;
         if (!bi.solid(X, Z, 3) && !si.at(X, Z) && !(country && (saltAt(d, X, Z) || (letter === 'G' && farmAt(d, X, Z)))) && !kulaAt(X + ox, Z + oz)) out.push([X, Z]);   // (no trees out in the salt pans or the fields; the plantations have their own palms: world/kula.ts [kula hook])
       }
     }
@@ -516,8 +548,9 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
   // between its two kinds and three.js rebuilt its settings at each switch, about 100 MB of garbage a second in Corlim)
   let plainMat: THREE.Material | null = null;
   // a far canopy's colour: the tree's own; in the jungle as dark as the near trees there, and no two alike
-  const farCol = (X: number, Z: number, col: THREE.Color) => { const j = g.patch ? g.patch.jungle(X, Z) : 0; if (!j) return col; const v = 1 - j + j * (0.66 + 0.44 * H(X, Z, 12)); return new THREE.Color(0.115, 0.215, 0.055).lerp(col, 0.35).multiply(new THREE.Color(1 - 0.22 * j, 1 - 0.18 * j, 1 - 0.24 * j)).multiplyScalar(v); };
-  const shadeOf = (X: number, Z: number) => { const c = new THREE.Color().setScalar(0.82 + H(X, Z, 3) * 0.32), j = jungle?.(X, Z) ?? 0; if (j) c.multiply(new THREE.Color(1 - (0.42 - 0.34 * H(X, Z, 13)) * j, 1 - (0.28 - 0.22 * H(X, Z, 13)) * j, 1 - (0.36 - 0.2 * H(X, Z, 14)) * j)); return c; };
+  const farCol = (X: number, Z: number, col: THREE.Color) => { const j = g.wild ? g.wild.jungle(X, Z) : 0; if (!j) return col; const v = 1 - j + j * (0.66 + 0.44 * H(X, Z, 12)); return new THREE.Color(0.115, 0.215, 0.055).lerp(col, 0.35).multiply(new THREE.Color(1 - 0.22 * j, 1 - 0.18 * j, 1 - 0.24 * j)).multiplyScalar(v); };
+  const shadeOf = (X: number, Z: number) => { const c = new THREE.Color().setScalar(0.82 + H(X, Z, 3) * 0.32), j = jungle?.(X, Z) ?? 0, w = g.glen?.jungle(X, Z) ?? 0; if (w) { const h = H(X, Z, 15); c.multiply(new THREE.Color(1 + (0.02 + 0.6 * h) * w, 1 + (0.28 + 0.42 * h) * w, 1 - 0.05 * w)); }   // (round the Tambdi Surla falls the light, yellow-green jungle of the user's photograph)
+    if (j) c.multiply(new THREE.Color(1 - (0.42 - 0.34 * H(X, Z, 13)) * j, 1 - (0.28 - 0.22 * H(X, Z, 13)) * j, 1 - (0.36 - 0.2 * H(X, Z, 14)) * j)); return c; };
   const wildIds: Baked[] = [];
   const place = function* (geo: THREE.BufferGeometry, list: ([number, number] | [number, number, number])[], scale: [number, number], shade = true, given?: THREE.Material) {   // a map square at a time
     const material = given ?? (shade || !NEW_LOOK ? mat : (plainMat ??= once('plain', () => nearTreeMaterial(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: !NEW_LOOK })))));
@@ -528,16 +561,17 @@ export function* treeSteps(d: PanjimData, g: Ground, bi: BuildingIndex, si: Stre
     const cp = shade ? canopyOf(geo) : null;
     for (const [k, items] of cells) {
       if (part && !part.want(Math.floor(k / 4096) - 2048, (k % 4096) - 2048)) continue;
+      if (g.glen) for (const q of [geo, geo.userData.hi, geo.userData.far]) if (q) leafCards(q as THREE.BufferGeometry);
       const mesh = new THREE.InstancedMesh(geo, material, items.length);
       if (geo.userData.hi) mesh.userData.lod = [geo, geo.userData.hi, geo.userData.far ?? geo];   // (phones: coarse here, fine when close: main.ts swaps them)
       // (no far canopy over a street or a house: from high up they covered them)
-      const deep = g.patch ? g.patch.jungle(items[0][0], items[0][1]) > 0.3 : false; if (g.patch && geo.userData.wild && mesh.userData.lod) mesh.userData.lod[2] = geo;
-      const wild = g.patch && cp && geo.userData.wild && typeof document !== 'undefined' ? bakedTree(geo) : null; if (wild && !wildIds.includes(wild)) wildIds.push(wild);
+      const deep = g.wild ? g.wild.jungle(items[0][0], items[0][1]) > 0.3 : false; if (g.wild && geo.userData.wild && mesh.userData.lod) mesh.userData.lod[2] = geo;
+      const wild = g.wild && cp && geo.userData.wild && typeof document !== 'undefined' ? bakedTree(geo) : null; if (wild && !wildIds.includes(wild)) wildIds.push(wild);
       const thin = deep ? 1 : items.length > 150 ? 3 : items.length > 60 ? 2 : 1;   // (round Dudhsagar a far canopy for every tree, where it stands: seen from the air, none may go missing as the full trees hand over)
         // far off, a dense wood needs fewer, bigger canopies (big enough to read as one canopy)
 
       items.forEach((it, i) => {
-        const [X, Z] = it, sc = (scale[0] + H(X, Z, 1) * (scale[1] - scale[0])) * (shade && g.patch ? 1 + 0.65 * g.patch.jungle(X, Z) * (0.5 + H(X, Z, 8)) : 1);
+        const [X, Z] = it, sc = (scale[0] + H(X, Z, 1) * (scale[1] - scale[0])) * (shade && g.wild ? 1 + 0.65 * g.wild.jungle(X, Z) * (0.5 + H(X, Z, 8)) : 1);
         q.setFromAxisAngle(UP, (it as number[])[2] ?? H(X, Z, 2) * Math.PI * 2);
         m.compose(p.set(X, g.heightAt(X, Z), Z), q, s.set(sc, sc, sc)); mesh.setMatrixAt(i, m);
         if (wild && H(X, Z, 4) * thin < 1) { const fk = (Math.floor((X + ox) / 960) + 2048) * 4096 + Math.floor((Z + oz) / 960) + 2048, id = fk + ':' + wildIds.indexOf(wild); let w = wildCells.get(id); if (!w) wildCells.set(id, w = { k: fk, b: wild, list: [] }); w.list.push([X, g.heightAt(X, Z) + wild.y * sc, Z, sc * Math.sqrt(thin), shadeOf(X, Z)]); }

@@ -136,6 +136,8 @@ export class Look {
   private farCam = new THREE.PerspectiveCamera();
   /** How near the far land is drawn: further off deep in a valley, where its coarse hills would stand over the camera (main.ts). */
   farNear = 60;
+  /** Smooth edges on the far hills (they are drawn at half size: against the sky their ridge showed as stairs). */
+  farSmooth = false;
   private mainPass: RenderPass | null = null;
   private dome: THREE.Mesh | null = null;
   /** With the far land behind, the game is drawn only within this ring round the child (an octagon of planes): past it
@@ -425,7 +427,7 @@ export class Look {
     this.farPass.enabled = !low; if (this.mainPass) this.mainPass.clear = low;   // (three.js clears the depth alone before it turns to this pass's own picture: with no far pass before it, that cleared the wrong one)
     if (!low) { this.scene.background = null; return; }
     const r = this.renderer, t = (this.composer as unknown as { renderTarget1: THREE.WebGLRenderTarget }).renderTarget1, w = Math.max(1, t.width >> 1), h = Math.max(1, t.height >> 1);
-    this.farRT ??= new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType }); if (this.farRT.width !== w || this.farRT.height !== h) this.farRT.setSize(w, h);
+    this.farRT ??= new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType }); if (this.farSmooth && !this.farRT.samples) { this.farRT.samples = 4; this.farRT.dispose(); } if (this.farRT.width !== w || this.farRT.height !== h) this.farRT.setSize(w, h);
     const o = r.getRenderTarget(), nu = r.shadowMap.needsUpdate, au = r.shadowMap.autoUpdate, ac = r.autoClear; r.shadowMap.needsUpdate = r.shadowMap.autoUpdate = false; r.autoClear = true;
     r.setRenderTarget(this.farRT); r.render(this.far, this.farCam); r.setRenderTarget(o); r.shadowMap.needsUpdate = nu; r.shadowMap.autoUpdate = au; r.autoClear = ac;
     this.scene.background = this.farRT.texture;

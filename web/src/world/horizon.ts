@@ -4,7 +4,8 @@
 // far hills and the sea show through, in the same haze.
 import { moonUniforms, MOON_GLINT } from './moon';
 import * as THREE from 'three';
-import { withCanopy, seaTone, satLand, SAT_GRADE } from './canopy';
+import { tambdiSurlaAt } from '../areas/tambdiSurlaSpot';
+import { withCanopy, seaTone, satLand, SAT_GRADE, withHillWood } from './canopy';
 import { satTexture } from './terrain';
 import { T, type PanjimData } from './data';
 import { LIGHT } from './look'; import { patchOf } from './patch';
@@ -33,7 +34,8 @@ export async function buildHorizon(d: PanjimData): Promise<THREE.Group | null> {
   const { nx, ny } = f, dlo = (f.e - f.w) / (nx - 1), dla = (f.n - f.s) / (ny - 1);
   const H = (i: number, j: number) => f.h[Math.max(0, Math.min(ny - 1, j)) * nx + Math.max(0, Math.min(nx - 1, i))];
   const pos = new Float32Array(nx * ny * 3), col = new Float32Array(nx * ny * 3), sun = new THREE.Vector3(-0.4, 0.75, 0.5).normalize(), c = new THREE.Color(), lit = new Float32Array(nx * ny).fill(1);
-  const falls = patchOf(d), sink = (x: number, z: number) => falls ? 340 * Math.max(0, Math.min(1, (3600 - Math.hypot(x - falls.ox - 4200, z - falls.oz - 1900)) / 1200)) : 0;   // round Dudhsagar's gorge these few points lie up to 300 m over the real ground and showed as a bald hill behind the falls
+  const temple = tambdiSurlaAt(d);   // round the Tambdi Surla temple too: the real hills are drawn there (their own ground, then the overview)
+  const falls = patchOf(d), sink = (x: number, z: number) => temple && !falls ? 190 * Math.max(0, Math.min(1, (2700 - Math.hypot(x - temple.x, z - temple.z)) / 900)) : falls ? 340 * Math.max(0, Math.min(1, (3600 - Math.hypot(x - falls.ox - 4200, z - falls.oz - 1900)) / 1200)) : 0;   // round Dudhsagar's gorge these few points lie up to 300 m over the real ground and showed as a bald hill behind the falls
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     const k = j * nx + i, h = f.h[k], x = X(f.w + i * dlo), z = Z(f.s + j * dla);
     const onMap = x > 0 && z > 0 && x < d.W * T && z < d.H * T;
@@ -87,7 +89,7 @@ export async function buildHorizon(d: PanjimData): Promise<THREE.Group | null> {
           goaC.rgb = fc; inGoa = 1.0;   // drawn as the picture is (shaded by the slope below)
         }
         diffuseColor.rgb *= mix(vColor, goaC.rgb * vLit, inGoa);`);
-      withCanopy(sh, 'diffuseColor.rgb *= mix(vColor, goaC.rgb * vLit, inGoa);', 'texture2D(map, vMapUv).rgb * inGoa');   // (woods found from the map's paint)   // the woods with their crowns, matching the 3D trees where they meet
+      withCanopy(sh, 'diffuseColor.rgb *= mix(vColor, goaC.rgb * vLit, inGoa);', 'texture2D(map, vMapUv).rgb * inGoa');   withHillWood(sh, 'vLit');   // (woods found from the map's paint)   // the woods with their crowns, matching the 3D trees where they meet
     };
     mat.customProgramCacheKey = () => 'horizon-goa';
   }
@@ -155,7 +157,7 @@ export function buildOverview(d: PanjimData, g: { groundAt(x: number, z: number)
   const st = satKey ? satTexture(satKey) : null;
   om.onBeforeCompile = sh => {
     if (st) satLand(sh, st.tex, st.on);
-    withCanopy(sh); seaTone(sh);
+    withCanopy(sh); seaTone(sh); withHillWood(sh);
   };
   om.customProgramCacheKey = () => st ? 'overview-sat' : 'overview-canopy';   // the woods with their crowns
   const m = new THREE.Mesh(geo, om); m.name = 'overview'; m.frustumCulled = false; m.renderOrder = 1;

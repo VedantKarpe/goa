@@ -99,10 +99,12 @@ export class Discover {
     for (const p of this.onMap) {
       const m = this.marks.get(p.id)!;
       m.rotation.y = t * 0.8; m.position.y = m.userData.y + Math.sin(t * 2 + p.x) * 0.8;
+      if (this.g.glen) m.visible = !(p.found && Math.hypot(p.x - this.g.glen.x, p.z - this.g.glen.z) < 60 && Math.hypot(p.x - px, p.z - pz) < 250);   // (found, it would only hang in front of the falls)
       const ring = m.getObjectByName('ring')!; ring.scale.setScalar(1 + (t * 0.6 % 1) * 0.6);
-      if (visit && !p.found && Math.hypot(p.x - px, p.z - pz) < p.r) { p.found = true; fresh = p; this.markFound(p); }
+      if (visit && !p.found && (Math.hypot(p.x - px, p.z - pz) < p.r || this.g.glen?.seen(p.x, p.z, px, pz))) { p.found = true; fresh = p; this.markFound(p); }
     }
-    if (fresh) { this.onFound(fresh); this.show(fresh); if (this.isOpen) this.render(); }
+    if (fresh) { this.onFound(fresh); if (!this.g.glen?.seen(fresh.x, fresh.z, px, pz)) this.show(fresh);   // (at the foot of the Tambdi Surla falls the card would open right over them; it is in the trail's list)
+      if (this.isOpen) this.render(); }
     return fresh;
   }
 
