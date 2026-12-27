@@ -349,6 +349,26 @@ def lines(g):
     return [l for l in (g.geoms if hasattr(g, 'geoms') else [g]) if l.geom_type == 'LineString' and l.length > 0.4]
 def enc(pts, x, z): return [int(round(v)) for a in pts for v in ((a[0] - x) * 50, (a[1] - z) * 50)]     # 2 cm steps
 
+def facing(P):
+    """Which way a church looks, in degrees: the end of its long side with open ground before it, best with a road there, else the west."""
+    best = None
+    for a, b in zip(P, np.roll(P, -1, 0)):
+        d = b - a; l = np.hypot(*d)
+        if l < 1: continue
+        d = d / l; t = P @ d; s = P @ np.array([-d[1], d[0]]); w, h = np.ptp(t), np.ptp(s)
+        if best is None or w * h < best[0]: best = (w * h, d if w >= h else np.array([-d[1], d[0]]))
+    if best is None: return 180
+    if 'bt' not in G: G['bt'] = STRtree([Polygon(q[0]).buffer(0) for q in G['b']])
+    me = Polygon(P).buffer(0); out = []
+    for d in (best[1], -best[1]):
+        r = np.array([d[1], -d[0]]); t = P @ d; end = t.max(); s = (P[t > end - max(2.5, np.ptp(t) * 0.3)]) @ r; m = (s.min() + s.max()) / 2; w = max(2.0, (s.max() - s.min()) * 0.35)
+        ahead = Polygon([d * (end + o) + r * (m + e) for o, e in ((0.5, -w), (0.5, w), (45, w), (45, -w))]); foot = LineString([d * end + r * (m - w), d * end + r * (m + w)]); free = 45.0
+        for i in G['bt'].query(ahead):
+            g = G['bt'].geometries[i]
+            if g.intersection(me).area < 0.5 * min(g.area, me.area) and g.intersects(ahead): free = min(free, foot.distance(g.intersection(ahead)))
+        near = G['st'].query_nearest(ahead, max_distance=1, return_distance=False); out.append((free + (14 if len(near) else 0) + (4 if d[0] < 0 else 0), d))
+    d = max(out, key=lambda q: q[0])[1]; return int(round(np.degrees(np.arctan2(d[1], d[0])))) % 360
+
 def footprint(name, x, z, low):
     """Where a landmark's model stands on the ground (`low`: its foot, in its own metres), so nothing grows or rides through it."""
     import struct
@@ -519,7 +539,7 @@ def block(at):
                 D = dens(G['cx'][i], G['cz'][i]); f = (1 if G['shop'][i] or (D > 0.24 and cls <= 9 and big_w >= 6) or (D > 0.3 and cls <= 9) else 0) | (2 if D > 0.2 else 0) | (4 if D > 0.1 else 0)
                 kn = KNOWN.get((round(sum(a[0] for a in p) / len(p) * 2), round(sum(a[1] for a in p) / len(p) * 2)))
                 if kn: f = (f & ~1 if kn[0] == 32 else f) | kn[0]
-                hs.append([enc(P, X, Z), int(st), int(kind), f, [int(v) for v in gap], *([kn[2]] if kn and kn[2] >= 0 else [])])
+                hs.append([enc(P, X, Z), int(st), int(kind), f, [int(v) for v in gap], *([facing(P)] if kind == 1 else [kn[2]] if kn and kn[2] >= 0 else [])])
             if hs: o['b'] = hs
             cells.append(o)
     s = json.dumps(cells, separators=(',', ':'))

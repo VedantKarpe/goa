@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { roofRects, TILES, type RoofRect } from '../world/roofs';
 import { hex, type C3, type V3 } from '../june/kit';
+import { churchFace, farChurch } from './church';
 import { Land, TILE, X0, Z0, type Made, type V2 } from './land';
 
 /** Colours go over as bytes, up to 1.3 bright. */
@@ -53,10 +54,11 @@ function hip(s: Sack, r: RoofRect, y: number, c: C3, far: boolean) {
 /** The roof of a tiled house; false: its outline is no set of rectangles, so it gets a flat one. */
 export function tiled(s: Sack, p: V2[], y: number, seed: number, far = false): boolean { const R = roofRects(p, far ? 2 : 5); if (!R || !R.length) return false; const c = (s.ex ? TILE_FAR : TILE_C)[seed % TILE_C.length]; for (const r of R) hip(s, r, y, c, far); return true; }
 export function flatRoof(s: Sack, p: V2[], y: number, c: C3) { const v = p.map(([x, z]) => new THREE.Vector2(x, z)); for (const f of THREE.ShapeUtils.triangulateShape(v, [])) { const t = f.map(i => [p[i][0], y, p[i][1]] as V3); s.fan((t[1][0] - t[0][0]) * (t[2][2] - t[0][2]) - (t[1][2] - t[0][2]) * (t[2][0] - t[0][0]) > 0 ? t.reverse() : t, 0, 1, 0, c, q => [q[0], q[2]]); } }
-export interface Home { p: V2[]; storeys: number; kind: number; flag: number; gap: number[]; seed: number; old: boolean; col: C3; floor: number; low: number; cx: number; cz: number; top: number }
+export interface Home { /** a church's front, degrees */ face: number; p: V2[]; storeys: number; kind: number; flag: number; gap: number[]; seed: number; old: boolean; col: C3; floor: number; low: number; cx: number; cz: number; top: number }
 /** A house from further off: its real outline, walls whose windows and shops the shader paints (mats.ts), its roof. */
 export function plainHouse(s: Sack, h: Home, ox: number, oz: number, far: boolean) {
   const n = h.p.length, T = h.top; s.at = [Math.floor((h.cx + ox - X0) / 40), Math.floor((h.cz + oz - Z0) / 40)];
   for (let i = 0; i < n; i++) { const a = h.p[(i + 1) % n], b = h.p[i], L = Math.hypot(a[0] - b[0], a[1] - b[1]); if (L < 0.15) continue; const shop = (h.flag & 1) && h.gap[i] >= 0 && h.gap[i] < 120; s.ex = [h.old ? (shop ? 2 : 1) : shop ? 4 : 3, L, h.seed % 997, T - h.floor]; const y0 = Math.min(h.low - 0.4, h.floor) ; s.quad([a[0], y0, a[1]], [b[0], y0, b[1]], [b[0], T, b[1]], [a[0], T, a[1]], h.col, [0, y0 - h.floor, L, y0 - h.floor, L, T - h.floor, 0, T - h.floor]); }
+  const F = h.kind === 1 && T - h.floor > 3 ? churchFace(h.p, h.face, T - h.floor, h.gap) : null; if (F) { s.ex = [1, 1, h.seed % 997, T - h.floor]; const f = F.f, at = (u: number, y: number, o: number): V3 => [f.ax + f.rx * u + f.nx * o, y + h.floor, f.az + f.rz * u + f.nz * o]; farChurch(F, T - h.floor, (a, b, c, d, e, g) => { const slab = !b, W = slab ? f.L : 1; b = b || h.low - 0.4 - h.floor; s.ex![1] = W; s.quad(at(a, b, g), at(c, b, g), at(c, d, g), at(a, d, g), h.col, [0, b, W, b, W, d, 0, d]); s.ex![1] = 1; s.quad(at(c, b, e), at(a, b, e), at(a, d, e), at(c, d, e), h.col, [0, b, 1, b, 1, d, 0, d]); s.quad(at(a, b, e), at(a, b, g), at(a, d, g), at(a, d, e), h.col, [0, b, 1, b, 1, d, 0, d]); s.quad(at(c, b, g), at(c, b, e), at(c, d, e), at(c, d, g), h.col, [0, b, 1, b, 1, d, 0, d]); s.quad(at(a, d, g), at(c, d, g), at(c, d, e), at(a, d, e), h.col, [0, d, 1, d, 1, d, 0, d]); }); }
   s.ex = [6, 0, h.seed % 997, 0]; if ((h.old || h.flag & 8 && !(h.flag & 64) && T - h.floor > 3) && tiled(s, h.p, T, h.seed, far)) return; s.ex = [5, 0, h.seed % 997, 0]; flatRoof(s, h.p, h.old ? T : T - 0.9, [0.6, 0.58, 0.55]);
 }

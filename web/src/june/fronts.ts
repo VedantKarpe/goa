@@ -8,7 +8,7 @@ import { fronts, onLine, type Front } from '../entities/rideFlag';
 const WALLS = [0xf0dfae, 0xe9c46a, 0xc4d8d4, 0xf2e8d2, 0xe8b48c, 0xa9c6d8, 0xf0ead8, 0xdd8f5c, 0xc9d8b4, 0xe8d3a0], CLOTHS = [0xb23a34, 0xe8e2d4, 0x2f5f96, 0xe0a33a, 0x3f7d5a, 0x8a3f7a, 0x5b6470, 0xd77f5a];
 const WHITE: C3 = [0.8, 0.78, 0.74], IRON: C3 = [0.05, 0.05, 0.055];
 
-class Wall {
+export class Wall {
   constructor(readonly k: Kit, readonly f: Front, readonly shift: number) {}
   at(u: number, y: number, o: number): V3 { const f = this.f; return [f.ax - O[0] + f.rx * u + f.nx * o, y, f.az - O[1] + f.rz * u + f.nz * o]; }
   /** Flat, facing the road; `hi`, `lo`: how bright its head and foot are. */
@@ -34,7 +34,7 @@ function windowIn(w: Wall, u0: number, y0: number, u1: number, y1: number, d: nu
   for (let k = 1; k < n; k++) { const x = u0 + W * k / n; w.block('wood', x - t / 2, y0, x + t / 2, y1, -d, -d + 0.06, frame); } if (y1 - y0 > 1.5) w.block('wood', u0, y1 - 0.45, u1, y1 - 0.4, -d, -d + 0.06, frame);
   if (grille) { const c: C3 = r() < 0.5 ? [0.5, 0.49, 0.46] : IRON; for (let x = u0 + 0.12; x < u1 - 0.05; x += 0.125) w.block('wood', x, y0 - 0.02, x + 0.012, y1, 0.02, 0.034, c); for (let q = 0; q < 4; q++) { const y = y0 + (y1 - y0) * (q + 0.5) / 4; w.block('wood', u0 - 0.02, y, u1 + 0.02, y + 0.016, 0.016, 0.036, c); } }
 }
-function louvred(w: Wall, u0: number, y0: number, u1: number, y1: number, d: number, c: C3) { w.flat('wood', u0, y0, u1, y1, -d, mul(c, 0.5)); const t = 0.06, m = (u0 + u1) / 2; for (const [a, b] of [[u0, m - 0.006], [m + 0.006, u1]]) { w.block('wood', a, y0, a + t, y1, -d, -d + 0.05, c); w.block('wood', b - t, y0, b, y1, -d, -d + 0.05, c); for (const y of [y0, (y0 + y1) / 2, y1 - t]) w.block('wood', a, y, b, y + t, -d, -d + 0.05, c);
+export function louvred(w: Wall, u0: number, y0: number, u1: number, y1: number, d: number, c: C3) { w.flat('wood', u0, y0, u1, y1, -d, mul(c, 0.5)); const t = 0.06, m = (u0 + u1) / 2; for (const [a, b] of [[u0, m - 0.006], [m + 0.006, u1]]) { w.block('wood', a, y0, a + t, y1, -d, -d + 0.05, c); w.block('wood', b - t, y0, b, y1, -d, -d + 0.05, c); for (const y of [y0, (y0 + y1) / 2, y1 - t]) w.block('wood', a, y, b, y + t, -d, -d + 0.05, c);
     const B = w.k.b('wood'); for (let y = y0 + 0.09; y < y1 - 0.1; y += 0.065) B.quad(w.at(a + t, y, -d + 0.045), w.at(b - t, y, -d + 0.045), w.at(b - t, y + 0.055, -d + 0.008), w.at(a + t, y + 0.055, -d + 0.008), c); } }
 function shutter(w: Wall, u0: number, y0: number, u1: number, y1: number, d: number, c: C3) { const B = w.k.b('metal'), n = Math.max(1, Math.round((y1 - y0) / 0.085)), h = (y1 - y0) / n; for (let k = 0; k < n; k++) { const y = y0 + k * h; B.quad(w.at(u0, y, -d + 0.028), w.at(u1, y, -d + 0.028), w.at(u1, y + h * 0.5, -d + 0.012), w.at(u0, y + h * 0.5, -d + 0.012), c); B.quad(w.at(u0, y + h * 0.5, -d + 0.012), w.at(u1, y + h * 0.5, -d + 0.012), w.at(u1, y + h, -d + 0.028), w.at(u0, y + h, -d + 0.028), c); } w.block('metal', u0, y0, u1, y0 + 0.07, -d, -d + 0.06, mul(c, 0.8)); }
 
