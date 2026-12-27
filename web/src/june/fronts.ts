@@ -86,6 +86,15 @@ function modern(w: Wall, n: number, r: () => number, col: C3, trim: C3) {
   for (let q = 0; q < 2; q++) if (r() < 0.7) { const y = G - 0.25 - q * 0.07; w.tube('plastic', Array.from({ length: Math.ceil(L / 2) + 1 }, (_, i) => [i * L / Math.ceil(L / 2), y - (i % 2) * (0.05 + r() * 0.07), 0.08] as [number, number, number]), 0.011, [0.02, 0.02, 0.02], 4); }
   return top + 1.0;
 }
+/** A public office or a bank's block: a wide window in every bay of every floor, white fins up the wall between them, a plain parapet. */
+function office(w: Wall, n: number, r: () => number, col: C3) {
+  const L = w.f.L, G = 3.85, H = 3.15, bays = Math.max(1, Math.round(L / 3.4)), bw = L / bays, top = G + (n - 1) * H;
+  for (let k = 0; k < bays; k++) for (let f = 0; f < n; f++) { const a = k * bw, b = a + bw, y = f ? G + (f - 1) * H : 0, h = f ? H : G, y0 = y + (f ? 0.95 : 1), y1 = y + (f ? 2.45 : 2.8); if (bw < 2.2) { w.flat('wall', a, y, b, y + h, 0, col); continue; } w.hole('wall', a, y, b, y + h, a + 0.5, y0, b - 0.5, y1, 0.22, col); windowIn(w, a + 0.5, y0, b - 0.5, y1, 0.22, WHITE, r, false); w.block('trim', a + 0.4, y1 + 0.02, b - 0.4, y1 + 0.12, 0, 0.5, WHITE); w.block('trim', a + 0.42, y0 - 0.09, b - 0.42, y0, 0, 0.09, WHITE); }
+  for (let k = 0; k <= bays; k++) { const u = Math.min(L - 0.09, Math.max(0.09, k * bw)); w.block('trim', u - 0.09, 0.4, u + 0.09, top + 0.3, 0, 0.42, WHITE); }
+  for (let f = 1; f < n; f++) w.block('trim', 0, G + (f - 1) * H - 0.12, L, G + (f - 1) * H + 0.06, 0, 0.12, WHITE);
+  w.flat('wall', 0, top, L, top + 0.95, 0, col, 1, 0.9); w.block('trim', -0.05, top + 0.93, L + 0.05, top + 1.06, -0.2, 0.09, WHITE); w.block('wall', 0, 0, L, 0.6, 0, 0.03, mul(col, 0.5));
+  return top + 1.0;
+}
 function old(w: Wall, n: number, r: () => number, col: C3, trim: C3, roofed = true) {
   const L = w.f.L, G = 3.7, H = 3.4, bays = Math.max(1, Math.round(L / 3.3)), bw = L / bays, top = G + (n - 1) * H, sh = hex([0x3f5f4a, 0x6a3d22, 0x35556e, 0x7a2f26][Math.floor(r() * 4)]);
   for (let k = 0; k < bays; k++) { const a = k * bw, b = a + bw, m = (a + b) / 2; sign = (sign + 5) % 16; if (w.f.gap < 12 && (n > 1 || r() < 0.7)) shop(w, a, b, G, sign, col, r); else tall(a, b, 0, G, m);
@@ -103,11 +112,11 @@ function old(w: Wall, n: number, r: () => number, col: C3, trim: C3, roofed = tr
 
 /** One building: its street fronts in full, its other walls plainer. `far`: only a backdrop. */
 /** A house anywhere in the taluka (src/taluka): its street fronts, seed, colour and kind come from the map's bake instead of this one road. */
-export interface Own { F: Front[]; seed: number; old: boolean; col: C3 }
+export interface Own { F: Front[]; seed: number; old: boolean; col: C3; /** a public office, not flats */ office?: boolean }
 export function house(k: Kit, p: [number, number][], storeys: number, far = false, own?: Own): number {
   const seed = own ? own.seed : Math.round(p[0][0] * 7 + p[0][1] * 13), r = rng(seed); r(); if (own) sign = seed % 16; const s = own ? 0 : onLine(p[0][0], p[0][1]).s, col = own ? own.col : mul(hex(WALLS[(Math.round(s / 13) + (onLine(p[0][0], p[0][1]).z > p[0][1] ? 4 : 0) + (far ? seed : 0)) % WALLS.length]), 0.95), trim: C3 = r() < 0.6 ? [0.72, 0.69, 0.63] : mul(col, 1.12), oldie = own ? own.old : storeys <= 2, F = own ? own.F : far ? [] : fronts(p);
   let top = oldie ? 3.7 + (storeys - 1) * 3.4 - 0.1 : 3.85 + (storeys - 1) * 3.15 + 1;
-  for (const f of F) { const w = new Wall(k, f, r() * 7); top = oldie ? old(w, storeys, r, col, trim, !own) : modern(w, storeys, r, col, trim); }
+  for (const f of F) { const w = new Wall(k, f, r() * 7); top = oldie ? old(w, storeys, r, col, trim, !own) : own?.office ? office(w, storeys, r, col) : modern(w, storeys, r, col, trim); }
   let a2 = 0; for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length]; a2 += a[0] * b[1] - b[0] * a[1]; }
   const q = a2 < 0 ? [...p].reverse() : p;
   for (let i = 0; i < q.length; i++) { const A = q[i], B = q[(i + 1) % q.length], L = Math.hypot(B[0] - A[0], B[1] - A[1]); if (L < 0.2) continue; if (F.some(f => Math.hypot(f.ax - B[0], f.az - B[1]) < 0.05 && Math.abs(f.L - L) < 0.05)) continue;

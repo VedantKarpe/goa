@@ -58,5 +58,5 @@ export interface Home { p: V2[]; storeys: number; kind: number; flag: number; ga
 export function plainHouse(s: Sack, h: Home, ox: number, oz: number, far: boolean) {
   const n = h.p.length, T = h.top; s.at = [Math.floor((h.cx + ox - X0) / 40), Math.floor((h.cz + oz - Z0) / 40)];
   for (let i = 0; i < n; i++) { const a = h.p[(i + 1) % n], b = h.p[i], L = Math.hypot(a[0] - b[0], a[1] - b[1]); if (L < 0.15) continue; const shop = (h.flag & 1) && h.gap[i] >= 0 && h.gap[i] < 120; s.ex = [h.old ? (shop ? 2 : 1) : shop ? 4 : 3, L, h.seed % 997, T - h.floor]; const y0 = Math.min(h.low - 0.4, h.floor) ; s.quad([a[0], y0, a[1]], [b[0], y0, b[1]], [b[0], T, b[1]], [a[0], T, a[1]], h.col, [0, y0 - h.floor, L, y0 - h.floor, L, T - h.floor, 0, T - h.floor]); }
-  s.ex = [6, 0, h.seed % 997, 0]; if (h.old && tiled(s, h.p, T, h.seed, far)) return; s.ex = [5, 0, h.seed % 997, 0]; flatRoof(s, h.p, h.old ? T : T - 0.9, [0.6, 0.58, 0.55]);
+  s.ex = [6, 0, h.seed % 997, 0]; if ((h.old || h.flag & 8 && !(h.flag & 64) && T - h.floor > 3) && tiled(s, h.p, T, h.seed, far)) return; s.ex = [5, 0, h.seed % 997, 0]; flatRoof(s, h.p, h.old ? T : T - 0.9, [0.6, 0.58, 0.55]);
 }

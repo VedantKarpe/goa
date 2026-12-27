@@ -16,6 +16,8 @@ W0, H0 = 948 * T, 640 * T
 OG = [(15.50091, 73.91165, 45), (15.50385, 73.91243, 52), (15.50395, 73.91120, 26), (15.505639, 73.915244, 48), (15.500509, 73.906358, 16)]   # Old Goa's great churches have models of their own
 
 def flat(f): return [(f[i], f[i + 1]) for i in range(0, len(f), 2)]
+# Public buildings whose photographs show something particular: floors and colour (the older game's table in src/world/buildings.ts).
+SHOWN = {'Junta House': (64, 11, 0xd8b048), 'Corporation of the city of panaji': (64, 4, 0x2f6fc8), 'Maquinez Palace': (32, 2, 0xe8b83a), 'Maquinez Palace Annexe': (32, 2, 0xe8b83a), 'Old GMC Building': (32, 2, 0xeec04a)}
 def load():
     blds, roads, paths, shops, lms, seen = [], [], [], [], [], set()
     x1, z1 = X0 + NX * B, Z0 + NZ * B
@@ -35,6 +37,16 @@ def load():
             seen.add(key)
             if any(a <= cx <= c2 and e <= cz <= g for a, e, c2, g in cov) or any(math.hypot(cx - a, cz - e) < R * 0.75 for a, e, R in og): continue
             blds.append((p, max(1, b[1]), b[2]))
+            # 8: a tiled roof and 16: a flat one, where the survey saw it
+            if len(b) > 7 and b[7] in ('tile', 'flat'): KNOWN[key] = [8 if b[7] == 'tile' else 16, 0, -1]
+        # the named public buildings: 32 the old Portuguese kind, 64 a modern block
+        if d.get('named'):
+            q = [Polygon(a[0]) for a in blds]; t = STRtree(q)
+            for style, name, x, z, st in d['named']:
+                if style not in ('pub', 'modern'): continue
+                at = Point(x * T + ox, z * T + oz); i = t.nearest(at)
+                if q[i].distance(at) > 4: print('no outline for', name); continue
+                p, was, kind = blds[i]; c = Point(sum(a[0] for a in p) / len(p), sum(a[1] for a in p) / len(p)); st = st or was; bits, st, col = SHOWN.get(name, (32 if style == 'pub' and st <= 3 else 64, st, -1)); blds[i] = (p, st, kind); KNOWN[(round(c.x * 2), round(c.y * 2))] = [bits, 1, col]
         for q in d['r']:
             if q[2] & 1: continue
             p = [(x * T + ox, y * T + oz) for x, y in flat(q[0])]
@@ -360,6 +372,7 @@ def footprint(name, x, z, low):
 SOLID = [('bomjesus', 15.50091, 73.91165), ('secathedral', 15.50385, 73.91243), ('stcajetan', 15.505639, 73.915244), ('staugustine', 15.500509, 73.906358)]
 
 G = {}
+KNOWN = {}
 def setup():
     if G: return
     b, r, p, s, l = load()
@@ -504,7 +517,9 @@ def block(at):
                         done.add(a); j = idx[a]; d2 = shapely.distance(G['st'].geometries[s], Point(m[j] + n[j] * min(1.0, dd * 0.5 + 0.05)))
                         if dd < 0.2 or d2 < dd - 0.62 * min(0.95, dd * 0.5): gap[j] = int(round(dd * 10)); r = G['r'][G['own'][s]]; cls = min(cls, r[3]); big_w = max(big_w, r[1])
                 D = dens(G['cx'][i], G['cz'][i]); f = (1 if G['shop'][i] or (D > 0.24 and cls <= 9 and big_w >= 6) or (D > 0.3 and cls <= 9) else 0) | (2 if D > 0.2 else 0) | (4 if D > 0.1 else 0)
-                hs.append([enc(P, X, Z), int(st), int(kind), f, [int(v) for v in gap]])
+                kn = KNOWN.get((round(sum(a[0] for a in p) / len(p) * 2), round(sum(a[1] for a in p) / len(p) * 2)))
+                if kn: f = (f & ~1 if kn[0] == 32 else f) | kn[0]
+                hs.append([enc(P, X, Z), int(st), int(kind), f, [int(v) for v in gap], *([kn[2]] if kn and kn[2] >= 0 else [])])
             if hs: o['b'] = hs
             cells.append(o)
     s = json.dumps(cells, separators=(',', ':'))
