@@ -1,5 +1,6 @@
 // Riding Tiswadi: the game's own scooter and boy on any road of the map. Pavements, fields, sand and open ground too, slower and
 // bumpier than the road; walls, houses, trees, water and whatever stands about are solid.
+import type { Rules } from './rules';
 import * as THREE from 'three';
 import { Scooter } from '../entities/scooter';
 import { Mirrors } from '../entities/mirrors';
@@ -8,10 +9,12 @@ import { DESIGNS, type Kind } from '../entities/scooters';
 import { gloss } from '../entities/scooters/kit';
 import type { World } from './world';
 import type { Place } from './places';
+import type { Street } from './street';
 
 const inside = (p: number[], x: number, z: number) => { let c = false; for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) if ((p[i + 1] > z) !== (p[j + 1] > z) && x < (p[j] - p[i]) * (z - p[i + 1]) / (p[j + 1] - p[i + 1]) + p[i]) c = !c; return c; };
 export class Ride {
   readonly bike: Scooter; private boy: Player; private keys = new Set<string>(); private mirrors: Mirrors; private back = new THREE.PerspectiveCamera(40, 2, 0.3, 200); private look = 0; private dial = document.createElement('div'); private note = document.createElement('div'); private slope = 0; readonly holder = new THREE.Group(); private told = ''; road = ''; private tick = 0;
+  street: Street | null = null; onRed: () => void = () => {}; private hop = 0; private up = 0; private over = false; private say = 0; rules: Rules | null = null;
   /** For the test rides: pressed keys as if by hand. */ auto: { go: number; brake: number; steer: number } | null = null; onMenu: () => void = () => {};
   constructor(scene: THREE.Scene, private cam: THREE.PerspectiveCamera, renderer: THREE.WebGLRenderer, private world: World, kind: Kind = 'activa') {
     const b = this.bike = new Scooter(kind, Object.keys(DESIGNS[kind].paints)[0], false), shiny = gloss(null); shiny.envMapIntensity = 1.1; b.obj.rotation.order = 'YXZ'; this.holder.add(b.obj); scene.add(this.holder);
@@ -23,33 +26,52 @@ export class Ride {
   }
   /** On the road nearest a place, facing along it on its left side. The squares there must be in already. */
   start(p: Place) {
+    this.rules?.fresh();
     if (p.id === 'atal') { const d = this.world.decks.filter(q => q.len > 1500 && q.p[0][1] > q.p[q.p.length - 1][1]).sort((a, b) => Math.hypot(a.p[0][0] - p.x, a.p[0][1] - p.z) - Math.hypot(b.p[0][0] - p.x, b.p[0][1] - p.z))[0]; if (d) { const a = d.p[12], b = d.p[16], h = Math.atan2(b[1] - a[1], b[0] - a[0]); this.y = a[2]; this.bike.place(a[0] + Math.sin(h) * d.w * 0.22, a[1] - Math.cos(h) * d.w * 0.22, h, () => this.y); this.slope = this.grade(); return true; } }
     const W = this.world, cand: { d: number; x: number; z: number; h: number }[] = []; for (const c of W.cells.values()) { if (Math.hypot(c.group.x + 80 - p.x, c.group.z + 80 - p.z) > 330) continue; for (const l of c.lines) { if (l.w < 4) continue; const small = l.w < 7 && p.h === undefined ? 45 : 0; for (let i = 2; i < l.p.length; i += 2) { const ax = l.p[i - 2] + c.group.x, az = l.p[i - 1] + c.group.z, vx = l.p[i] + c.group.x - ax, vz = l.p[i + 1] + c.group.z - az, L = Math.hypot(vx, vz); if (L < 1) continue; for (let t = 1; t < L; t += 3) { const a = p.h !== undefined && Math.cos(p.h) * vx + Math.sin(p.h) * vz < 0 ? -1 : 1, dx = vx / L * a, dz = vz / L * a, x = ax + vx * t / L + dz * l.w * 0.22, z = az + vz * t / L - dx * l.w * 0.22; cand.push({ d: small + Math.hypot(x - p.x, z - p.z) + (p.h === undefined ? 0 : 60 * (1 - Math.abs(Math.cos(p.h) * dx + Math.sin(p.h) * dz))), x, z, h: Math.atan2(dz, dx) }); } } } }
     cand.sort((a, b) => a.d - b.d); for (const c of cand) { this.y = W.land.h(c.x, c.z) + 0.02; if ([-1, 0, 1, 3, 6].every(t => this.open(c.x + Math.cos(c.h) * t, c.z + Math.sin(c.h) * t))) { this.bike.place(c.x, c.z, c.h, () => this.y); this.slope = this.grade(); return true; } } return false;
   }
   private y = 0; /** Throttle this moment. */ gas = 0; private free = true; onBump: (k: number) => void = () => {}; get height0() { return this.y; }
   /** May a wheel be here? */
-  open = (x: number, z: number): boolean => { const W = this.world; if (!inside(W.index.edge, x, z)) return false; const h = W.floor(x, z, this.y, 0.3, true); if (h === null || W.wall(x, z, h)) return false; const g = W.land.h(x, z); if (h > g + 0.6) return true; for (const [a, b] of [[0.28, 0], [-0.28, 0], [0, 0.28], [0, -0.28]]) if (W.at(x + a, z + b) !== 1 && W.floor(x + a, z + b, this.y, 0, true) === null) return false; return !W.under(x, z, h); };
+  open = (x: number, z: number): boolean => { const W = this.world; if (!inside(W.index.edge, x, z) || this.street?.post(x, z)) return false; const h = W.floor(x, z, this.y, 0.3, true); if (h === null || W.wall(x, z, h)) return false; const g = W.land.h(x, z); if (h > g + 0.6) return true; if (W.touch(x, z, 0.3) > 0) return false; for (const [a, b] of [[0.28, 0], [-0.28, 0], [0, 0.28], [0, -0.28]]) if (W.at(x + a, z + b) === 3 && W.floor(x + a, z + b, this.y, 0, true) === null) return false; return !W.under(x, z, h); };
   private fits(x: number, z: number, h: number, way: number) { const X = x + Math.cos(h) * way * 0.8, Z = z + Math.sin(h) * way * 0.8; return this.open(x, z) && this.open(X, Z) && !(this.free && this.hits(x, z, X, Z)); }
-  private hits(x: number, z: number, X: number, Z: number) { const L = this.world.life; return !!(L.hit(x, z, this.y) || L.hit(X, Z, this.y)); }
-  private hold(x: number, z: number, h: number, v: number, dt: number) {
-    const b = this.bike, way = Math.sign(b.v || v || 1); if (this.fits(b.x, b.z, b.h, way) || (!this.fits(x, z, h, way) && this.open(b.x, b.z) && this.fits(b.x, b.z, b.h, -way) && Math.abs(b.v) < 0.5)) return;
-    const step = v * dt; let on = false; for (const a of [0, 0.03, -0.03, 0.07, -0.07, 0.13, -0.13, 0.22, -0.22, 0.34, -0.34]) { const H = h + a, X = x + Math.cos(H) * step * 0.95, Z = z + Math.sin(H) * step * 0.95; if (!this.fits(X, Z, H, way)) continue; b.x = X; b.z = Z; b.h = H; b.v = v * (1 - Math.abs(a) * 0.8 - 0.01); on = true; break; }
-    if (!on) { if (Math.abs(v) > 2) this.onBump(Math.min(1, Math.abs(v) / 11)); b.x = x; b.z = z; b.h = h; b.v = -v * 0.1; } b.obj.position.x = b.x; b.obj.position.z = b.z; b.obj.rotation.y = -b.h;
+  private hits(x: number, z: number, X: number, Z: number) { const L = this.world.life; return !!(L.hit(x, z, this.y, 0.3) || L.hit(X, Z, this.y, 0.3)); }
+  /** The bare middle of the scooter: what it may not go into. (`open` is the whole of it, bars and mirrors too.) */
+  private core(x: number, z: number, h: number, way: number) { const W = this.world, T = this.street; for (const n of [0, 0.35]) { const X = x + Math.cos(h) * way * n, Z = z + Math.sin(h) * way * n; if (!inside(W.index.edge, X, Z) || T?.post(X, Z)) return false; const f = W.floor(X, Z, this.y, 0.3, true); if (f === null || W.wall(X, Z, f) || W.under(X, Z, f) || (f < W.land.h(X, Z) + 0.6 && W.touch(X, Z, 0.06) > 0) || (this.free && W.life.hit(X, Z, this.y, 0.06))) return false; } return true; }
+  private met = 0; private thud = 0;
+  /** Touching something. A brush: straight on, eased aside. A slant: along it, turning only as fast as a scooter turns. Square on: it stops. The way you face never jumps. */
+  private hold(x: number, z: number, h: number, v: number, dt: number, go: number, br: number) {
+    const b = this.bike, face = h + b['yaw'] * dt; this.met = Math.max(0, this.met - dt); this.thud = Math.max(0, this.thud - dt); if (Math.abs(v) < 2) v += (go ? 4 : br ? (v > 0.1 ? -6 : -2) : 0) * dt; const way = Math.sign(v || b.v || 1), step = v * dt, nx = x + Math.cos(face) * step, nz = z + Math.sin(face) * step;
+    if (this.fits(nx, nz, face, way)) { if (b.bump > 0 || Math.hypot(b.x - nx, b.z - nz) > 0.1) { b.x = nx; b.z = nz; b.h = face; b.v = v; } return this.place(); }
+    const most = 2.6 * dt, right = (X: number, Z: number, s: number) => [X - Math.sin(face) * s, Z + Math.cos(face) * s] as const, room = (s: number) => { let k = 0.1; for (; k < 0.75; k += 0.1) { const [X, Z] = right(nx, nz, s * k); if (this.fits(X, Z, face, way)) break; } return k; };
+    const R = room(1), L = room(-1), side = R < L ? 1 : -1, first = !this.met; this.met = 0.35; b.h = face;
+    if (!this.core(x, z, face, way)) { const f = Math.max(-1.4, Math.min(1.4, v)); b.x = x + Math.cos(face) * f * dt; b.z = z + Math.sin(face) * f * dt; b.v = f; return this.place(); }   // (caught in something that came to it: out at a walk)
+    for (const a of [0, 0.05, 0.1, 0.16, 0.24, 0.34, 0.46, 0.6]) for (const s of a ? [side, -side] : [side]) {
+      if (Math.abs(step) * Math.sin(a) > most) continue; let X = x + Math.cos(face + a * s * way) * step, Z = z + Math.sin(face + a * s * way) * step; if (!this.core(X, Z, face, way)) continue;
+      if (!a && Math.min(R, L) < 0.75) { const q = right(X, Z, side * Math.min(1.3, 0.3 + Math.abs(v) * 0.2) * dt); if (this.core(q[0], q[1], face, way)) [X, Z] = q; }
+      b.x = X; b.z = Z; b.h = face + Math.min(a, 2.2 * dt) * s * way; b.v = v * (1 - Math.min(0.5, (0.5 + 7 * a) * dt)); if (first && a > 0.1 && Math.abs(v) > 3) this.onBump(Math.min(0.5, Math.abs(v) / 30)); return this.place();
+    }
+    if (!this.thud && Math.abs(v) > 2) this.onBump(Math.min(1, Math.abs(v) / 11)); this.thud = 0.5; b.x = x; b.z = z; b.v = Math.abs(v) < 1.2 ? 0 : v * Math.pow(0.5, dt / 0.02); this.place();
   }
+  private place() { const b = this.bike; b.obj.position.x = b.x; b.obj.position.z = b.z; b.obj.rotation.y = -b.h; }
   /** Off the road just now? */ off = false;
   private paved = (x: number, z: number) => { const W = this.world, k = W.at(x, z); return k === 1 || W.floor(x, z, this.y, 0) !== null; };
-  private height = (x: number, z: number) => { const h = this.world.floor(x, z, this.y, 0, true); return h === null ? this.y : this.off ? h + 0.022 * (Math.sin(x * 2.1 + z * 0.7) + Math.sin(z * 2.9 - x * 1.3)) : h; };
+  private height = (x: number, z: number) => { const h = this.world.floor(x, z, this.y, 0, true); return h === null ? this.y : this.off ? h + 0.022 * (Math.sin(x * 2.1 + z * 0.7) + Math.sin(z * 2.9 - x * 1.3)) : h + (this.street && h - this.world.land.h(x, z) < 0.3 ? this.street.rise(x, z) : 0); };
   private grade() { const b = this.bike, c = Math.cos(b.h) * 0.65, s = Math.sin(b.h) * 0.65; return Math.atan2(this.height(b.x + c, b.z + s) - this.height(b.x - c, b.z - s), 1.3); }
   step(dt: number, coarse = 0, draw = true) {
     const b = this.bike, W = this.world, k = this.keys, a = this.auto, go = a ? a.go : k.has('w') ? 1 : 0, br = a ? a.brake : k.has('s') ? 1 : 0, st = a ? a.steer : (k.has('d') ? 1 : 0) - (k.has('a') ? 1 : 0), n = Math.max(1, Math.ceil(dt / 0.02)); this.gas = go; { const w = Math.sign(b.v || 1) * 0.8; this.free = !this.hits(b.x, b.z, b.x + Math.cos(b.h) * w, b.z + Math.sin(b.h) * w); }
     this.off = !this.paved(b.x, b.z) && this.world.at(b.x, b.z) !== 2;
-    for (let i = 0; i < n; i++) { const x = b.x, z = b.z, h = b.h, v = b.v; b.update(dt / n, go, br, st, false, this.open, this.height, this.paved); this.hold(x, z, h, v, dt / n); this.y = this.height(b.x, b.z); }
-    this.slope += (Math.max(-0.3, Math.min(0.3, this.grade())) - this.slope) * Math.min(1, dt * 9); b.obj.rotation.z = this.slope; this.holder.position.set(-W.ox, 0, -W.oz); this.holder.updateMatrixWorld(true);
-    this.boy.boy.own(b.first); this.boy.update(dt, Math.abs(b.v), false); b.camera(this.cam, dt, this.look, (x, z) => { const q = W.at(x, z); return q !== 3; }, 0); this.look = 0; if (!b.first) { this.cam.position.x -= W.ox; this.cam.position.z -= W.oz; const g = W.land.h(this.cam.position.x + W.ox, this.cam.position.z + W.oz) + 0.7; if (this.cam.position.y < g) this.cam.position.y = g; } this.cam.rotateX(this.slope * (b.first ? 0.85 : 0.6)); this.cam.updateMatrixWorld(true);
-    if (++this.tick % 12 === 0) { const r = W.roadAt(b.x, b.z), f = [b.x + Math.cos(b.h) * 5, b.z + Math.sin(b.h) * 5]; this.road = r?.n ?? ''; const t = !inside(W.index.edge, f[0], f[1]) ? f[1] < 6400 && f[0] < 10400 && f[0] > 8900 ? 'Porvorim side. The road ends here for now. Turn round, patrao.' : 'Tiswadi ends here. Turn round, patrao.' : ''; if (t !== this.told) this.note.textContent = this.told = t; }
+    const X = b.x, Z = b.z; for (let i = 0; i < n; i++) { const x = b.x, z = b.z, h = b.h, v = b.v; b.update(dt / n, go, br, st, false, this.open, this.height, this.paved); this.hold(x, z, h, v, dt / n, go, br); this.y = this.height(b.x, b.z); this.jolt(dt / n); }
+    if (this.street?.jumped(X, Z, b.x, b.z)) this.rules?.broke('red', this.road); this.rules?.update(dt, b.x, b.z, this.y, b.h, b.v, this.road); if (this.say > 0 && (this.say -= dt) <= 0) this.note.textContent = this.told;
+    this.slope += (Math.max(-0.3, Math.min(0.3, this.grade())) - this.slope) * Math.min(1, dt * 9); b.obj.rotation.z = this.slope; this.holder.position.set(-W.ox, this.hop, -W.oz); this.holder.updateMatrixWorld(true);
+    this.boy.boy.own(b.first); this.boy.update(dt, Math.abs(b.v), false); b.camera(this.cam, dt, this.look, (x, z) => { const q = W.at(x, z); return q !== 3; }, 0); this.look = 0; if (!b.first) { this.cam.position.x -= W.ox; this.cam.position.z -= W.oz; const g = W.land.h(this.cam.position.x + W.ox, this.cam.position.z + W.oz) + 0.7; if (this.cam.position.y < g) this.cam.position.y = g; } this.cam.position.y += this.hop * 1.2; this.cam.rotateX(this.slope * (b.first ? 0.85 : 0.6)); this.cam.updateMatrixWorld(true);
+    if (++this.tick % 12 === 0) { const r = W.roadAt(b.x, b.z), f = [b.x + Math.cos(b.h) * 5, b.z + Math.sin(b.h) * 5]; this.road = r?.n ?? ''; const t = !inside(W.index.edge, f[0], f[1]) ? f[1] < 6400 && f[0] < 10400 && f[0] > 8900 ? 'Porvorim side. The road ends here for now. Turn round, patrao.' : 'Tiswadi ends here. Turn round, patrao.' : ''; if (t !== this.told) { this.told = t; if (this.say <= 0) this.note.textContent = t; } }
     (this.dial.firstChild as HTMLElement).textContent = Math.round(b.kmh) + ' km/h'; if (!draw) return;
     if (b.first) { const e = b.eyeAt, c = this.back; c.position.copy(e); c.lookAt(e.x - Math.cos(b.h) * 10, e.y - 0.5, e.z - Math.sin(b.h) * 10); c.updateMatrixWorld(true); c.updateProjectionMatrix(); this.mirrored(c, e, coarse); }
   }
+  /** Over a breaker: the faster, the harder it throws you, and the more speed it takes. */
+  private jolt(dt: number) { const b = this.bike, on = !!this.street && this.street.rise(b.x, b.z) > 0.06; if (on && !this.over) { const k = Math.max(0, Math.min(1, (Math.abs(b.v) - 3.5) / 11)); this.up += 0.2 + 1.1 * k; b.v *= 1 - 0.14 * k; if (k > 0.05) this.onBump(0.25 + 0.6 * k); } this.over = on; this.up += (-this.hop * 170 - this.up * 11) * dt; this.hop += this.up * dt; if (this.hop < -0.05) { this.hop = -0.05; this.up = 0; } }
+  /** A word to the rider, and the whistle. */
+  tell(t: string) { this.say = 3.6; this.note.textContent = t; this.onRed(); }
   private wait = 0; private mirrored(c: THREE.PerspectiveCamera, e: THREE.Vector3, _coarse: number) { if (++this.wait % 3) return; this.world.props.update(this.world.groups(), c, this.world.ox, this.world.oz, 1); this.mirrors.draw(e.x, e.y, e.z, this.bike.h, this.bike.lean, [], [this.bike.obj], 0, 0); }
 }

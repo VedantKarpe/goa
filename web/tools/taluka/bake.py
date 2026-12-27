@@ -120,6 +120,33 @@ def apart(roads):
     for q in fine: out.append(([(a[0] + statistics.fmean(m[0] for m in v), a[1] + statistics.fmean(m[1] for m in v)) if (v := move.get(key(a))) else a for a in q[0]], *q[1:]))
     print(len(move), 'points of paired roads moved apart', flush=True); return out, off
 
+def squares():
+    """The paved squares people walk on, as the map has them, and the benches that stand on them."""
+    on = lambda q: ((q['lon'] - 73.833079) * 111320 * math.cos(math.radians(15.504804)) + W0 / 2, (15.504804 - q['lat']) * 110540 + H0 / 2); sq = []; seats = []
+    for e in json.load(open('../data/roads/goa3.osm-roads.json', encoding='utf-8'))['elements']:
+        t = e.get('tags') or {}; g = e.get('geometry') or []
+        if t.get('highway') == 'pedestrian' and (t.get('area') == 'yes' or t.get('place') == 'square') and len(g) > 3:
+            p = Polygon([on(q) for q in g]).buffer(0)
+            if X0 < p.centroid.x < X0 + NX * B and Z0 < p.centroid.y < Z0 + NZ * B and p.area > 30: sq += polys(p)
+    for e in json.load(open('../data/panjim.osm.json', encoding='utf-8'))['elements']:
+        if e['type'] == 'node' and (e.get('tags') or {}).get('amenity') == 'bench': seats.append(on(e))
+    return sq, seats
+def beside(roads):
+    """A road along a square keeps off it: moved aside a little where the two touch, and no wider than the room there is."""
+    out = []; n = 0; t = STRtree(G['sq'])
+    for q in roads:
+        l = LineString(q[0]); near = [G['sq'][j] for j in t.query(l.buffer(7))]; near = [s for s in near if l.intersection(s.buffer(6)).length > max(25, l.length * 0.4) and l.intersection(s).length < 5]
+        if not near or q[2] & 3: out.append(q); continue
+        s = unary_union(near); p = [q[0][0]]; n += 1
+        for a, b in zip(q[0], q[0][1:]): k = max(1, math.ceil(math.dist(a, b) / 6)); p += [(a[0] + (b[0] - a[0]) * i / k, a[1] + (b[1] - a[1]) * i / k) if i < k else b for i in range(1, k + 1)]
+        f = []; room = []
+        for a in p:
+            P = Point(a); d = P.distance(s); o = s.boundary.interpolate(s.boundary.project(P)); m = max(0, 3.5 - d) * min(1, l.project(P) / 14, (l.length - l.project(P)) / 14) if 0.3 < d < 6 else 0
+            f.append((a[0] + (a[0] - o.x) / d * m, a[1] + (a[1] - o.y) / d * m) if m > 0 else a)
+            if m > 0 or 3.5 <= d < 6: room.append(d + m)
+        out.append((f, min(q[1], max(6.4, 2 * statistics.median(room))) if room else q[1], *q[2:])); print('beside a square:', q[4].encode('ascii', 'replace').decode(), q[1], '->', round(out[-1][1], 1), flush=True)
+    return out
+
 def level_lots(E):
     """Flat ground under the big buildings of the river plain: the height survey saw their roofs and trees there."""
     g = [q for q, l in zip(G['sol'], [l for l in G['l'] if l[0] != 'atalsetu']) if l[0] in ('imb', 'postoffice', 'kadamba', 'donbosco', 'mahalaxmi', 'sebastian')]
@@ -404,6 +431,7 @@ def setup():
     # how built up: the share of the ground under roofs, over 300 m
     n = 100; gx, gz = NX * B // n + 1, NZ * B // n + 1; D = np.zeros((gz, gx)); np.add.at(D, (((G['cz'] - Z0) // n).astype(int), ((G['cx'] - X0) // n).astype(int)), G['area'] / (n * n)); P = np.pad(D, 1, mode='edge'); G['dens'] = sum(P[1 + a:1 + a + gz, 1 + c:1 + c + gx] for a in (-1, 0, 1) for c in (-1, 0, 1)) / 9
     r, off = apart(r); r = G['r'] = [(q[0], min(true_width(q), max(7.2, d - 1.8)) if d < 14 else true_width(q), *q[2:]) for q, d in zip(r, off)]
+    G['sq'], G['seat'] = squares(); r = G['r'] = beside(r)
     G['rl'] = np.array([LineString(q[0]) for q in r], dtype=object); G['rt'] = STRtree(G['rl'])
     G['tp'] = tapers(); G['tt'] = STRtree(G['tp'])
     seg, own = [], []
@@ -427,11 +455,18 @@ def block(at):
     # corners rounded as a kerb turns them. The narrow ground between two carriageways stays: that is the divider, raised, with a kerb
     split = Polygon()
     if not road.is_empty:
-        own = road; road = road.buffer(3.2, quad_segs=5).buffer(-3.2, quad_segs=5); far = [q[0].buffer(q[1] / 2 + 3.2, cap_style='flat') for q in R if q[3] <= 5 and q[2] & 4]; two = []
+        own = road; road = road.buffer(3.2, quad_segs=5).buffer(-3.2, quad_segs=5); far = [q[0].buffer(q[1] / 2 + 3.2, cap_style='flat') for q in R if q[3] <= 8 and q[2] & 4]; two = []
         if len(far) > 1:
             i, j = STRtree(far).query(far, predicate='intersects'); pair = [far[a].intersection(far[b]) for a, b in zip(i, j) if a < b]
             if pair: split = unary_union(pair).intersection(road.difference(own)).buffer(-0.25).buffer(0.25, join_style='mitre'); split = unary_union([p for p in polys(split) if p.area > 14 and p.area / p.length > 0.2] or [Polygon()])
         if not split.is_empty: road = road.difference(split)
+    # the squares: paved, with a kerb, save where the map takes a road across one
+    plaza = Polygon(); here = [s for s in G['sq'] if s.intersects(big)]
+    if here:
+        plaza = unary_union(here); over = [q[0].buffer(q[1] / 2) for q in R if q[0].intersection(plaza).length > 6]
+        if over: plaza = plaza.difference(unary_union(over))
+        plaza = plaza.intersection(big).buffer(-0.4).buffer(0.4, quad_segs=3); road = road.difference(plaza)
+        if not split.is_empty: split = split.difference(plaza)
     near = homes.buffer(0.45, join_style='mitre') if not homes.is_empty else homes
     road = road.difference(near).buffer(-0.9).buffer(0.9, quad_segs=3) if not road.is_empty else road     # (slivers behind a house corner go)
     pv = [q[0].buffer(q[1] / 2 + (2.2 if q[1] >= 8 else 1.6), quad_segs=5) for q in R if q[1] >= 5.5 and q[3] not in (10, 11) and town(q[0]) > (0.13 if q[3] <= 6 else 0.2)]
@@ -446,6 +481,7 @@ def block(at):
     pave = unary_union(pv).buffer(1.5, quad_segs=3).buffer(-1.5, quad_segs=3).difference(road).difference(homes.buffer(0.02)).buffer(-0.3).buffer(0.3, join_style='mitre').difference(road) if pv else Polygon()
     pave = unary_union([p for p in polys(pave) if p.area > 6]) if not pave.is_empty else pave
     if not split.is_empty: pave = unary_union([pave, split.difference(near)])
+    if not plaza.is_empty: pave = unary_union([pave, plaza.difference(near)])
     kerb = road.boundary.intersection(pave.buffer(0.12)) if not pave.is_empty else LineString()
     # walls round the plots, along the road where houses stand back from it
     full = road.union(pave) if not pave.is_empty else road; wall = LineString()
@@ -520,6 +556,13 @@ def block(at):
             if a: o['l'] = a
             a = foot.intersection(sq); a = linemerge(a) if a.geom_type == 'MultiLineString' else a; a = [enc(l.simplify(0.1).coords, X, Z) for l in lines(a) if l.length > 4]
             if a: o['f'] = a
+            a = []
+            for x, z in G['seat']:
+                if X <= x < X + C and Z <= z < Z + C and plaza.distance(Point(x, z)) < 1.5 and not plaza.is_empty:
+                    b = min((s for s in polys(plaza)), key=lambda s: s.distance(Point(x, z))); e = b.exterior; o2 = e.interpolate(e.project(Point(x, z))); u = e.interpolate(e.project(o2) + 0.5); tx, tz = u.x - o2.x, u.y - o2.y; h = math.hypot(tx, tz) or 1; nx, nz = -tz / h, tx / h
+                    if b.contains(Point(o2.x + nx, o2.y + nz)): nx, nz = -nx, -nz
+                    a.append([int(round((o2.x - nx * 1.1 - X) * 50)), int(round((o2.y - nz * 1.1 - Z) * 50)), round(math.atan2(nx, nz), 2)])
+            if a: o['n'] = a
             sq2 = box(X, Z, X + C, Z + C); a = [[enc(h.coords, X, Z) for h in (g.exterior, *g.interiors)] for q in G['sol'] if q.intersects(sq2) for g in polys(q.intersection(sq2).difference(road))]
             if a: o['s'] = a
             hs = []
