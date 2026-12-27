@@ -1,0 +1,32 @@
+// Tiswadi's own landmarks, from the game's models, given real plaster, tile and shadow: fetched as you come near.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { weathered } from '../june/kit';
+import { onMap } from './places';
+import type { World } from './world';
+
+interface Sight { file: string; x: number; z: number; /** a point whose ground it stands on, and how far above that */ fx: number; fz: number; up: number; obj?: THREE.Group; busy?: Promise<void> }
+const OLD: [string, number, number, number, number][] = [['bomjesus', 15.50091, 73.91165, -37, 6], ['secathedral', 15.50385, 73.91243, 21, 2], ['stcajetan', 15.505639, 73.915244, -31, -9], ['staugustine', 15.500509, 73.906358, 11, -1]];
+export class Sights {
+  readonly all: Sight[] = [];
+  constructor(private W: World) {
+    for (const [n, x, z] of W.index.landmarks) if (n !== 'atalsetu') this.all.push(n === 'church' ? { file: n, x, z, fx: x - 76, fz: z, up: 12.4 } : { file: n, x, z, fx: x, fz: z, up: 0.05 });
+    for (const [n, la, lo, e, s] of OLD) { const [x, z] = onMap(la, lo); this.all.push({ file: n, x, z, fx: x + e, fz: z - s, up: 0 }); }
+  }
+  async update(x: number, z: number) { const L: Promise<void>[] = []; for (const s of this.all) { const d = Math.hypot(s.x - x, s.z - z); if (d < 1500 && !s.obj && !s.busy) L.push(s.busy = this.fetch(s)); else if (s.busy && !s.obj && d < 1500) L.push(s.busy); if (s.obj) s.obj.visible = d < 2400; } if (L.length) await Promise.all(L); }
+  private async fetch(s: Sight) {
+    const g = (await new GLTFLoader().loadAsync(`/models/${s.file}.glb`)).scene; g.updateMatrixWorld(true); const by = new Map<string, { m: THREE.MeshStandardMaterial; P: number[] }>();
+    g.traverse(o => { const m = o as THREE.Mesh; if (!m.isMesh) return; const was = m.material as THREE.MeshStandardMaterial, k = was.color.getHexString() + (was.emissive?.getHexString() ?? ''); let b = by.get(k); if (!b) by.set(k, b = { m: was, P: [] }); const w = (m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone()).applyMatrix4(m.matrixWorld).attributes.position, A = new THREE.Vector3(), B = new THREE.Vector3(), D = new THREE.Vector3(); for (let i = 0; i < w.count; i += 3) { A.fromBufferAttribute(w, i); B.fromBufferAttribute(w, i + 1).sub(A); D.fromBufferAttribute(w, i + 2).sub(A); if (B.clone().cross(D).lengthSq() < 1e-10) continue; for (let j = 0; j < 3; j++) b.P.push(w.getX(i + j), w.getY(i + j), w.getZ(i + j)); } });
+    const out = new THREE.Group(), base = this.W.land.h(s.fx, s.fz) + s.up;
+    for (const { m, P } of by.values()) { const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); q.computeVertexNormals(); const c = m.color.clone(), l = c.r * 0.3 + c.g * 0.59 + c.b * 0.11, terra = c.r > c.g * 1.7 && c.g > c.b * 1.1 && l > 0.04 && l < 0.35, glass = l < 0.03, lit = m.emissive && m.emissive.r + m.emissive.g > 0.4; c.multiplyScalar(glass ? 0.7 : 0.6);
+      const N = new Float32Array(P.length).fill(1); q.setAttribute('color', new THREE.BufferAttribute(N, 3)); const mat = glass ? new THREE.MeshStandardMaterial({ color: c, roughness: 0.18, vertexColors: true, side: THREE.DoubleSide }) : weathered(new THREE.MeshStandardMaterial({ color: c, roughness: 0.92, vertexColors: true, side: THREE.DoubleSide, ...(lit ? { emissive: m.emissive, emissiveIntensity: 0.4 } : {}) }), terra
+        ? `{ vec2 p = vW.xz - floor(vW.xz / 1280.0) * 1280.0; float u = vWN.x * vWN.x > vWN.z * vWN.z ? p.y : p.x; if (vWN.y > 0.25) { float sl = vW.y / max(0.12, sqrt(max(0.0, 1.0 - vWN.y * vWN.y))) / 0.3, fade = clamp(1.0 - fwidth(sl) * 1.4, 0.0, 1.0); float id = jh(vec2(floor(u / 0.21), floor(sl))); diffuseColor.rgb *= mix(1.0, (0.7 + 0.5 * id) * (0.6 + 0.4 * smoothstep(0.0, 0.3, fract(sl))), fade); } diffuseColor.rgb *= 0.7 + 0.55 * jf(p * 0.5 + vW.y); }`
+        : `{ vec2 p = vW.xz - floor(vW.xz / 1280.0) * 1280.0; float u = vWN.x * vWN.x > vWN.z * vWN.z ? p.y : p.x; float up = abs(vWN.y); diffuseColor.rgb *= 0.86 + 0.24 * jf(vec2(u, vW.y) * 0.5); float run = smoothstep(0.55, 0.8, jf(vec2(u * 2.4, vW.y * 0.18))); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.13, 0.125, 0.105), run * (up < 0.5 ? 0.4 : 0.55)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.15, 0.12, 0.09), smoothstep(${(base + 1.2).toFixed(2)}, ${base.toFixed(2)}, vW.y) * 0.35 * step(up, 0.5)); }`);
+      if (!glass) mat.customProgramCacheKey = () => s.file + (terra ? 't' : 'w'); const o = new THREE.Mesh(q, mat); o.castShadow = o.receiveShadow = true; out.add(o); }
+    // where the ground falls away under it, its lowest walls go on down as a stone plinth
+    { const E = new Map<string, number[] | null>(), foot: number[] = []; for (const { P } of by.values()) for (let i = 0; i < P.length; i += 9) for (let j = 0; j < 3; j++) { const a = i + j * 3, b = i + ((j + 1) % 3) * 3; if (P[a + 1] > 0.25 || P[b + 1] > 0.25 || P[a + 1] < -1 || P[b + 1] < -1 || Math.hypot(P[a] - P[b], P[a + 2] - P[b + 2]) < 0.2) continue; const k = (q: number) => `${Math.round(P[q] * 20)},${Math.round(P[q + 2] * 20)}`, u = k(a), v = k(b), key = u < v ? u + '|' + v : v + '|' + u; if (!E.has(key)) E.set(key, [P[a], P[a + 1], P[a + 2], P[b], P[b + 1], P[b + 2]]); }
+      for (const e of E.values()) { if (!e) continue; const L = Math.hypot(e[3] - e[0], e[5] - e[2]), n = Math.max(1, Math.ceil(L / 5)), at = (t: number) => { const x = e[0] + (e[3] - e[0]) * t, z = e[2] + (e[5] - e[2]) * t; return [x, e[1] + (e[4] - e[1]) * t, z, Math.min(e[1], this.W.land.h(x + s.x, z + s.z) - base - 0.5)]; }; for (let i = 0; i < n; i++) { const a = at(i / n), b = at((i + 1) / n); if (a[3] > a[1] - 0.52 && b[3] > b[1] - 0.52) continue; foot.push(a[0], a[1], a[2], b[0], b[1], b[2], b[0], b[3], b[2], a[0], a[1], a[2], b[0], b[3], b[2], a[0], a[3], a[2]); } }
+      if (foot.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(foot, 3)); g.computeVertexNormals(); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(foot.length).fill(1), 3)); const o = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x8c6a55, roughness: 0.95, side: THREE.DoubleSide })); o.castShadow = o.receiveShadow = true; out.add(o); } }
+    out.position.y = base; out.userData.sight = true; out.name = s.file; for (const c of out.children) { c.position.y = base; } this.W.add(out, s.x, s.z); s.obj = out; this.W.changed = true;
+  }
+}

@@ -10,7 +10,7 @@ export const HOURS: Record<string, Hour> = {
 };
 export const sunDir = (h: Hour) => { const a = h.az * Math.PI / 180, e = h.el * Math.PI / 180; return new THREE.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)); };
 
-const SKY = `
+export const SKY = `
 uniform vec3 uSun, uTop, uLow, uWarm, uCloud, uShade; uniform float uEnv;
 float h1(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h1(i), h1(i + vec2(1, 0)), f.x), mix(h1(i + vec2(0, 1)), h1(i + vec2(1, 1)), f.x), f.y); }
@@ -46,5 +46,5 @@ export function buildLight(scene: THREE.Scene, renderer: THREE.WebGLRenderer, H:
     { vec3 fD = normalize((vec4(vFogV, 0.0) * viewMatrix).xyz); float fS = max(dot(fD, vec3(${dir.x.toFixed(4)},${dir.y.toFixed(4)},${dir.z.toFixed(4)})), 0.0), fF = 1.0 - exp(-fogDensity * length(vFogV));
       vec3 fC = mix(${v(H.low, 0.95)}, ${v(H.warm)}, 0.18 + 0.5 * pow(fS, 3.0)) + ${v(H.warm)} * 0.35 * pow(fS, 24.0); gl_FragColor.rgb = mix(gl_FragColor.rgb, fC, fF); }
   #endif`;
-  return { sun, dir, dome };
+  return { sun, dir, dome, u };
 }

@@ -6,7 +6,7 @@ import { leafMaterial, barkMaterial } from './trees';
 import { parked } from '../entities/scooters/parked';
 import type { Kind } from '../entities/scooters';
 
-type G = THREE.BufferGeometry; interface Piece { g: G; m: THREE.Material; noAO?: boolean; shadow: boolean }
+type G = THREE.BufferGeometry; export interface Piece { g: G; m: THREE.Material; noAO?: boolean; shadow: boolean }
 interface Prop { name: string; levels: { parts: THREE.InstancedMesh[]; mat: THREE.InstancedBufferAttribute; col: THREE.InstancedBufferAttribute | null; n: number }[]; near: number[]; max: number; M: Float32Array; C: Float32Array | null; n: number; ctr: Float32Array; R: number; box: THREE.Box3 }
 const tris = (g: G) => (g.index ? g.index.count : g.attributes.position.count) / 3;
 
@@ -23,22 +23,22 @@ function pick(g: G, from: Uint32Array, idx: Uint32Array): G { // only the corner
 }
 const cuts = new Map<string, { from: Uint32Array; idx: Uint32Array[] }>();
 /** `g` at several finenesses (shares of its faces). `key`: shapes with the same key differ in colour only, so the sums are done once. */
-function levels(g: G, shares: number[], key?: string, slack = [0.01, 0.04, 0.12]): G[] {
+export function levels(g: G, shares: number[], key?: string, slack = [0.01, 0.04, 0.12]): G[] {
   let c = key ? cuts.get(key) : undefined; if (!c) { const w = weld(g), p = new Float32Array(w.from.length * 3), a = g.attributes.position; w.from.forEach((s, i) => { p[i * 3] = a.getX(s); p[i * 3 + 1] = a.getY(s); p[i * 3 + 2] = a.getZ(s); }); c = { from: w.from, idx: shares.map((q, i) => q >= 1 || w.idx.length < 150 ? w.idx : MeshoptSimplifier.simplify(w.idx, p, 3, Math.max(36, Math.floor(w.idx.length * q / 3) * 3), slack[i] ?? 0.1)[0]) }; if (key) cuts.set(key, c); }
   return c.idx.map(i => pick(g, c.from, i));
 }
 /** Leaves: fewer and larger ones further off (a leaf card is six corners). */
-function thin(g: G, share: number): G {
+export function thin(g: G, share: number): G {
   if (share >= 1) return g; const n = g.attributes.position.count / 6, keep: number[] = []; for (let i = 0; i < n; i++) if ((i * 0.61803398875) % 1 < share) keep.push(i); const o = new THREE.BufferGeometry(), k = Math.min(2.6, Math.pow(1 / share, 0.42));
   for (const name of Object.keys(g.attributes)) { const a = g.attributes[name] as THREE.BufferAttribute, s = a.itemSize, v = new Float32Array(keep.length * 6 * s); keep.forEach((c, i) => v.set((a.array as Float32Array).subarray(c * 6 * s, (c + 1) * 6 * s), i * 6 * s)); if (name === 'position') for (let i = 0; i < keep.length; i++) { const b = i * 18; for (let j = 0; j < 3; j++) { const m = (v[b + j] + v[b + 6 + j]) / 2; for (let q = 0; q < 6; q++) v[b + q * 3 + j] = m + (v[b + q * 3 + j] - m) * k; } } o.setAttribute(name, new THREE.BufferAttribute(v, s)); } return o;
 }
 const same = (m: THREE.Material) => { const s = m as THREE.MeshPhysicalMaterial; return [m.type, s.color?.getHex(), s.roughness, s.metalness, s.clearcoat ?? 0, m.side, m.opacity, s.map?.uuid ?? '', s.normalMap?.uuid ?? '', m.vertexColors, m.alphaTest, m.customProgramCacheKey === THREE.Material.prototype.customProgramCacheKey ? '' : m.uuid, s.emissive?.getHex() ?? 0].join(); };
-function join(gs: G[]): G { // side by side in one, keeping what they all have
+export function join(gs: G[]): G { // side by side in one, keeping what they all have
   const names = Object.keys(gs[0].attributes).filter(k => gs.every(g => g.attributes[k])), n = gs.reduce((s, g) => s + g.attributes.position.count, 0), o = new THREE.BufferGeometry(), I: number[] = []; for (const k of names) { const s = gs[0].attributes[k].itemSize, v = new Float32Array(n * s); let q = 0; for (const g of gs) { const a = g.attributes[k]; for (let i = 0; i < a.count; i++) for (let j = 0; j < s; j++) v[q++] = a.getComponent(i, j); } o.setAttribute(k, new THREE.BufferAttribute(v, s)); }
   let b = 0; for (const g of gs) { const c = g.attributes.position.count; if (g.index) for (let i = 0; i < g.index.count; i++) I.push(b + g.index.getX(i)); else for (let i = 0; i < c; i++) I.push(b + i); b += c; } o.setIndex(new THREE.BufferAttribute(new Uint32Array(I), 1)); return o;
 }
 /** Everything in a group, one piece for each kind of surface, as seen from the group itself. */
-function pieces(o: THREE.Object3D): Piece[] {
+export function pieces(o: THREE.Object3D): Piece[] {
   o.updateMatrixWorld(true); const inv = o.matrixWorld.clone().invert(), by = new Map<string, { m: THREE.Material; gs: G[]; no: boolean; sh: boolean }>(); o.traverseVisible(q => { const m = q as THREE.Mesh; if (!m.isMesh) return; const t = m.material as THREE.Material, g = m.geometry.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld)); if (!(t as THREE.MeshStandardMaterial).map) g.deleteAttribute('uv'); g.deleteAttribute('tangent'); g.deleteAttribute('uv1'); const k = same(t); let b = by.get(k); if (!b) by.set(k, b = { m: t, gs: [], no: false, sh: false }); b.gs.push(g); b.no ||= !!m.userData.noAO; b.sh ||= m.castShadow; }); return [...by.values()].map(b => ({ g: join(b.gs), m: b.m, noAO: b.no, shadow: b.sh }));
 }
 

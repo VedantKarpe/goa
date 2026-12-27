@@ -86,13 +86,14 @@ function modern(w: Wall, n: number, r: () => number, col: C3, trim: C3) {
   for (let q = 0; q < 2; q++) if (r() < 0.7) { const y = G - 0.25 - q * 0.07; w.tube('plastic', Array.from({ length: Math.ceil(L / 2) + 1 }, (_, i) => [i * L / Math.ceil(L / 2), y - (i % 2) * (0.05 + r() * 0.07), 0.08] as [number, number, number]), 0.011, [0.02, 0.02, 0.02], 4); }
   return top + 1.0;
 }
-function old(w: Wall, n: number, r: () => number, col: C3, trim: C3) {
+function old(w: Wall, n: number, r: () => number, col: C3, trim: C3, roofed = true) {
   const L = w.f.L, G = 3.7, H = 3.4, bays = Math.max(1, Math.round(L / 3.3)), bw = L / bays, top = G + (n - 1) * H, sh = hex([0x3f5f4a, 0x6a3d22, 0x35556e, 0x7a2f26][Math.floor(r() * 4)]);
   for (let k = 0; k < bays; k++) { const a = k * bw, b = a + bw, m = (a + b) / 2; sign = (sign + 5) % 16; if (w.f.gap < 12 && (n > 1 || r() < 0.7)) shop(w, a, b, G, sign, col, r); else tall(a, b, 0, G, m);
     for (let f = 1; f < n; f++) tall(a, b, G + (f - 1) * H, H, m); }
   function tall(a: number, b: number, y: number, h: number, m: number) { const y0 = y + (y ? 0.12 : 0.9), y1 = y + 2.55, x0 = m - 0.58, x1 = m + 0.58; w.hole('wall', a, y, b, y + h, x0, y0, x1, y1, 0.2, col); if (r() < 0.62) louvred(w, x0, y0, x1, y1, 0.14, sh); else windowIn(w, x0, y0, x1, y1, 0.17, sh, r, false); for (const [p, q, s, t] of [[x0 - 0.15, y0, x0, y1], [x1, y0, x1 + 0.15, y1], [x0 - 0.15, y1, x1 + 0.15, y1 + 0.16]]) w.block('trim', p, q, s, t, 0, 0.055, WHITE); w.block('trim', x0 - 0.24, y1 + 0.16, x1 + 0.24, y1 + 0.24, 0, 0.17, WHITE);
     if (y) { w.block('trim', x0 - 0.28, y - 0.02, x1 + 0.28, y + 0.08, 0, 0.48, WHITE); for (let x = x0 - 0.24; x < x1 + 0.26; x += 0.1) w.block('metal', x, y + 0.08, x + 0.014, y + 0.95, 0.43, 0.444, IRON); w.block('metal', x0 - 0.27, y + 0.95, x1 + 0.27, y + 0.99, 0.41, 0.46, IRON); for (const x of [x0 - 0.27, x1 + 0.25]) w.block('metal', x, y + 0.95, x + 0.02, y + 0.99, 0, 0.45, IRON); } else w.block('trim', x0 - 0.18, y0 - 0.1, x1 + 0.18, y0, 0, 0.13, WHITE); }
   if (n > 1) w.block('trim', 0, G - 0.14, L, G - 0.02, 0, 0.13, WHITE); w.block('trim', 0, top - 0.24, L, top - 0.08, 0, 0.16, WHITE); w.block('trim', 0, top - 0.08, L, top, 0, 0.26, WHITE); for (const u of [0, L - 0.32]) w.block('trim', u, 0, u + 0.32, top - 0.24, 0, 0.045, WHITE);
+  if (!roofed) return top - 0.1;   // (its roof is made over the whole outline)
   // the tiled roof: out over the wall, up to its ridge and down behind
   const B = w.k.b('tile'), D = 4.6, rise = 2.5, C: C3 = [1, 1, 1], e = 0.75, y = top - 0.1, sl = Math.hypot(D + e, rise + 0.35), a = w.at.bind(w), q = [0, sl, L + 1, sl, L + 1, 0, 0, 0].map(v => v); B.quad(a(-0.5, y - 0.25, e), a(L + 0.5, y - 0.25, e), a(L + 0.5, y + rise, -D), a(-0.5, y + rise, -D), C, [0, 0, L + 1, 0, L + 1, sl, 0, sl]); B.quad(a(L + 0.5, y - 0.25, -2 * D - e), a(-0.5, y - 0.25, -2 * D - e), a(-0.5, y + rise, -D), a(L + 0.5, y + rise, -D), C, [0, 0, L + 1, 0, L + 1, sl, 0, sl]); void q;
   w.block('wood', -0.5, y - 0.36, L + 0.5, y - 0.24, e - 0.05, e - 0.02, [0.12, 0.07, 0.04]); for (const u of [0, L]) { const W = w.k.b('wall'); const p = [a(u, y - 0.1, 0), a(u, y + rise - 0.12, -D), a(u, y - 0.1, -2 * D)]; W.quad(u ? p[0] : p[2], u ? p[2] : p[0], p[1], p[1], col); }
@@ -101,10 +102,12 @@ function old(w: Wall, n: number, r: () => number, col: C3, trim: C3) {
 }
 
 /** One building: its street fronts in full, its other walls plainer. `far`: only a backdrop. */
-export function house(k: Kit, p: [number, number][], storeys: number, far = false) {
-  const seed = Math.round(p[0][0] * 7 + p[0][1] * 13), r = rng(seed); r(); const s = onLine(p[0][0], p[0][1]).s, col = mul(hex(WALLS[(Math.round(s / 13) + (onLine(p[0][0], p[0][1]).z > p[0][1] ? 4 : 0) + (far ? seed : 0)) % WALLS.length]), 0.95), trim: C3 = r() < 0.6 ? [0.72, 0.69, 0.63] : mul(col, 1.12), oldie = storeys <= 2, F = far ? [] : fronts(p);
+/** A house anywhere in the taluka (src/taluka): its street fronts, seed, colour and kind come from the map's bake instead of this one road. */
+export interface Own { F: Front[]; seed: number; old: boolean; col: C3 }
+export function house(k: Kit, p: [number, number][], storeys: number, far = false, own?: Own): number {
+  const seed = own ? own.seed : Math.round(p[0][0] * 7 + p[0][1] * 13), r = rng(seed); r(); if (own) sign = seed % 16; const s = own ? 0 : onLine(p[0][0], p[0][1]).s, col = own ? own.col : mul(hex(WALLS[(Math.round(s / 13) + (onLine(p[0][0], p[0][1]).z > p[0][1] ? 4 : 0) + (far ? seed : 0)) % WALLS.length]), 0.95), trim: C3 = r() < 0.6 ? [0.72, 0.69, 0.63] : mul(col, 1.12), oldie = own ? own.old : storeys <= 2, F = own ? own.F : far ? [] : fronts(p);
   let top = oldie ? 3.7 + (storeys - 1) * 3.4 - 0.1 : 3.85 + (storeys - 1) * 3.15 + 1;
-  for (const f of F) { const w = new Wall(k, f, r() * 7); top = (oldie ? old : modern)(w, storeys, r, col, trim); }
+  for (const f of F) { const w = new Wall(k, f, r() * 7); top = oldie ? old(w, storeys, r, col, trim, !own) : modern(w, storeys, r, col, trim); }
   let a2 = 0; for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length]; a2 += a[0] * b[1] - b[0] * a[1]; }
   const q = a2 < 0 ? [...p].reverse() : p;
   for (let i = 0; i < q.length; i++) { const A = q[i], B = q[(i + 1) % q.length], L = Math.hypot(B[0] - A[0], B[1] - A[1]); if (L < 0.2) continue; if (F.some(f => Math.hypot(f.ax - B[0], f.az - B[1]) < 0.05 && Math.abs(f.L - L) < 0.05)) continue;
@@ -117,6 +120,7 @@ export function house(k: Kit, p: [number, number][], storeys: number, far = fals
       const S0 = 0.6 + r() * Math.max(0.1, L - 7), kinds = Math.floor(r() * 16), nb = 3 + Math.floor(r() * 5); for (let q = 0; q < nb && S0 + q * 0.62 < L - 0.7; q++) { const k2 = q % 3 === 2 ? (kinds + 5) % 16 : kinds, cx = (k2 % 2) / 2, v1 = 1 - (k2 >> 1) / 8, y = 1.05 + r() * 0.12, tl = (r() - 0.5) * 0.03, a = w.at.bind(w), u = S0 + q * 0.62, B2 = w.k.b('sign'); if (Math.abs((u + 0.28) % (L / n) - L / n / 2) < 1) continue; B2.quad(a(u, y, 0.03), a(u + 0.56, y + tl, 0.03), a(u + 0.56 - tl, y + 0.78 + tl, 0.03), a(u - tl, y + 0.78, 0.03), [0.62, 0.6, 0.56], [cx + 0.05, v1 - 0.12, cx + 0.45, v1 - 0.12, cx + 0.45, v1 - 0.004, cx + 0.05, v1 - 0.004]); } }
     const bw = L / n; for (let j = 0; j < n; j++) for (let y = 0, fl = 0; y < top - 0.3; fl++) { const H = Math.min(fl ? h : g, top - y), a = j * bw, m = a + bw / 2; if (H < 2.6 || r() < (far ? 0.25 : 0.08)) w.flat('wall', a, y, a + bw, y + H, 0, col, 0.88); else if (far) { w.flat('wall', a, y, a + bw, y + H, 0, col, 0.86); w.flat('glass', m - 0.7, y + 1, m + 0.7, y + 2.3, 0.02, [0.03, 0.035, 0.04]); w.block('trim', m - 0.85, y + 2.36, m + 0.85, y + 2.44, 0, 0.4, trim); } else { w.hole('wall', a, y, a + bw, y + H, m - 0.6, y + 1, m + 0.6, y + 2.25, 0.15, col); windowIn(w, m - 0.6, y + 1, m + 0.6, y + 2.25, 0.15, WHITE, r, true); w.block('trim', m - 0.7, y + 0.92, m + 0.7, y + 1, 0, 0.1, trim); if (r() < 0.3) cooler(w, m - 0.41, y + 0.3); if (fl && r() < 0.35 && bw > 2.6) { const v0 = a + 0.15; w.block('wood', v0, y + 1.75, v0 + 0.5, y + 2.2, -0.02, 0.03, [0.6, 0.59, 0.55]); for (let q = 0; q < 5; q++) w.block('glass', v0 + 0.05, y + 1.79 + q * 0.08, v0 + 0.45, y + 1.84 + q * 0.08, 0.03, 0.045, [0.16, 0.19, 0.2]); w.tube('plastic', [[v0 + 0.62, y + 2.4, 0.08], [v0 + 0.62, y - 0.5, 0.08]], 0.05, [0.3, 0.27, 0.23], 8); } w.block('trim', m - 0.8, y + 2.33, m + 0.8, y + 2.41, 0, 0.45, trim); } y += H; }
   }
-  const sh = new THREE.Shape(q.map(([x, z]) => new THREE.Vector2(x - O[0], -(z - O[1])))), roof = new THREE.ShapeGeometry(sh).rotateX(-Math.PI / 2).translate(0, top - (oldie ? 0.05 : 0.95), 0); k.b('conc').geo(roof, [0.6, 0.58, 0.55]);
+  if (own && oldie) return top;
+  const sh = new THREE.Shape(q.map(([x, z]) => new THREE.Vector2(x - O[0], -(z - O[1])))), roof = new THREE.ShapeGeometry(sh).rotateX(-Math.PI / 2).translate(0, top - (oldie ? 0.05 : 0.95), 0); k.b('conc').geo(roof, [0.6, 0.58, 0.55]); return top;
 }
 void SIGNS;
