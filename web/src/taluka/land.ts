@@ -29,7 +29,7 @@ export class Land {
 }
 export interface Index { names: string[]; edge: number[]; /** `o`: where its side walls are open, `s`: where its pillars stand (metres along it). */ bridges: { p: [number, number, number][]; w: number; f: number; c: number; o: [number, number][]; s: number[] }[]; landmarks: [string, number, number][]; /** Panjim's walks by the river: x, z, the way to the water (x, z) and height, point by point. */ quay?: number[][] }
 /** One 160 m square of the bake (r roads, v pavements, k kerbs, w plot walls, c centre lines, l roads as lines, b houses, s landmarks' feet): numbers are 2 cm steps from its corner. */
-export interface Baked { s?: number[][][]; r?: number[][][]; v?: number[][][]; k?: number[][]; w?: number[][]; c?: [number[], number, number, number][]; l?: [number[], number, number, number, number][]; b?: [number[], number, number, number, number[]][]; e?: number[][]; z?: [number, number, number, number, number, number][] }
+export interface Baked { s?: number[][][]; r?: number[][][]; v?: number[][][]; k?: number[][]; w?: number[][]; c?: [number[], number, number, number][]; l?: [number[], number, number, number, number][]; b?: [number[], number, number, number, number[]][]; e?: number[][]; /** footpaths */ f?: number[][]; z?: [number, number, number, number, number, number][] }
 /** A made mesh on its way from a builder. */
 export interface Made { mat: string; pos: Float32Array; nor: Int8Array; col: Uint8Array; uv: Float32Array; idx: Uint32Array; ex?: Float32Array; at?: Uint16Array }
 export const hash = (a: number, b: number, c = 0) => { let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ Math.imul(c | 0, 2147483629); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };

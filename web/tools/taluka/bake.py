@@ -47,7 +47,29 @@ def load():
         lms += [(l['name'], a[0] * T + ox, a[1] * T + oz) for l in d.get('lm', []) for a in l['at'][:1]]
     f = f'{SRC}/culverts.json'   # (made by a first run with `culverts`)
     if os.path.exists(f): roads += [(flat(q[0]), q[1], q[2], q[3], '') for q in json.load(open(f))]
-    return blds, roads, paths, shops, lms
+    return blds, cut_ramps(roads), paths, shops, lms
+
+# Ramps: the map marks only the span as a bridge and its way up as plain road. Where a road passes below close to the bridge's
+# end there is no room to climb without it, so that much of the road beyond (at most so many metres) belongs to the bridge.
+RAMPS = [(9966, 7147, 60), (9900, 7108, 150), (23867, 3958, 150)]
+def cut_ramps(roads):
+    G['ramp'] = []
+    for x, z, most in RAMPS:
+        i, e = min(((i, e) for i, q in enumerate(roads) for e in (0, -1)), key=lambda a: math.dist(roads[a[0]][0][a[1]], (x, z)))
+        if math.dist(roads[i][0][e], (x, z)) > 30: print('no road for the ramp at', x, z); continue
+        q = roads[i]; p = q[0] if e == 0 else q[0][::-1]; l = LineString(p); m = l.length if l.length < most + 8 else most
+        cut = [p[0]] + [c for c in p[1:-1] if l.project(Point(c)) < m - 3] + [l.interpolate(m).coords[0]]; rest = [cut[-1]] + [c for c in p[1:] if l.project(Point(c)) > m + 0.01]
+        G['ramp'].append(cut)
+        if m < l.length: roads[i] = (rest if e == 0 else rest[::-1], *q[1:])
+        else: roads.pop(i)
+    return roads
+
+def ramps(br):
+    for cut in G['ramp']:
+        q, e = min(((q, e) for q in br for e in (0, -1)), key=lambda a: math.dist(a[0]['p'][a[1]][:2], cut[0])); assert math.dist(q['p'][e][:2], cut[0]) < 2, cut[0]
+        add = []
+        for a, b in zip(cut, cut[1:]): n = max(1, math.ceil(math.dist(a, b) / 7)); add += [[round(a[0] + (b[0] - a[0]) * k / n, 2), round(a[1] + (b[1] - a[1]) * k / n, 2), q['p'][e][2]] for k in range(1, n + 1)]
+        q['p'] = q['p'] + add if e else add[::-1] + q['p']; print('ramp of', round(LineString(cut).length), 'm at', [round(v) for v in cut[0]])
 
 def true_width(q):
     """The game map draws its roads broad, to be seen from above. Here they are as wide as such roads are built in Goa: a highway
@@ -207,6 +229,14 @@ def decks(br, E, K, ends, roads):
         if len(nb[i]) <= 1 and (len(tree.query(Point(x, z), predicate='dwithin', distance=2.5)) or not wet(x, z)): cap[i] = need[i] = max(0.6, at(x, z)) + 0.06
     # the roads that cross it on the way, or end at it: (bridge, metres along, road's width across it, nodes near by, joins)
     rl = [LineString(q[0]) for q in roads]; rt = STRtree(rl); cross = []
+    def through(p):   # the road meets, or carries on as, another road that passes below here: it joins nothing up on the bridge
+        D = []
+        for i in rt.query(p.buffer(0.6), predicate='intersects'):
+            c = roads[i][0]
+            if 3 < rl[i].project(p) < rl[i].length - 3: return True
+            for a, b in ((c[0], c[1]), (c[-1], c[-2])):
+                if math.dist(a, (p.x, p.y)) < 0.6: L = math.dist(a, b) or 1; D.append(((b[0] - a[0]) / L, (b[1] - a[1]) / L, roads[i][3], roads[i][2] & 4))
+        return any(a[0] * b[0] + a[1] * b[1] < -0.8 and a[2:] == b[2:] for k, a in enumerate(D) for b in D[:k])
     for bi, q in enumerate(br):
         P = [node[n] for n in q['n']]; line = LineString(P) if len(set(P)) > 1 else None; q['o'] = []; q['s'] = []
         if line is None: continue
@@ -222,8 +252,9 @@ def decks(br, E, K, ends, roads):
                 if s < 6 or s > S[-1] - 6: continue
                 j = min(range(len(S)), key=lambda k: abs(S[k] - s)); t = r.project(p); a, b = r.interpolate(max(0, t - 3)), r.interpolate(min(r.length, t + 3)); k = max(1, min(len(S) - 1, next((k for k in range(1, len(S)) if S[k] >= s), len(S) - 1)))
                 ux, uz = P[k][0] - P[k - 1][0], P[k][1] - P[k - 1][1]; sn = abs(ux * (b.y - a.y) - uz * (b.x - a.x)) / max(1e-6, math.hypot(ux, uz) * math.hypot(b.x - a.x, b.y - a.y)); half = min(26, (w / 2 + 0.8 + q['w'] / 2 * math.sqrt(max(0, 1 - sn * sn))) / max(0.3, sn))
-                near = [q['n'][k] for k in range(len(S)) if abs(S[k] - s) <= half + 4] or [q['n'][j]]; joins = min(t, r.length - t) < 0.6 and len(tree.query(p, predicate='dwithin', distance=0.6)) > 0 and line.distance(p) < 0.6 and min(math.hypot(p.x - a, p.y - b) for a, b in P) < 0.8
+                near = [q['n'][k] for k in range(len(S)) if abs(S[k] - s) <= half + 4] or [q['n'][j]]; joins = not through(p) and min(t, r.length - t) < 0.6 and len(tree.query(p, predicate='dwithin', distance=0.6)) > 0 and line.distance(p) < 0.6 and min(math.hypot(p.x - a, p.y - b) for a, b in P) < 0.8
                 cross.append((bi, s, half, near, joins, at(p.x, p.y)))
+    print('roads that join a bridge on the way:', [(round(node[c[3][0]][0]), round(node[c[3][0]][1])) for c in cross if c[4]])
     for bi, s, half, near, joins, g in cross:
         if not joins:
             for n in near: need[n] = max(need[n], max(0.6, g) + 5.9)
@@ -352,6 +383,7 @@ def setup():
     G['shop'] = sh; G['nm'] = {n: i for i, n in enumerate(sorted({q[4] for q in r}))}
 def dens(x, z): D = G['dens']; return D[min(D.shape[0] - 1, max(0, int((z - Z0) // 100))), min(D.shape[1] - 1, max(0, int((x - X0) // 100)))]
 
+FOOT = box(17650, 6350, 18450, 7200)
 def block(at):
     setup(); bx, bz = at; x0, z0 = X0 + bx * B, Z0 + bz * B; pad = 24; big = box(x0 - pad, z0 - pad, x0 + B + pad, z0 + B + pad)
     ri = G['rt'].query(big, predicate='intersects'); R = [(G['rl'][i].intersection(big), *G['r'][i][1:]) for i in ri]; R = [q for q in R if not q[0].is_empty]
@@ -372,6 +404,12 @@ def block(at):
     pv = [q[0].buffer(q[1] / 2 + (2.2 if q[1] >= 8 else 1.6), quad_segs=5) for q in R if q[1] >= 5.5 and q[3] not in (10, 11) and town(q[0]) > (0.13 if q[3] <= 6 else 0.2)]
     if 'qu' not in G: G['qu'] = [Polygon([(a[0], a[1]) for a in o] + [(a[0] - a[2] * (QW + 0.8), a[1] - a[3] * (QW + 0.8)) for a in o[::-1]]).buffer(0) for o in ([q[i:i + 5] for i in range(0, len(q), 5)] for q in json.load(open(f'{OUT}/index.json'))['quay'])]
     pv += [q for q in G['qu'] if q.intersects(big)]
+    # the footpaths between Old Goa's churches, as the map has them (not through a church, nor doubled by a road)
+    foot = LineString()
+    if big.intersects(FOOT):
+        if 'foot' not in G: G['foot'] = unary_union([LineString(p) for p in G['p'] if LineString(p).intersects(FOOT)]).intersection(FOOT).difference(unary_union([q.buffer(1.6) for q in G['sol'] if q.intersects(FOOT)]))
+        foot = G['foot'].intersection(big).difference(unary_union([road.buffer(1), homes.buffer(1.4)]))
+        if not foot.is_empty: pv += [foot.buffer(1.15, quad_segs=3)]
     pave = unary_union(pv).buffer(1.5, quad_segs=3).buffer(-1.5, quad_segs=3).difference(road).difference(homes.buffer(0.02)).buffer(-0.3).buffer(0.3, join_style='mitre').difference(road) if pv else Polygon()
     pave = unary_union([p for p in polys(pave) if p.area > 6]) if not pave.is_empty else pave
     if not split.is_empty: pave = unary_union([pave, split.difference(near)])
@@ -447,6 +485,8 @@ def block(at):
             if a: o['z'] = a
             a = [[enc(l.simplify(0.05).coords, X, Z), q[1], q[2], q[3], G['nm'][q[4]]] for q in R for l in lines(q[0].intersection(sq)) if l.length > 2]
             if a: o['l'] = a
+            a = foot.intersection(sq); a = linemerge(a) if a.geom_type == 'MultiLineString' else a; a = [enc(l.simplify(0.1).coords, X, Z) for l in lines(a) if l.length > 4]
+            if a: o['f'] = a
             sq2 = box(X, Z, X + C, Z + C); a = [[enc(h.coords, X, Z) for h in (g.exterior, *g.interiors)] for q in G['sol'] if q.intersects(sq2) for g in polys(q.intersection(sq2).difference(road))]
             if a: o['s'] = a
             hs = []
@@ -530,10 +570,10 @@ if __name__ == '__main__':
     cul = f'{SRC}/culverts.json'
     if 'culverts' in sys.argv:
         if os.path.exists(cul): os.remove(cul)
-        setup(); dry(E); low = decks(br, E / 1.0, K, [q[0][e] for q in G['r'] for e in (0, -1)], G['r']); json.dump(low, open(cul, 'w')); print(len(low), 'culverts laid as road'); sys.exit()
+        setup(); ramps(br); dry(E); low = decks(br, E / 1.0, K, [q[0][e] for q in G['r'] for e in (0, -1)], G['r']); json.dump(low, open(cul, 'w')); print(len(low), 'culverts laid as road'); sys.exit()
     if os.path.exists(cul):
         key = lambda p: (round(p[0]), round(p[1]), round(p[-2]), round(p[-1])); low = {key(q[0]) for q in json.load(open(cul))}; br = [q for q in br if key([*q['p'][0][:2], *q['p'][-1][:2]]) not in low]
-    setup(); dry(E); level_lots(E); qu = quays(E); open(f'{OUT}/ground.bin', 'wb').write(E.tobytes() + K.tobytes()); decks(br, E / 1.0, K, [q[0][e] for q in G['r'] for e in (0, -1)], G['r']); level_pair([q for q in br if q['f'] & 8]); print('highest decks', sorted({round(max(a[2] for a in q['p'])) for q in br})[-6:]); names = sorted({q[4] for q in G['r']}); print('loaded', G['gone'], 'doubles dropped,', len(G['b']), 'buildings', len(G['r']), 'roads', round(time.time() - t0, 1), 's', flush=True)
+    setup(); dry(E); level_lots(E); qu = quays(E); open(f'{OUT}/ground.bin', 'wb').write(E.tobytes() + K.tobytes()); ramps(br); decks(br, E / 1.0, K, [q[0][e] for q in G['r'] for e in (0, -1)], G['r']); level_pair([q for q in br if q['f'] & 8]); print('highest decks', sorted({round(max(a[2] for a in q['p'])) for q in br})[-6:]); names = sorted({q[4] for q in G['r']}); print('loaded', G['gone'], 'doubles dropped,', len(G['b']), 'buildings', len(G['r']), 'roads', round(time.time() - t0, 1), 's', flush=True)
     json.dump(dict(names=names, x0=X0, z0=Z0, nx=NX, nz=NZ, block=B, cell=C, w=w, h=h, edge=[round(v) for p in edge.exterior.coords[:-1] for v in p], quay=qu, bridges=br, landmarks=[[n, round(x, 2), round(z, 2)] for n, x, z in G['l']]), open(f'{OUT}/index.json', 'w'), separators=(',', ':'))
     if 'bridges' in sys.argv: sys.exit()   # (only the bridges and the ground)
     with ProcessPoolExecutor(5) as ex:
