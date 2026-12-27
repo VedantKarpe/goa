@@ -271,8 +271,8 @@ function* streetSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: nu
       if ((x < o.ax - r && x < o.bx - r) || (x > o.ax + r && x > o.bx + r) || (z < o.az - r && z < o.bz - r) || (z > o.az + r && z > o.bz + r)) continue;
       const vx = o.bx - o.ax, vz = o.bz - o.az, L2 = vx * vx + vz * vz || 1, t = Math.max(0, Math.min(1, ((x - o.ax) * vx + (z - o.az) * vz) / L2));
       const ex = o.ax + vx * t - x, ez = o.az + vz * t - z;
-      if (ex * ex + ez * ez > (o.half + pad) ** 2) continue;
-      if (Math.abs((vx * dx + vz * dz) / Math.sqrt(L2)) < 0.85) return o;
+      const q = ex * ex + ez * ez; if (q > (o.half + pad) ** 2) continue;
+      if (Math.abs((vx * dx + vz * dz) / Math.sqrt(L2)) < 0.85 || q < (o.half - 0.2) ** 2) return o;   // (well out on its carriageway, at whatever angle it comes in: where two streets part like a Y, slabs of pavement lay across the road)
     }
     return null;
   };
@@ -326,7 +326,7 @@ function* streetSteps(d: PanjimData, g: Ground, houses: Building[], free: (x: nu
     for (const s of [-1, 1]) {
       if (due()) yield;
       // which steps have pavement: not where a side lane joins
-      const on = fine.map(f => { const m = e + PAVE / 2; if (onCorner(d, f.x + f.nx * (e + 0.12) * s, f.z + f.nz * (e + 0.12) * s, 0.2)) return false; return !crossing(f.x + f.nx * m * s, f.z + f.nz * m * s, f.dx, f.dz, 0.6, p.ri); });
+      const on = fine.map(f => { const m = e + PAVE / 2; if (onCorner(d, f.x + f.nx * (e + 0.12) * s, f.z + f.nz * (e + 0.12) * s, 0.2)) return false; return ![m, e + 0.1, e + PAVE].some((q, k) => crossing(f.x + f.nx * q * s, f.z + f.nz * q * s, f.dx, f.dz, k ? 0.1 : 0.6, p.ri)); });
       kerbLines.push(fine.map((f, i) => ({ ...f, s, e, on: on[i] })));
       for (let i = 0; i + 1 < fine.length; i++) {
         if (!on[i] || !on[i + 1]) continue;

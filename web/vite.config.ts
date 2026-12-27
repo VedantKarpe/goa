@@ -24,7 +24,7 @@ const packModels: Plugin = {
 export default defineConfig({
   base: './',
   plugins: [gameFiles, packModels],
-  build: { target: 'es2020', chunkSizeWarningLimit: 1500 },
+  build: { target: 'es2020', chunkSizeWarningLimit: 1500, rollupOptions: { input: ['index.html', 'tiswadi.html'] } },
   // keep a ||= b as it is (every es2020 browser we target has it): lowering it broke MapLibre's minified code (the map home trial)
   esbuild: { supported: { 'logical-assignment': true } },
 });

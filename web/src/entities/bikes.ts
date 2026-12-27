@@ -6,7 +6,7 @@ import type { Network } from '../world/network';
 import type { Ground } from '../world/data';
 import { ROAD, settle } from './settle';
 
-interface Bike { obj: THREE.Group; kind: 'scooter' | 'cycle'; x: number; z: number }
+export interface Bike { obj: THREE.Group; kind: 'scooter' | 'cycle'; x: number; z: number }
 const TYRE = { scooter: 0.18, cycle: 0.075 };   // how far a bike's tyres reach below its own zero
 const COLS = [0xd0342c, 0x2a5fa8, 0xf2efe6, 0x1d1d22, 0x3f8a5a, 0xe8b23a];
 
@@ -73,6 +73,12 @@ export class Bikes {
   /** How much faster the child goes on what they ride. */
   get boost(): number { return this.riding ? (this.riding.kind === 'scooter' ? 2.2 : 1.6) : 1; }
 
+  /** Your own scooter, brought to where you stand (the one nobody else has). */
+  private mine: Bike | null = null;
+  own(x: number, z: number): Bike {
+    if (!this.mine) { const obj = makeBike('scooter', COLS[0]); this.group.add(obj); this.mine = { obj, kind: 'scooter', x, z }; this.list.push(this.mine); }
+    this.mine.x = x; this.mine.z = z; this.mine.obj.position.set(x, this.g.heightAt(x, z) + TYRE.scooter, z); return this.mine;
+  }
   mount(b: Bike) { this.riding = b; this.lift = 0.04; }
   park(x: number, z: number) { const b = this.riding; if (!b) return; b.x = x; b.z = z; this.riding = null; }
 

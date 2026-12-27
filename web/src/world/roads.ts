@@ -250,6 +250,12 @@ function* prepSteps(d: PanjimData, g: Ground): Generator<void, Prep> {
   const pp: Prep = { grid, pair, profiles, plazas, cap, corners }; preps.set(d, pp); return pp;
 }
 
+/** The deck of a footbridge's piece from point i - 1 to point i (none for a path on the ground). */
+function footSeg(foot: ((at: number) => number) | null, line: [number, number][], run: number[], i: number): { deck: number | null; deckAt?: (X: number, Z: number) => number } {
+  if (!foot) return { deck: null };
+  const [ax, az] = line[i - 1], [bx, bz] = line[i], len = run[i] - run[i - 1] || 1;
+  return { deck: Math.max(foot(run[i - 1]), foot(run[i])), deckAt: (X, Z) => foot(run[i - 1] + Math.max(0, Math.min(len, ((X - ax) * (bx - ax) + (Z - az) * (bz - az)) / len))) };
+}
 /** Which part of the roads to build: some roads and footpaths only (the rest left out), and whether to give the street
  *  layout and the median bollards too. Left empty: everything. */
 export interface RoadPart { roads?: Set<number>; paths?: Set<number>; segs?: boolean; bollards?: boolean }
@@ -394,10 +400,13 @@ export function* roadSteps(d: PanjimData, g: Ground, part: RoadPart = {}): Gener
     if (!wantSegs && !drawPath(fpn - 1)) continue;
     const line = pts(f).map(([x, y]) => [x * T, y * T] as [number, number]);
     if (line.length < 2) continue;
+    // a footbridge: from bank to bank at their own height, clear of the water (they were held 4 m up, a strip in the air)
+    const run = [0]; for (let i = 1; i < line.length; i++) run.push(run[i - 1] + Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]));
+    const total = run[run.length - 1], z0 = line[line.length - 1], y0 = Math.max(0.9, g.groundAt(...line[0]) + 0.16), y1 = Math.max(0.9, g.groundAt(...z0) + 0.16), foot = (flags & 2) ? (at: number) => y0 + (y1 - y0) * at / (total || 1) : null;
     // a track (highway=track) or an earth path (highway=path), off the bridges: red laterite earth (country tracks)
     if (drawPath(fpn - 1)) { if (NEW_LOOK && (flags & 12) && !(flags & 3)) { const side: number[] = []; ribbon(line, (flags & 4) ? 4.2 : 2.0, g, 0.14, null, trk, trkI, 0, undefined, side); for (const v of side) trkS.push(v, (flags & 4) ? 0 : 1); }
-      else ribbon(line, 2.2, g, 0.16, (flags & 2) ? Math.max(4, g.heightAt(...line[0]) + 0.3) : null, path, pathI); }
-    if (wantSegs) for (let i = 1; i < line.length; i++) segs.push({ ax: line[i - 1][0], az: line[i - 1][1], bx: line[i][0], bz: line[i][1], half: 1.6, deck: null });
+      else ribbon(line, 2.2, g, 0.16, foot, path, pathI); }
+    if (wantSegs) for (let i = 1; i < line.length; i++) segs.push({ ax: line[i - 1][0], az: line[i - 1][1], bx: line[i][0], bz: line[i][1], half: 1.6, ...footSeg(foot, line, run, i) });
   }
   // squares and promenades: paved open ground, the pavements' stone (with the layout: once a map, not a square at a time).
   // Cut into triangles no more than 2.5 m a side, each corner on the ground, so the paving follows a slope (the west end
@@ -509,6 +518,25 @@ export class StreetIndex {
       if (dd < s.half + pave && dd < bd) { bd = dd; best = g.groundAt(X, Z) + 0.08; }   // just under the road's own surface at this very spot (the road follows the same ground), so road and ground never part
     }
     return best;
+  }
+
+  /** The street under someone whose feet are at height y: where a road passes under a bridge, the deck for who is up on
+   *  it and the road for who is below (`at` alone gives whichever comes first). The highest they could step on to;
+   *  `rail`: only what is inside a bridge's parapets counts. */
+  level(X: number, Z: number, y: number, ground: number, rail = false): Seg | null {
+    for (const p of this.places) { const s = p(X, Z); if (s) return s; }
+    // a road; a deck you are along; a deck you are just past the end of (its rounded end, where a bend or the road beyond takes over)
+    let road: Seg | null = null, on: Seg | null = null, end: Seg | null = null, oh = -1e9, eh = -1e9;
+    for (const s of this.cells.get(Math.floor(X / StreetIndex.C) * 65536 + Math.floor(Z / StreetIndex.C)) ?? []) {
+      const ex = s.bx - s.ax, ez = s.bz - s.az, L2 = ex * ex + ez * ez || 1e-9, u = ((X - s.ax) * ex + (Z - s.az) * ez) / L2, t = Math.max(0, Math.min(1, u));
+      if (Math.hypot(X - s.ax - ex * t, Z - s.az - ez * t) >= s.half - (rail && s.deck !== null ? 0.7 : 0)) continue;
+      if (s.deck === null) { road ??= s; continue; }
+      const h = s.deckAt ? s.deckAt(X, Z) : s.deck; if (h > y + 1.2) continue;
+      if (u === t) { if (h > oh) { oh = h; on = s; } } else if (h > eh) { eh = h; end = s; }
+    }
+    // (with a road here too, a ramp is got on to at its foot, not from the side)
+    if (road && on && oh > y + 0.5) on = null; if (road && end && (eh > y + 0.5 || ground > y - 1.2)) end = null;
+    return on && (oh > y - 1.2 || !end) ? on : end ?? on ?? road;
   }
 
   at(X: number, Z: number): Seg | null {

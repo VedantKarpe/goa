@@ -109,16 +109,16 @@ export class Neighbours {
   wetAt(x: number, z: number): boolean | null { const a = this.blockAt(x, z); return a ? a.b.g.isWet(a.x, a.z) : null; }
   /** Open ground to walk on past this piece: a street, or dry land clear of the houses (false where nothing is built yet:
    *  you wait at the edge for a moment rather than walk into nothing). The same rules as systems/movement.ts. */
-  freeAt(x: number, z: number, body: number): boolean {
+  freeAt(x: number, z: number, body: number, y?: number): boolean {
     const a = this.blockAt(x, z); if (!a) return false;
-    if (a.b.si.at(a.x, a.z)) return true;
+    if (y === undefined ? a.b.si.at(a.x, a.z) : a.b.si.level(a.x, a.z, y, Math.max(0.2, a.b.g.heightAt(a.x, a.z)))) return true;
     if (a.b.g.isWet(a.x, a.z)) return false;
     return !a.b.bi.solid(a.x, a.z, body);
   }
   /** The height to stand at past this piece: a bridge's deck, or the ground (null: nothing built there yet). */
-  standAt(x: number, z: number): number | null {
+  standAt(x: number, z: number, y?: number, rail = false): number | null {
     const a = this.blockAt(x, z); if (!a) return null;
-    const s = a.b.si.at(a.x, a.z);
+    const s = y === undefined ? a.b.si.at(a.x, a.z) : a.b.si.level(a.x, a.z, y, Math.max(0.2, a.b.g.heightAt(a.x, a.z)), rail);
     return s && s.deck !== null ? (s.deckAt ? s.deckAt(a.x, a.z) : s.deck) : Math.max(0.2, a.b.g.heightAt(a.x, a.z));
   }
   /** A street there, past this piece? */

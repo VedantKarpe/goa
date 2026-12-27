@@ -21,6 +21,7 @@ import { canopyAmount } from './world/canopy';
 import { Player } from './entities/player'; import type { Horn } from './entities/scooters/horns';
 import { Input } from './systems/input';
 import { CameraRig } from './systems/cameraRig'; import { openView } from './systems/openView';
+import { RealRide } from './systems/realRide';
 import { Movement } from './systems/movement';
 import { Hud } from './ui/hud';
 import { Minimap } from './ui/minimap';
@@ -394,7 +395,7 @@ async function start() {
     const c = drive.riding, h = c ? c.h : Math.atan2(dz, dx), hx = Math.cos(h), hz = Math.sin(h);
     const ok = (X: number, Z: number) => {
       for (const [a, b] of [[3, 1.2], [3, -1.2], [-3, 1.2], [-3, -1.2], [3.4, 0]].map(q => [q[0] * CAR_K, q[1] * CAR_K])) if (!move.free(X + hx * a - hz * b, Z + hz * a + hx * b)) return false;
-      for (const k of carCircles(X, Z, h, 7 * CAR_K, 1.35 * CAR_K)) if (move.obs?.hit(k.x, k.z, k.r, c ?? undefined, move.alive)) return false;
+      for (const k of carCircles(X, Z, h, 7 * CAR_K, 1.35 * CAR_K)) if (move.obs?.hit(k.x, k.z, k.r, c ?? undefined, move.alive, move.me?.up)) return false;
       return true;
     };
     if (!ok(x, z)) return [x + dx, z + dz];   // already wedged in (just got in beside a wall): let it drive out
@@ -462,6 +463,18 @@ async function start() {
   let seat: import('./entities/cockpit').Seat | null = null;
   const seatOn = () => { const c = drive.riding; if (!seat || !c) return; walkTo = null; seat.enter(c.obj, SPECS[c.model], c.col, c.h); eye.on = true; look.riding(true); pace?.fresh(); viewBtn.style.display = hornBtn.style.display = 'block'; document.body.classList.add('scoot', 'incar'); rig.aim(40, null, null); hud.whisper(LIGHT || matchMedia('(pointer: coarse)').matches ? 'Hold anywhere to go, slide to steer, slide down to brake.' : 'W to go, S to brake, A/D to steer, H for the horn. V for the view from behind.', 6); };
   const seatOff = () => { if (!seat?.on) return; seat.leave(); look.riding(false); eye.on = false; viewBtn.style.display = hornBtn.style.display = 'none'; document.body.classList.remove('scoot', 'incar'); const c = rig.camera; c.fov = 32; c.near = 1; c.up.set(0, 1, 0); c.updateProjectionMatrix(); rig.reset(); };
+  // a scooter in Tiswadi: the realistic ride, at this spot and hour (systems/realRide.ts), or on in the town as it is
+  let ridden: import('./entities/bikes').Bike | null = null;
+  const realRide = home && !RIDE ? new RealRide((o, riding) => {
+    let x = o.x, z = o.z; for (let r = 0; r < 60 && !move.clear(x, z); r += 0.7) { x = o.x + Math.cos(r * 2.4) * r * 0.4; z = o.z + Math.sin(r * 2.4) * r * 0.4; }   // (the nearest open ground)
+    px = x; pz = z; child.heading = o.h; day.min = o.min; walkTo = null; move.track(px, pz, true); if (riding) { mountIn3D(); return; } if (ridden) { bikes.mount(ridden); bikes.follow(o.x, o.z, o.h, performance.now() / 1000, (X, Z) => move.standY(X, Z)); bikes.park(o.x, o.z); ridden = null; }
+    hud.whisper('Parked. Keys in your pocket, patrao.', 3);
+  }, () => { ridden = null; hud.whisper('No road to ride just here, patrao. Try nearer a street.', 4); }, on => {   // (a phone has not the room for both: the town's pictures go, and are made again)
+    if (!PACE) return; if (on) renderer.forceContextLoss(); else { renderer.forceContextRestore(); renderer.shadowMap.needsUpdate = true; }
+  }) : null;
+  const mountIn3D = () => { bikes.mount(ridden ?? bikes.own(px - ox, pz - oz)); ridden = null; hud.whisper(matchMedia('(pointer: coarse)').matches ? 'Vroom! Push the stick to ride. Go slow near the church, patrao.' : 'Vroom! W A S D to ride, F to get off. Go slow near the church, patrao.', 4); };
+  const askRide = () => realRide!.ask(startReal, mountIn3D);
+  const startReal = () => { realRide!.open({ x: px, z: pz, h: child.heading, min: day.min }, rain.on ? 'monsoon' : 'clear'); };
   const lift = () => {
     if (scoot?.on) { rideOff(); hud.whisper('Parked. Keys in your pocket, patrao.', 3); return; }
     if (scoot?.near(px, pz) && !drive.riding && !traffic.riding && !bikes.riding) { rideOn(); return; }
@@ -472,6 +485,7 @@ async function start() {
     if (car) { const cc = drive.enter(car); passport.give('drive'); guide.did('drive'); rig.driveView(); child.obj.visible = false; if (seat) { seatOn(); return; } hud.whisper(cc.taxi ? 'Taxi uncle is having tea, he says take it, bring it back full tank! W to go, S to brake, A/D to steer, H to honk.' : 'Keys in the ignition! W to go, S to brake, A/D to steer, H to honk. Drive slow, no?', 6); return; }
     if (bikes.riding) { bikes.park(px - ox, pz - oz); hud.whisper('Parked. Lock it, no? Somebody will take it otherwise.', 2); return; }
     const bk = traffic.riding ? null : bikes.near(px - ox, pz - oz);
+    if (bk?.kind === 'scooter' && realRide?.covers(px, pz) && cur === W0) { ridden = bk; askRide(); return; }
     if (bk) { bikes.mount(bk); hud.whisper(bk.kind === 'scooter' ? 'Vroom! Keys were in it only. Go slow near the church, men.' : 'Tring tring! Pedal, patrao, pedal!', 3); return; }
     if (traffic.riding) { const o = traffic.hopOff(); if (o && move.free(o.x + ox, o.z + oz)) { px = o.x + ox; pz = o.z + oz; } else if (cur === W0) { px = Math.max(T * 1.5, Math.min((d.W - 1.5) * T, px)); pz = Math.max(T * 1.5, Math.min((d.H - 1.5) * T, pz)); } }
     else if (takeJeep()) return;
@@ -531,6 +545,11 @@ async function start() {
     b.addEventListener('pointerdown', e => { e.preventDefault(); input.btnBoost = true; b.setPointerCapture(e.pointerId); });
     for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, () => { input.btnBoost = false; }); }
   btn('bHome', () => rig.reset()); btn('bTiltD', () => rig.tiltBy(-0.12)); btn('bTiltU', () => rig.tiltBy(0.12));
+  if (realRide) {   // your own scooter, wherever you stand in Tiswadi
+    void realRide.prepare(); const b = document.createElement('button'); b.id = 'bReal'; b.textContent = '🛵 Ride'; b.title = 'Ride a scooter, close up'; b.style.display = 'none'; document.querySelector('.act')!.prepend(b);
+    b.addEventListener('click', () => { b.blur(); if (plane.flying || drive.riding || traffic.riding) return; if (!bikes.riding) { ridden = null; askRide(); } else { ridden = bikes.riding; bikes.park(px - ox, pz - oz); startReal(); } });
+    setInterval(() => { const show = cur === W0 && !above.on && !plane.flying && !drive.riding && !traffic.riding && bikes.riding?.kind !== 'cycle' && realRide.covers(px, pz), t = bikes.riding ? '✨ Realistic' : '🛵 Ride'; b.style.display = show ? '' : 'none'; if (b.textContent !== t) b.textContent = t; }, 500);
+  }
   btn('bTalk', () => { if (!plane.flying) talk(); }); btn('bLift', () => { if (!plane.flying) lift(); }); btn('bFly', fly);
   // My Goa trip: tokens on the big map, the km of each leg and the total (ui/itinerary.ts)
   const trip = new Itinerary(d, net, map);
@@ -716,7 +735,7 @@ async function start() {
   const shopTag = document.createElement('div'); shopTag.id = 'shopTag'; document.body.appendChild(shopTag);
   shopTag.style.cssText = 'position:fixed;left:50%;top:14px;transform:translateX(-50%);background:#7a1e1ee6;color:#fff4d8;font:600 14px Georgia,serif;padding:4px 12px;border-radius:6px;border:2px solid #f2c230;display:none;pointer-events:none;z-index:5';
   /** The ground under the scooter: the road's own surface (drawn a little above the land), the pavement, or a deck. */
-  const rideY = (x: number, z: number) => { const y = move.standY(x, z); return y - g.heightAt(x, z) > 1 ? y : g.groundAt(x, z) + (si.at(x, z) ? 0.2 : onLine(x, z).d < 6.7 ? 0.35 : 0.12); };
+  const rideY = (x: number, z: number) => { const y = move.standY(x, z), dk = move.deckY(x, z); return dk !== null ? Math.max(dk, g.groundAt(x, z) + 0.2) : y - g.heightAt(x, z) > 1 ? y : g.groundAt(x, z) + (si.at(x, z) ? 0.2 : onLine(x, z).d < 6.7 ? 0.35 : 0.12); };
   let mirrors: import('./entities/mirrors').Mirrors | null = null;
   if (RIDE && home) {
     const [mi2, st2, sc2, rn2, hk, lit] = await Promise.all([import('./entities/mirrors'), import('./areas/rideStreet'), import('./entities/scooter'), import('./areas/rideRain'), import('./entities/scooters/horns'), import('./areas/rideLight.bin?url').then(m => fetch(m.default)).then(r => r.arrayBuffer()).then(b => new Uint8Array(b)).catch(() => null)]), it = st2.buildRideStreet(d, g, blds.list, PACE, /[?&]soft=0/.test(location.search) ? null : lit); let r = it.next(); while (!r.done) r = it.next();
@@ -756,15 +775,16 @@ async function start() {
   const startDay = (first: boolean, before = '') => {
     if (!first) { for (const k of Object.keys(helpedBy)) delete helpedBy[k]; for (const w of lives) if (w.ready && w.quests !== quests) w.quests.startDay(); }   // (a new morning: everyone asks again)
     const pool = d.places.filter(q => STARTS.includes(q[0]) || q[0] === 'Miramar'), pick = pool[Math.floor(Math.random() * pool.length)];
-    let name = pick?.[0] ?? 'Church Square'; const p = first ? pick : null;
-    if (!first || !pick) { let nd = 1e9; for (const q of cur.d.places) { const dd = Math.hypot(q[1] * T + ox - px, q[2] * T + oz - pz); if (dd < nd) { nd = dd; name = q[0]; } } }   // morning finds you where you are (on whichever piece)
+    let name = pick?.[0] ?? 'Church Square'; const ride = !!rideStart; if (ride) { px = scoot?.x ?? px; pz = scoot?.z ?? pz; }   // (the ride has a start of its own)
+    const p = first && !ride ? pick : null;
+    if (!first || !pick || ride) { let nd = 1e9; for (const q of cur.d.places) { const dd = Math.hypot(q[1] * T + ox - px, q[2] * T + oz - pz); if (dd < nd) { nd = dd; name = q[0]; } } }   // morning finds you where you are (on whichever piece)
     if (p) {
       let x = p[1] * T, z = p[2] * T;
       for (let r = 0; r < 300 && !move.free(x, z); r += 3) { x = p[1] * T + Math.cos(r) * r; z = p[2] * T + Math.sin(r) * r; }
       if (move.free(x, z)) { if (traffic.riding) traffic.hopOff(); if (bikes.riding) bikes.park(px - ox, pz - oz); px = x; pz = z; }
     }
     const task = quests.startDay(helpedBy[hKey(lives.find(w => w.quests === quests) ?? W0)]);
-    hud.whisper(first ? `${before}Good afternoon, patrao! Day ${dayNo + 1}: you are in ${name} today. ${task ?? ''}` : `${before}Good morning, patrao! Day ${dayNo + 1}, near ${name}. ${task ?? ''}`, 10, true);
+    hud.whisper(first ? `${before}Good ${ride || day.min < 720 ? 'morning' : day.min < 1020 ? 'afternoon' : 'evening'}, patrao! Day ${dayNo + 1}: you are in ${name} today. ${task ?? ''}` : `${before}Good morning, patrao! Day ${dayNo + 1}, near ${name}. ${task ?? ''}`, 10, true);
   };
   places2.onTravel = async p => {
     // somewhere else in Goa (an event on another piece): fly there, landing in that piece at the spot
@@ -889,7 +909,7 @@ async function start() {
     for (const pc of streetLife.parked) for (const c of carCircles(pc.x, pc.z, pc.h, 7 * CAR_K, 1.4 * CAR_K, pc)) obs.add(c);
     obsRef = obs;
     const R: Record<string, number> = { bus: 1.7 * CAR_K, car: 1.4 * CAR_K };
-    obs.moving.push(() => lives.flatMap(w => w.ready ? w.traffic.list.flatMap(v => carCircles(v.x + w.ox, v.z + w.oz, Math.atan2(v.hz, v.hx), v.len, R[v.kind] ?? 0.6, v)) : []));
+    obs.moving.push(() => lives.flatMap(w => w.ready ? w.traffic.list.flatMap(v => move.me && Math.abs(v.obj.position.y - move.me.y) > 3 ? [] : carCircles(v.x + w.ox, v.z + w.oz, Math.atan2(v.hz, v.hx), v.len, R[v.kind] ?? 0.6, v)) : []));
     obs.moving.push(() => drive.list.flatMap(c => carCircles(c.x, c.z, c.h, 7 * CAR_K, 1.4 * CAR_K, c)));
     obs.moving.push(() => lives.flatMap(w => w.ready ? w.cows.list.map(c => ({ x: c.x + w.ox, z: c.z + w.oz, r: 1 })) : []));
     if (nbrs) { nbrs.onBlock = (t, _k, all) => { const w = warm(renderer, all, rig.camera, scene, look.clipPlanes); if (FAST) void w.finally(() => requestAnimationFrame(() => { if (all.parent) obs.addFrom(t, 0.5); })); else obs.addFrom(t, 0.5); }; nbrs.onDrop = t => obs.forget(t); }   // the trunks on the next pieces of Goa too (forgotten again when the block is dropped)
@@ -1131,7 +1151,7 @@ async function start() {
       }
     }
     [px, pz] = above.tick(px, pz, plane.flying || !!drive.riding || !!traffic.riding || !!bikes.riding || !!held || rowboat.on || map.isBig); if (above.on) child.obj.visible = false;
-    const gy = move.standY(px, pz), up = plane.flying || above.on;   // (up: nobody on the street to be hit, barked at or shown things)
+    const gy = move.track(px, pz, plane.flying || above.on || rowboat.on || !!held || !!traffic.riding), up = plane.flying || above.on;   // (up: nobody on the street to be hit, barked at or shown things)
     if (rowboat.on && (plane.flying || drive.riding || traffic.riding || held)) rowboat.leave();
     bikes.follow(px - ox, pz - oz, child.heading, performance.now() / 1000, (x, z) => move.standY(x + ox, z + oz));
     const py = plane.flying ? plane.y : held ? held.y : rowboat.on ? rowboat.seat : drive.riding ? gy + 1.2 * CAR_K : traffic.riding ? traffic.riding.obj.position.y + 2.2 * CAR_K : bikes.riding ? bikes.riding.obj.position.y + 0.45 : gy;
@@ -1160,7 +1180,7 @@ async function start() {
     }
     if (cur !== W0) { cur.lamps.min = day.min; cur.lamps.lampsNow(lx, lz); }   // (the home piece's lamps are the game clock's, above)
     signals.update(dt);
-    const hit = traffic.update(dt, lx, lz, night);
+    const hit = traffic.update(dt, lx, lz, night, gy);
     if (hit && scoot?.on) { if (Math.abs(scoot.v) > 1) sfx.thud(0.4); scoot.v *= 0.3; }
     else if (hit && !traffic.riding && !drive.riding && !up) { knockX = hit.kx; knockZ = hit.kz; hurtT = 0.6; }
     people.update(dt, day.min, lx, lz);
@@ -1207,7 +1227,7 @@ async function start() {
       const ab = document.getElementById('bAuto')!; ab.style.display = drive.riding ? '' : 'none'; const at = drive.auto ? 'Stop auto' : 'Auto drive'; if (ab.textContent !== at) { ab.textContent = at; ab.classList.toggle('hot', !!drive.auto); }
       shopT = 0.4; let nm = '';
       for (const s of shops.list) if (Math.hypot(s.x - lx, s.z - lz) < 12) { nm = s.name; break; }
-      shopTag.textContent = nm; shopTag.style.display = nm && !up ? 'block' : 'none';
+      shopTag.textContent = nm; shopTag.style.display = nm && !up ? 'block' : 'none'; townEl.style.visibility = nm && !up ? 'hidden' : '';   // (one name at a time: they lie in the same place)
       const cw = cows.near(lx, lz, 4); if (cw && !cowSaid) { hud.whisper(['Moo. The cow does not move, men. Go around.', 'Aay deva, a cow sitting right in the middle!', 'Careful, patrao, she is chewing. Don\'t disturb.'][Math.floor(Math.random() * 3)], 3); cowSaid = true; } else if (!cw) cowSaid = false;
     }
     pumps.update(dt, lx, lz, 100);
@@ -1453,6 +1473,7 @@ async function start() {
   let prep = 0; const prepT = performance.now();   // the first frame: gone through once without drawing, drawn when its shaders are made
   let veil = 2; const drawn = () => { if (veil && !--veil) { hideLoader(); if (FAST && !LIGHT) patient(renderer, AAA ? aaaPlain : undefined); treeRest = (function* () { for (const r of [1300, 2200, 3500, 6000, 8500, 11000, 14000, Infinity]) yield* plant(px, pz, r); })(); } };   // (the first frame puts everything near you on the card, seconds of it on a first visit: under the loader, not after it)
   renderer.setAnimationLoop(() => {
+    if (realRide?.on) { clock.getDelta(); return; }   // (the realistic ride has the screen)
     // gone through again until a round asks for no new shader (each round builds a little more of what is round you)
     if (prep < 9 && !above.asleep) {
       const late = performance.now() - prepT > 12000; if (prep && !late && !shadersReady(renderer)) return;
