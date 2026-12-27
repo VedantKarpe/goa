@@ -8,7 +8,7 @@ import { hasOwnModel, loadPatch } from './patch'; import { oldGoaSites, underSit
 import * as THREE from 'three';
 import { Ground, T, type PanjimData } from './data';
 import { nearFirst, room } from './slice';
-import { buildTerrain, waterSteps, buildStreams, groundShade } from './terrain';
+import { buildTerrain, waterSteps, buildStreams, groundShade, ringFade, ringOf } from './terrain';
 import { roadSteps, StreetIndex } from './roads';
 import { buildingSteps, BuildingIndex, cullChunks, lodBuildings } from './buildings';
 import { treeSteps } from './trees';
@@ -27,6 +27,8 @@ interface Block {
   places: [string, number, number][];
   /** Its map picture (the minimap draws it: as sharp as the piece you are on). */
   pic: HTMLCanvasElement;
+  /** Where its ground dissolves into the far land (world metres of the piece being played, and how far out). */
+  ring: { value: THREE.Vector3 };
 }
 
 /** A block: this many tiles across and down (a piece is 948 x 640: six blocks by four). */
@@ -144,6 +146,46 @@ export class Neighbours {
     return out;
   }
 
+  /** The land past this piece is all there (its blocks, and their ground) out to here round (px, pz), as far as `r`. */
+  clearTo(px: number, pz: number, r: number): number {
+    if (!this.pieces.length) return Math.min(r, Math.max(0, Math.min(px, pz, this.W * T - px, this.H * T - pz)));
+    const PW = this.W * T, PH = this.H * T; let out = r;
+    for (const p of this.pieces) {
+      if (p.r === this.here.r && p.c === this.here.c) continue; const pox = (p.c - this.here.c) * PW, poz = (this.here.r - p.r) * PH;
+      if (Math.max(pox - px, 0, px - pox - PW) > out || Math.max(poz - pz, 0, pz - poz - PH) > out) continue;
+      for (let j = 0; j * BY < p.H; j++) for (let i = 0; i * BX < p.W; i++) {
+        const ox = pox + i * BX * T, oz = poz + j * BY * T, w = Math.min(BX, p.W - i * BX) * T, h = Math.min(BY, p.H - j * BY) * T, dd = Math.hypot(Math.max(ox - px, 0, px - ox - w), Math.max(oz - pz, 0, pz - oz - h)); if (dd >= out) continue;
+        const b = this.live.get(`${p.key}:${i}:${j}`); out = b ? Math.min(out, (b.terrain.userData.lazy as LazyChunks).clearTo(px - ox, pz - oz, out)) : dd;
+      }
+    }
+    return out;
+  }
+
+  /** Each frame: the blocks' ground comes in outwards from you as its squares are made (`soft`), or all at once out to `far`. */
+  rings(px: number, pz: number, far: number, dt: number, soft: boolean): number {
+    let least = far; for (const b of this.live.values()) {
+      const v = b.ring.value, x = px - b.ox, z = pz - b.oz; v.x = px; v.y = pz; if (!soft) { v.z = far; continue; }
+      const c = (b.terrain.userData.lazy as LazyChunks).clearTo(x, z, far), to = c < far ? Math.max(1, c - 170) : far, from = Math.hypot(Math.max(-x, 0, x - b.w), Math.max(-z, 0, z - b.h));
+      if (v.z < from) v.z = Math.min(to, from); v.z += Math.max(-dt * 900, Math.min(dt * 330, to - v.z)); if (from < v.z) least = Math.min(least, v.z);
+    }
+    return least;   // (how far out it is all in)
+  }
+
+  /** The ground of the piece being played (main.ts): where a block meets it, the two are made to meet. */
+  home: Ground | null = null;
+  /** The survey's two pieces do not always agree along their edge (18 m apart on the ridge behind the Tambdi Surla temple: a white
+   *  gap you saw the sky through). The block's ground is brought to this piece's at the edge, easing off over 240 m. */
+  private meet(d: PanjimData, corner: Float32Array, ox: number, oz: number) {
+    const g = this.home; if (!g) return; const W = d.W, H = d.H, PW = this.W * T, PH = this.H * T, N = 12;
+    const edge = (n: number, at: (k: number, i: number) => number, xz: (k: number) => [number, number]) => { for (let k = 0; k <= n; k++) {
+      const [X, Z] = xz(k); if (X < 0 || Z < 0 || X > PW || Z > PH) continue; const dh = g.heightAt(Math.min(X, PW - 0.01), Math.min(Z, PH - 0.01)) - corner[at(k, 0)]; if (Math.abs(dh) < 0.05) continue;
+      for (let i = 0; i < N; i++) { const s = 1 - i / N; corner[at(k, i)] += dh * s * s * (3 - 2 * s); } } };
+    if (Math.abs(oz + H * T) < 1) edge(W, (k, i) => (H - i) * (W + 1) + k, k => [ox + k * T, 0]);
+    if (Math.abs(oz - PH) < 1) edge(W, (k, i) => i * (W + 1) + k, k => [ox + k * T, PH]);
+    if (Math.abs(ox + W * T) < 1) edge(H, (k, i) => k * (W + 1) + W - i, k => [0, oz + k * T]);
+    if (Math.abs(ox - PW) < 1) edge(H, (k, i) => k * (W + 1) + i, k => [PW, oz + k * T]);
+  }
+
   /** Each block's squares of houses in full near the camera, their light version further off (world/buildings.ts). */
   lodBuildings(cam: THREE.Vector3) { for (const n of this.live.values()) if (n.group.visible) lodBuildings(n.blds.group, cam.x - n.ox, cam.y, cam.z - n.oz); }
 
@@ -208,7 +250,7 @@ export class Neighbours {
       const m = await prepare(url, i * BX, j * BY, (i + 1) * BX, (j + 1) * BY); if (m.error) throw new Error(m.error); await loadPatch(m.d);
       const PW = this.W * T, PH = this.H * T, ox = (p.c - this.here.c) * PW + i * BX * T, oz = (this.here.r - p.r) * PH + j * BY * T;
       let t = performance.now();
-      const d = m.d, g = Ground.from(d, m.wet, m.corner); note('ground', t);
+      const d = m.d; if (this.home?.glen?.temple) this.meet(d, m.corner, ox, oz); const g = Ground.from(d, m.wet, m.corner); note('ground', t);
       const budget = this.phone ? 3 : 6, roads = await run(roadSteps(d, g), budget, 'roads');
       const si = new StreetIndex(roads.segs); const og = oldGoaSites(d);
       const plain = { ...d, b: d.b.filter(([f]) => { const ch = d.rows[Math.floor(f[1])]?.[Math.floor(f[0])]; return ch !== 'S' && ch !== 'B' && !hasOwnModel(d, f) && !underSite(og, f); }) };
@@ -216,15 +258,15 @@ export class Neighbours {
       const bi = new BuildingIndex([...blds.list, ...siteSolids(d, g)]); 
       const solid = (X: number, Z: number) => { const s = si.at(X, Z); return (!!s && s.deck === null) || bi.solid(X, Z, 9); };
       const shade = (X: number, Z: number) => bi.solid(X, Z, 3) ? 0.35 : bi.solid(X, Z, 6) ? 0.6 : bi.solid(X, Z, 10) ? 0.84 : 1;
-      t = performance.now(); const prev = groundShade.at; groundShade.at = shade;
+      t = performance.now(); const prev = groundShade.at, ring = { value: new THREE.Vector3(0, 0, 1) }; groundShade.at = shade; ringOf.at = ring;
       const terrain = buildTerrain(d, g, solid, (X, Z) => si.surface(X, Z, g), { key: p.key, ox: i * BX * T, oz: j * BY * T, w: p.W * T, h: p.H * T });
-      groundShade.at = prev; note('terrain', t); await later();
+      groundShade.at = prev; ringOf.at = ringFade; note('terrain', t); await later();
       const water = await run(waterSteps(d, g, 0), budget, 'water');  water.position.y = -0.05;   // just under this piece's own sea where the two overlap
       const trees = await run(treeSteps(d, g, bi, si, blds.list, [p.c * PW + i * BX * T, -p.r * PH + j * BY * T]), budget, 'trees');   // (placed by where they are in Goa: the same trees as when you play that piece)
       const group = new THREE.Group(); group.name = 'block ' + key; group.position.set(ox, 0, oz);
       group.add(terrain, water, roads.group, blds.group, trees); if (d.streams?.length) group.add(buildStreams(d, g));
       const pic = document.createElement('canvas'); await run(paintSteps(pic, d, this.light ? 3 : 4), budget, 'picture'); await later();   // its map picture, once
-      this.group.add(group); this.live.set(key, { key, group, ox, oz, w: d.W * T, h: d.H * T, g, terrain, roads: roads.group, blds, trees, shade, si, bi, places: d.places ?? [], pic });
+      this.group.add(group); this.live.set(key, { key, group, ox, oz, w: d.W * T, h: d.H * T, g, terrain, roads: roads.group, blds, trees, shade, si, bi, places: d.places ?? [], pic, ring });
       this.onBlock(trees, key, group); 
     } catch (e) { console.warn('block', key, e); }
     this.loading = '';

@@ -5,12 +5,13 @@ import * as THREE from 'three';
 import { DATA, PARTS } from './teen-head';
 import { Loft, ball, hull, join, level, pipe, rod, tower, type Part, type V3 } from './scooters/kit';
 
-const SKIN = 0xa86f49, SHIRT = 0xd9a021, TRIM = 0xf1ece0, DENIM = 0x34486a, DENIM_D = 0x25344e, SHOE = 0xe8e6e0, SOLE = 0xf7f6f2, SHOE_D = 0x2f5d7c;
-const HIP = 0.905, THIGH = 0.42, SHIN = 0.405, SH_Y = 1.375, SH_Z = 0.168, UP = 0.27, FORE = 0.245, HEAD = 1.572, D = Math.PI / 180;
+export const SKIN = 0xa86f49, SHIRT = 0xd9a021, TRIM = 0xf1ece0, DENIM = 0x34486a, DENIM_D = 0x25344e, SHOE = 0xe8e6e0, SOLE = 0xf7f6f2, SHOE_D = 0x2f5d7c;
+export const HEAD = 1.572;
+const HIP = 0.905, THIGH = 0.42, SHIN = 0.405, SH_Y = 1.375, SH_Z = 0.168, UP = 0.27, FORE = 0.245, D = Math.PI / 180;
 
 let bytes: Uint8Array | null = null;
 /** A piece of the head: shaped beforehand (tools/teen_head), kept as differences between small whole numbers, with its own colours. */
-function baked(name: string): THREE.BufferGeometry {
+export function baked(name: string): THREE.BufferGeometry {
   const [at, n, t] = PARTS[name], u8 = bytes ??= Uint8Array.from(atob(DATA), c => c.charCodeAt(0)); let o = at;
   const row = (rows: number, len: number) => { const a = new Int32Array(rows * len), N = a.length; for (let r = 0; r < rows; r++) { let v = 0; for (let i = r * len; i < (r + 1) * len; i++) { const z = u8[o + i] | u8[o + N + i] << 8; v += z & 1 ? -(z + 1) / 2 : z / 2; a[i] = v; } } o += N * 2; return a; };
   const p = row(3, n), c = row(4, n), idx = Uint16Array.from(row(1, t * 3)), pos = new Float32Array(n * 3), col = new Float32Array(n * 3), surf = new Float32Array(n * 2), k = new THREE.Color();
@@ -18,12 +19,12 @@ function baked(name: string): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('surf', new THREE.BufferAttribute(surf, 2)); g.setIndex(new THREE.BufferAttribute(idx, 1)); g.computeVertexNormals(); return g;
 }
 /** A hand hanging down, palm inwards; `curl` closes it round a bar. */
-function hand(s: 1 | -1, curl: number): Part[] {
+export function hand(s: 1 | -1, curl: number): Part[] {
   const out: Part[] = [[new THREE.SphereGeometry(1, 14, 10).scale(0.036, 0.046, 0.0155).translate(0.002, -0.045, 0), SKIN, 0.62], [rod([0, 0.012, 0], [0, -0.03, 0], 0.0235, 0.026), SKIN, 0.62], [ball([0.0272, 0.0262, 0.0222], [0, 0.002, 0]), SKIN, 0.62]];
   const L = [0.066, 0.075, 0.07, 0.055]; for (let i = 0; i < 4; i++) { let x = 0.0255 - i * 0.0165, y = -0.079 + (i === 3 ? 0.008 : i === 0 ? 0.003 : 0), z = 0, a = 0.08 + curl * 0.35; const P: V3[] = [[x, y + 0.02, z]]; for (let k = 0; k < 4; k++) { P.push([x, y, z]); const l = L[i] / 3; y -= Math.cos(a) * l; z -= s * Math.sin(a) * l; a += 0.12 + curl * 0.95; } out.push([pipe(P, 0.0085 - i * 0.0004, 8, 12), SKIN, 0.62], [ball([0.0082, 0.0082, 0.0082], P[4]), SKIN, 0.62]); }
   out.push([pipe([[0.018, -0.018, 0], [0.04, -0.04, -s * 0.008], [0.046, -0.062, -s * (0.012 + curl * 0.012)], [0.043 - curl * 0.012, -0.08, -s * (0.014 + curl * 0.024)]], 0.0098, 8, 14), SKIN, 0.62], [ball([0.0095, 0.0095, 0.0095], [0.043 - curl * 0.012, -0.08, -s * (0.014 + curl * 0.024)]), SKIN, 0.62]); return out;
 }
-const cloth = (l: Loft, from: number, to: number) => new Loft((u, v) => { const p = l.at(u, v), k = Math.max(0, Math.min(1, (to - p[1]) / (to - from))), a = u * Math.PI * 2, w = 1 + k * (0.016 * Math.sin(a * 5 + p[1] * 26) + 0.01 * Math.sin(a * 9 - p[1] * 34 + 1)); return [p[0] * w, p[1] + k * k * 0.005 * Math.sin(a * 3 + 1), p[2] * w]; }, true);
+export const cloth = (l: Loft, from: number, to: number) => new Loft((u, v) => { const p = l.at(u, v), k = Math.max(0, Math.min(1, (to - p[1]) / (to - from))), a = u * Math.PI * 2, w = 1 + k * (0.016 * Math.sin(a * 5 + p[1] * 26) + 0.01 * Math.sin(a * 9 - p[1] * 34 + 1)); return [p[0] * w, p[1] + k * k * 0.005 * Math.sin(a * 3 + 1), p[2] * w]; }, true);
 const torso = (): Part[] => [
   [cloth(tower([[0.868, -0.137, 0.116, -0.006, 0.174, 2.4], [0.88, -0.139, 0.118, -0.006, 0.176, 2.4], [0.94, -0.131, 0.112, -0.005, 0.169, 2.3], [1.03, -0.117, 0.103, -0.005, 0.16, 2.4], [1.14, -0.112, 0.106, -0.004, 0.166, 2.4], [1.25, -0.118, 0.114, -0.004, 0.18, 2.4], [1.325, -0.113, 0.103, -0.004, 0.188, 2.3], [1.365, -0.099, 0.084, -0.006, 0.18, 2.1], [1.395, -0.085, 0.066, -0.009, 0.168, 2], [1.42, -0.076, 0.052, -0.012, 0.124, 2], [1.445, -0.068, 0.043, -0.013, 0.069, 2]]), 0.868, 1.16).mesh(56, 34, false), SHIRT, 0.85],
   [pipe([0, 1, 2, 3, 4, 5, 6, 7].map(k => { const a = k / 8 * Math.PI * 2; return [-0.014 + Math.cos(a) * 0.058, 1.446 - Math.cos(a) * 0.007, Math.sin(a) * 0.0685] as V3; }), 0.0062, 8, 40, true), 0xb98516, 0.85],

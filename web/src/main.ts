@@ -6,7 +6,7 @@ import './systems/hypot';
 import * as THREE from 'three';
 import { AAA, aaaTick, aaaPlain } from './world/aaa'; import { RIDE, eye, onLine } from './entities/rideFlag'; import type { Scooter } from './entities/scooter'; import type { RideRain } from './areas/rideRain';
 import './world/shadowDepth';   // (first: each kind of mesh its own shadow material, before anything is made)
-import { CLEAR, FAST, STREET_DETAIL, detailView, viewUp, QUALITY, saveQuality } from './world/look'; import { skylineHouses } from './world/skyline'; import { cullView, drawNear, drawShown, shadePass } from './world/cull'; import { placeShown } from './world/place'; import { nearFirst, room } from './world/slice'; import { Pace } from './world/pace';
+import { coverAt } from './world/forestTree'; import { CLEAR, FAST, STREET_DETAIL, detailView, viewUp, QUALITY, saveQuality } from './world/look'; import { skylineHouses } from './world/skyline'; import { cullView, drawNear, drawShown, shadePass } from './world/cull'; import { placeShown } from './world/place'; import { nearFirst, room } from './world/slice'; import { Pace } from './world/pace';
 import { loadPanjim, T, pieceKey } from './world/data';
 import { showLoader, loaderStep, loaderBar, hideLoader } from './ui/loader';
 import { buildTerrain, groundShade, buildWater, buildStreams, waterTime, ringFade, satHooks } from './world/terrain';
@@ -220,8 +220,9 @@ async function start() {
     for (const t of treeTrims) t(got.value);
     const far = got.value.userData.far as THREE.Group; got.value.remove(far); for (const m of [...far.children]) farGroup.add(m);
     const due = slicer(2); for (const m of [...got.value.children]) { if (due()) yield; treeGroup.add(m); onTrees?.(m); }
-    for (const c of now) treeHave.add(c);
+    for (const c of now) treeHave.add(c); plantedTo[0] = x; plantedTo[1] = z; plantedTo[2] = r;
   };
+  const plantedTo: [number, number, number] = [0, 0, 0];   // (every tree is in within this many metres of that place)
   const plantNear = (x: number, z: number, r = 760) => { const it = plant(x, z, r); while (!it.next().done); };
   if (tsm) treeTrims.push(o => clearCompound(tsm, o));   // the temple's lawn: no forest on it
   // (the clear look) a compound round every house in Panjim: walls, gates, drives, yards
@@ -233,7 +234,7 @@ async function start() {
   scene.matrixAutoUpdate = false; scene.updateMatrix();   // (the scene itself never moves: else it forces all of the below to update every frame)
   freeze(treeGroup); freeze(terrain); freeze(blds.group); freeze(roads.group);
   // the pieces of Goa round this one, drawn past its edges as the child comes near them (not on a day trip)
-  const nbrs = (d as { away?: string }).away ? null : new Neighbours(d.piece ?? { r: 0, c: 0 }, d.W, d.H, LIGHT, LIGHT || PACE); if (nbrs) { scene.add(nbrs.group); freeze(nbrs.group); }   // (its blocks never move once placed)
+  const nbrs = (d as { away?: string }).away ? null : new Neighbours(d.piece ?? { r: 0, c: 0 }, d.W, d.H, LIGHT, LIGHT || PACE); if (nbrs) { nbrs.home = g; scene.add(nbrs.group); freeze(nbrs.group); }   // (its blocks never move once placed)
   const inPiece = (x: number, z: number) => x >= 0 && z >= 0 && x < d.W * T && z < d.H * T;
   await loaderStep(88, 'Parking the cars, waking up the people…');
 
@@ -591,8 +592,9 @@ async function start() {
   // the full trees' ring: `treeFar` metres, its middle, and where the bottom of the screen meets the ground (the nearest
   // ground in view): the ring runs from there to the child and on past it (in flight the camera trails hundreds of metres
   // behind and above the plane, looking down at it); the far canopies start past the plane, small on screen
-  let ringFar = 0, ringGoal = 0; const foldAt = new THREE.Vector3();
+  let outT = 0, outGoal = 1e9, landIn = 1e9; let ringFar = 0, ringGoal = 0; const foldAt = new THREE.Vector3();
   const treeRing = (treeFar: number) => {
+    if (g.glen?.temple && !g.patch && treeFar && !plane.flying && !above.on && rig.span < 150 && jungleHere(px, pz)) return { bx: px, bz: pz, tcx: px, tcz: pz, treeR: treeFar };   // (round you, whichever way you look: turning the view changes no tree)
     const cam = rig.camera.position; bottomRay.set(0, -0.9, 0.5).unproject(rig.camera).sub(cam).normalize();
     const gyc = groundAt(px, pz), tb = bottomRay.y < -0.03 ? Math.min(3000, (cam.y - gyc) / -bottomRay.y) : 0;
     const bx = cam.x + bottomRay.x * tb, bz = cam.z + bottomRay.z * tb, half = hyp(px - bx, pz - bz) / 2;
@@ -1259,6 +1261,7 @@ async function start() {
     if (day.dark > 0.5 && moon.up > 0) { const md = moon.dir; sun.position.set(px + md.x * 260, py + Math.max(0.6, md.y) * 260, pz + md.z * 260); }   // at night the light is the moon's, from where it is
     look.setMoon(moon.dir, moon.sun, moon.lit, day.dark);
     { const mu = moonUniforms; mu.uMoon.value.set(moon.dir.x, moon.dir.y, moon.dir.z, moon.lit * moon.up * Math.max(0, day.dark * 1.6 - 0.6) * (1 - day.wet)); mu.uMoonT.value += dt; }   // its path on the water: only at night
+    { const cp = rig.camera.position, want = g.glen && !g.patch && !above.on && !plane.flying ? coverAt(cp.x, cp.z) * Math.max(0, Math.min(1, (13 - (cp.y - g.groundAt(cp.x, cp.z))) / 5)) : 0; look.underTrees += (want - look.underTrees) * Math.min(1, dt * 1.6); }
     farTrees.grey.value = g.glen && !g.patch ? look.upland : 0;
     if (look.upland > 0) { const k = look.upland * (1 - day.dark); sun.intensity *= 1 - 0.62 * k; hemi.intensity *= 1 + (g.glen ? 3.2 : 1.75) * k; }   // round Dudhsagar the soft light of the monsoon's cloud, as in every photograph of it running full
     look.upland = !plane.flying && g.wild ? g.glen && !g.patch ? g.glen.mood(px, pz) : g.wild.jungle(px, pz) : 0; look.setSun(new THREE.Vector3(Math.cos(sa), Math.sin(sa) * 0.9 + (day.dark > 0.5 ? -0.4 : 0), 0.3).normalize(), day.dark);   // the sky follows the sun (the new look)
@@ -1274,7 +1277,7 @@ async function start() {
     const fog = scene.fog as THREE.Fog; fog.near = Math.max(260, camD * 1.5) * (NEW_LOOK ? 1.6 : 1);
     let cullFar = (Math.max(900, camD * 4.5) * (NEW_LOOK ? 1.4 : 1) + 150) * (LIGHT ? 0.72 : 1);   // the town is drawn out to here (phones: less far)
     if (plane.flying && plane.above > 350) cullFar = Math.min(cullFar, plane.above > 500 ? 80 : LIGHT ? 1400 : 2600);   // high up the overview shows the ground: less 3D under the plane, and above 500 m only the plane itself
-    const vale = g.glen && !g.patch && !plane.flying && !above.on ? g.glen.clearing(px, pz) : 0; if (vale > 0) { cullFar = Math.max(cullFar, cullFar + ((LIGHT ? 1350 : 1800) - cullFar) * vale); rig.camera.far = Math.max(rig.camera.far, cullFar + 500); rig.camera.updateProjectionMatrix(); }   // (from the Tambdi Surla temple the hills behind are seen, their forest with them: the far land starts only 1.4 km off down in a valley)
+    const vale = g.glen && !g.patch && !plane.flying && !above.on ? g.glen.clearing(px, pz) : 0; if (vale > 0) { cullFar = Math.max(cullFar, cullFar + ((LIGHT ? 1350 : 2400) - cullFar) * vale); rig.camera.far = Math.max(rig.camera.far, cullFar + 500); rig.camera.updateProjectionMatrix(); }   // (from the Tambdi Surla temple the hills behind are seen, their forest with them: the far land starts only 1.4 km off down in a valley)
     if (above.on) { cullFar = Math.min(cullFar, camRaw * 1.5 + 300); fog.near = camRaw * 2; }   // looking down on the town: only what the screen shows
     if (plane.flying) fog.near = Math.max(fog.near, camRaw * 1.2);   // high up: the haze starts further out, so the taluka shows
     fog.far = horizon ? 2 * Math.max(cullFar, camRaw * 4) - fog.near : cullFar - 150;
@@ -1290,7 +1293,7 @@ async function start() {
     }
     if (g.glen?.temple && !g.patch) hillWood.value = [g.glen.temple.x, g.glen.temple.z, plane.flying ? 0 : g.glen.clearing(px, pz), 9000];
     hills?.update(waterTime.value, px, pz, Math.max(0.05, (1 - 0.93 * day.dark) * (1 - 0.3 * look.wet)));
-    if (horizon) { lightHorizon(horizon, day.dark, look.dusk, (0.65 + moon.light) / 1.1, look.wet); look.setClip(px, pz, cullFar); ringFade.value.set(px, pz, cullFar); }
+    if (horizon) { lightHorizon(horizon, day.dark, look.dusk, (0.65 + moon.light) / 1.1, look.wet); look.setClip(px, pz, cullFar); { const soft = !!g.glen?.temple && !g.patch && !plane.flying && !above.on, r0 = ringFade.value.z; let to = cullFar; if (soft) { const c = (terrain.userData.lazy as LazyChunks).clearTo(px, pz, cullFar); if (c < cullFar) to = Math.max(300, c - 170); if (r0 > 0) to = r0 + Math.max(-dt * 900, Math.min(dt * 330, to - r0)); } ringFade.value.set(px, pz, to); landIn = Math.min(to, nbrs?.rings(px, pz, cullFar, dt, soft) ?? to); } }
     let near = '', nd = 1e9;
     for (const p of places) { const dd = hyp(p.X - px, p.Z - pz); if (dd < nd) { nd = dd; near = p.n; } }
     if (!above.on) map.reveal(px, pz, plane.flying ? 30 : 12); map.route = places2.target ? places2.path : [];
@@ -1314,6 +1317,10 @@ async function start() {
     // the full trees' ring goes with the view every frame, and the trees between the camera and you fold away softly (three
     // times a second, with the squares below, whole rows of trees came and went in steps)
     ringFar = !ringFar || !ringGoal ? ringGoal : ringFar + Math.max(-dt * 150, Math.min(dt * 150, ringGoal - ringFar));   // (another size of ring, in and out of the jungle, comes gently)
+    if (g.glen?.temple && !g.patch) {   // the forest round Tambdi Surla: its far crowns only as far out as the land and its trees are all there, and from there they grow in, tree by tree
+      if ((outT -= dt) <= 0) { outT = 0.25; const far = Math.min(cullFar, 2300), [ax, az, ar] = plantedTo; outGoal = plane.flying || above.on ? 1e9 : Math.min(far, ar === Infinity ? far : Math.max(0, ar - 170 - hyp(ax - px, az - pz)), (terrain.userData.lazy as LazyChunks).clearTo(px, pz, far), nbrs?.clearTo(px, pz, far) ?? far); }
+      const o = farTrees.out.value; o.x = px; o.y = pz; if (outGoal > 1e8) o.z = 1e9; else { if (o.z > 1e8) o.z = outGoal; o.z += Math.max(-dt * 700, Math.min(dt * 240, outGoal - o.z)); if (o.z < 1e8 && landIn < 1e8) { const k = Math.max(0, Math.min(1, (landIn / cullFar - 0.75) / 0.25)); o.z = Math.min(o.z, landIn * (0.74 + 0.22 * k)); } }   // (and never past the ground they stand on, which dissolves in ahead of them)
+    }
     { const { tcx, tcz, treeR } = treeRing(ringFar); farTrees.eye.value.set(tcx, tcz); farTrees.near.value = treeR;
       const fold = !plane.flying && rig.span < 260 && jungleHere(px, pz) ? 1 : 0, f = farTrees.fold; f.value += Math.max(-dt * 1.5, Math.min(dt * 1.5, fold - f.value));
       if (f.value > 0) farTrees.clear.value = rig.camera.position.distanceTo(foldAt.set(px, g.groundAt(px, pz), pz)); }

@@ -22,7 +22,7 @@ col=mix(col,lin(0xb1664a),.35*g3(no,[.012,.012,.012])); col=mix(col,lin(0xad6350
 col=mix(col,lin(0x8a5338),.40*both([.075,.008,.028],[.02,.0065,.017]))               # the lids
 col=mix(col,lin(0x7e4a33),np.clip(hol*2.2,0,.55))
 for ids,tg in ((lipU,'mouth-upperlip-volume-incr'),(lipL,'mouth-lowerlip-volume-incr')):
-    i,d=target(tg); w=np.zeros(len(P)); w[i]=np.linalg.norm(d,axis=1); w/=w.max(); col=mix(col,lin(0x91533f if ids is lipU else 0xa2624c),.8*ss((w-LIPT[0])/(LIPT[1]-LIPT[0]))) if (LIPT:=(.12,.45)) else 0; rough[w>.3]=.45
+    i,d=target(tg); w=np.zeros(len(P)); w[i]=np.linalg.norm(d,axis=1); w/=w.max(); col=mix(col,lin((0x8f4c40 if ids is lipU else 0xa35a4e) if WOMAN else 0x91533f if ids is lipU else 0xa2624c),(.85 if WOMAN else .8)*ss((w-LIPT[0])/(LIPT[1]-LIPT[0]))) if (LIPT:=(.26,.50) if WOMAN else (.12,.45)) else 0; rough[w>.3]=.45
 rim=wall.copy(); u_=np.zeros(len(P),bool); u_[f[seen[f].any(1)].ravel()]=True; rim&=u_; col[rim]=lin(0x5a2f24); print('lip line',rim.sum())
 # --- the hairline, by the angle round from the front
 C=np.array([-.004,.018,0]); az=np.degrees(np.arctan2(np.abs(P[:,2]),P[:,0]-C[0]))
@@ -32,8 +32,10 @@ d=P[:,1]-hl(az); sk=np.arange(len(P)); onhead=(P[:,1]>-.09)
 ear=np.zeros(len(P),bool); ear[np.unique(f[(np.abs(V0[f].mean(1)[:,0])>.80)&(V0[f].mean(1)[:,1]<7.29)&(V0[f].mean(1)[:,1]>6.6)&(V0[f].mean(1)[:,2]<.6)&(V0[f].mean(1)[:,2]>-.45)])]=True
 # the sides and back are clippered: skin at the ears and nape, darkening upwards to the top
 lo=np.interp(az,[60,85,115,150,180],[-.006,.000,-.012,-.044,-.050]); hi=np.interp(az,[60,85,115,150,180],[.044,.040,.038,.022,.016]); fade=ss((P[:,1]-lo)/(hi-lo))**1.15
+if WOMAN: fade=np.ones(len(P))   # (her hair is long: no clippered sides)
 col=mix(col,HAIR,np.where(ear,0,np.where(az>44,.95*np.minimum(ss((d+.003)/.009),fade),.92*ss((d+.001)/.008))))
 Fb=F[~(P[F][...,1]>.098).all(1)]
+if WOMAN: Fb=BOY['Fb']
 T=tri(Fb); allP=[P];allC=[col];allR=[rough];allT=[T]; n=len(P)
 def more(p,c,t,r=.6):
     global n
@@ -42,7 +44,9 @@ def grid(p,c,r=.8):
     p=np.asarray(p);a,b=p.shape[:2]; i=np.arange(a*b).reshape(a,b); q=np.stack([i[:-1,:-1],i[1:,:-1],i[1:,1:],i[:-1,1:]],-1).reshape(-1,4); return p.reshape(-1,3),np.asarray(c).reshape(-1,3),tri(q),r
 # --- eyes
 for g in ('helper-l-eye','helper-r-eye'):
-    e=P[np.unique(np.array(G[g]))]; ce=(e.min(0)+e.max(0))/2; R=(e.max(0)-e.min(0))[1:].mean()/2; s=np.sign(ce[2]); fwd=np.array([1,-.02,s*.03]); fwd/=np.linalg.norm(fwd); up=np.array([0,1,0.]); side=np.cross(fwd,up); side/=np.linalg.norm(side); up=np.cross(side,fwd)
+    e=P[np.unique(np.array(G[g]))]; ce=(e.min(0)+e.max(0))/2; R=(e.max(0)-e.min(0))[1:].mean()/2; s=np.sign(ce[2]); fwd=np.array([1,-.02,s*.03])
+    if WOMAN: q_=np.linalg.norm(P-ce,axis=1); col[:]=mix(col,lin(0x20130f),np.where(q_<R*1.02,.75,0)*ss((P[:,0]-ce[0])/.004)*(P[:,1]>ce[1]+.0015)); col[:]=mix(col,lin(0x7a4636),.35*np.exp(-((q_-R*1.22)/(R*.12))**2)*(P[:,1]>ce[1]))   # kajal along the lids
+    fwd/=np.linalg.norm(fwd); up=np.array([0,1,0.]); side=np.cross(fwd,up); side/=np.linalg.norm(side); up=np.cross(side,fwd)
     rings=[(0,0x070504),(11.5,0x070504),(12.5,0x5f3820),(22,0x74472a),(29,0x432615),(34,0x1c100a),(36,0xb8aca2),(40,0xe8e0d6),(60,0xe6dbd0),(86,0xc9a898)]; J=20; p=[];cc=[];t=[]
     for k,(a,h) in enumerate(rings):
         a=np.radians(a)
@@ -52,13 +56,14 @@ for g in ('helper-l-eye','helper-r-eye'):
     more(p,np.array(cc),t,.12)
     a=ce+R*1.0*fwd; hc=a+.0036*up+.0030*side; ring=[hc+.0014*(np.cos(q)*side+np.sin(q)*up)-.0003*fwd for q in np.linspace(0,2*np.pi,8,endpoint=False)]; more([hc]+ring,lin(0xffffff),[[0,1+j,1+(j+1)%8] for j in range(8)],.1)
     # lashes: the upper ones, kept short, as a dark edge to the lid
-    for nm,k in ((g.replace('-eye','-eyelashes-2'),.42),(g.replace('-eye','-eyelashes-1'),.12)):
+    for nm,k in ((g.replace('-eye','-eyelashes-2'),.62 if WOMAN else .42),(g.replace('-eye','-eyelashes-1'),.12)):
         qs=np.array(G[nm]); u=np.unique(qs); X=P.copy(); dist=np.linalg.norm(P[u]-ce,axis=1); root=u[dist<np.percentile(dist,52)]; tr=cKDTree(P[root]); dd,ii=tr.query(P[u]); X[u]=P[root][ii]+(P[u]-P[root][ii])*k+(P[u]-ce)/np.linalg.norm(P[u]-ce,axis=1)[:,None]*.0002
         r_=np.full(len(V0),-1); r_[u]=np.arange(len(u)); more(X[u],lin(0x1d130e if k>.2 else 0x6b4231),r_[tri(qs)],.7)
 # --- brows, fading into the skin at their edges
 fr=(P[:,0]>.03)&np.isin(sk,np.unique(F)); X_=LinearNDInterpolator(P[fr][:,[1,2]],P[fr][:,0]); 
 for s in (1,-1):
     u=np.linspace(0,1,17); zc=.0115+u*.0365; yc=np.interp(u,[0,.2,.62,1],[.0190,.0200,.0235,.0172]); yc=np.convolve(np.pad(yc,2,mode='edge'),[.1,.2,.4,.2,.1],'valid'); h=np.interp(u,[0,.1,.5,.8,1],[.0032,.0042,.0037,.0024,.0006])
+    if WOMAN: h=h*.60; yc=yc+.0022+np.interp(u,[0,.3,.66,1],[-.0004,.0008,.0014,-.0004]); zc=.0125+u*.0365
     gp=[];gc=[]
     for v,k in ((-1.35,.12),(-.7,.8),(0,.97),(.65,.85),(1.35,.12)):
         y=yc+v*h; z=s*(zc+v*h*.25); w=k*ss((u+.03)/.2)*np.interp(u,[.85,1],[1,.5])*(.88+.12*np.sin(u*46+v*2)); x=X_(y,z)-.0005+.0016*w; gp.append(np.stack([x,y,z],1)); under=col[cKDTree(P[fr]).query(gp[-1])[1]] if 0 else col[np.where(fr)[0][cKDTree(P[fr]).query(gp[-1])[1]]]; gc.append(mix(under,lin(0x23170f),w))

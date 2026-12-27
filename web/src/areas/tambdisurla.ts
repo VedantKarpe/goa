@@ -9,7 +9,7 @@ import type { AreaContext, AreaInstance } from './types';
 import type { Cast } from '../entities/cast';
 import { tambdiSurlaAt, templeModel, inCompound, onWay, TS_AXIS, TS_GATE } from './tambdiSurlaSpot';
 import { loadModel } from '../world/models';
-import { shrubGeo, leafCards, SMALL_LEAVES } from '../world/trees';
+import { floorPlant, forestMaterial } from '../world/forestTree';
 import { stream } from './tambdiStream';
 import { pathIn } from './tambdiPath';
 import { LIGHT } from '../world/look';
@@ -51,6 +51,54 @@ function stone(): THREE.Material {
   m.customProgramCacheKey = () => 'tambdi-temple'; return m;
 }
 
+/** The mown lawn: greens that differ from patch to patch, drier where the sun lies longest, blades close to, dead leaves
+ *  here and there. Its little tufts (instances) are coloured by the same patches. */
+function turf(): THREE.Material {
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  m.onBeforeCompile = sh => {
+    sh.vertexShader = 'varying vec3 vTp; varying float vTip;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      vTp = position; vTip = 0.0;
+      #ifdef USE_INSTANCING
+        vTp = (instanceMatrix * vec4(position, 1.0)).xyz; vTip = position.y;
+      #endif`);
+    sh.fragmentShader = 'varying vec3 vTp; varying float vTip;\n' + NOISE + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      { vec2 q = vTp.xz; float px = length(fwidth(q)), nr = 1.0 - smoothstep(0.010, 0.05, px), md = 1.0 - smoothstep(0.05, 0.35, px);
+        float a = tn(q * 0.16), b = tn(q * 0.55 + 7.0), c = tn(q * 2.1 + 3.0), e = tn(q * 7.0);
+        vec3 g = mix(vec3(0.084, 0.158, 0.020), vec3(0.142, 0.206, 0.030), smoothstep(0.25, 0.75, a * 0.6 + b * 0.4));
+        g = mix(g, vec3(0.225, 0.205, 0.062), smoothstep(0.56, 0.80, b * 0.55 + c * 0.45) * 0.55);                 // drier
+        g = mix(g, vec3(0.052, 0.112, 0.018), smoothstep(0.60, 0.78, tn(q * 0.9 + 60.0) * 0.6 + c * 0.4) * 0.6);   // clover and moss
+        g *= 1.0 + md * 0.55 * (e - 0.5) + md * 0.35 * (c - 0.5);
+        #ifndef USE_INSTANCING
+          float bl = tn(vec2(q.x * 95.0 + c * 6.0, q.y * 38.0)) * 0.55 + tn(vec2(q.x * 40.0, q.y * 110.0 + b * 6.0)) * 0.45; g *= 1.0 + nr * 1.5 * (bl - 0.5);
+          vec2 i = floor(q * 2.6), f = fract(q * 2.6) - 0.5; float h = th(i + 11.0); f -= (vec2(th(i + 3.0), th(i + 5.0)) - 0.5) * 0.6; float an = h * 40.0; f = vec2(f.x * cos(an) - f.y * sin(an), f.x * sin(an) + f.y * cos(an));
+          g = mix(g, mix(vec3(0.17, 0.085, 0.030), vec3(0.24, 0.17, 0.055), fract(h * 7.0)), step(0.80, h) * (1.0 - smoothstep(0.7, 1.0, length(f * vec2(7.0, 15.0)))) * md);   // a dead leaf
+        #else
+          g *= 0.62 + 9.0 * vTip;
+        #endif
+        diffuseColor.rgb = g; }`);
+  };
+  m.customProgramCacheKey = () => 'tambdi-turf'; return m;
+}
+
+/** The hedge's clipped face: small leaves lying every way, dark between them. */
+function clipped(): THREE.Material {
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true });
+  m.onBeforeCompile = sh => {
+    sh.vertexShader = 'varying vec3 vTp; varying vec3 vTn;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vTp = position; vTn = normal;');
+    sh.fragmentShader = 'varying vec3 vTp; varying vec3 vTn;\n' + NOISE + `vec3 leaves(vec2 p) { vec2 i = floor(p), f = fract(p); float best = -9.0; vec3 o = vec3(0.0);
+      for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 g = vec2(x, y); float n = th(i + g + 31.0), an = n * 6.283; vec2 r = f - g - 0.2 - 0.6 * vec2(th(i + g), th(i + g + 57.0)); r = vec2(r.x * cos(an) + r.y * sin(an), r.y * cos(an) - r.x * sin(an)); float d = 1.0 - length(r * vec2(1.05, 2.1)), k = step(0.0, d) * (0.3 + n); if (k > best) { best = k; o = vec3(max(d, 0.0), n, an); } } return o; }
+    ` + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      vec3 lf; float hk; {
+        vec3 n = abs(normalize(vTn)); vec2 q = n.y > max(n.x, n.z) ? vTp.xz : n.x > n.z ? vTp.zy : vTp.xy; float px = length(fwidth(vTp)); hk = 1.0 - smoothstep(0.006, 0.03, px); float md = 1.0 - smoothstep(0.03, 0.2, px);
+        lf = leaves(q * 26.0); float gap = smoothstep(0.02, 0.22, lf.x);
+        diffuseColor.rgb *= (0.80 + 0.45 * tn(q * 0.7 + vTp.xz * 0.3)) * (1.0 + md * 0.75 * (tn(q * 8.0) - 0.5));
+        diffuseColor.rgb *= mix(0.88, mix(0.20, 0.72 + 0.75 * lf.y, gap), hk);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.115, 0.075, 0.030), smoothstep(0.70, 0.86, tn(q * 2.3 + 20.0)) * 0.5); }`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      normal = normalize(normal + (viewMatrix * vec4(cos(lf.z), 0.35, sin(lf.z), 0.0)).xyz * hk * 0.65);`);
+  };
+  m.customProgramCacheKey = () => 'tambdi-hedge'; return m;
+}
+
 /** Clipped leaves: a hedge's or a lawn's fine mottling, close to. */
 function leafy(size: number, deep: number, key: string): THREE.Material {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true });
@@ -78,12 +126,6 @@ function bush(r: number, n: number, leaf: [number, number], cols: number[], seed
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); return g;
 }
 
-/** A bush's colours, with small leaves cut out of its big sprays. */
-export function smallLeaved(): THREE.MeshLambertMaterial {
-  const m = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-  m.onBeforeCompile = sh => { sh.vertexShader = 'varying vec3 vHp; attribute vec2 aCard; varying vec2 vCard;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vHp = position; vCard = aCard;'); sh.fragmentShader = 'varying vec3 vHp; varying vec2 vCard;\n' + SMALL_LEAVES + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n if (smallLeaves(vHp * 8.0, vCard, 1.0, 0.25, diffuseColor.rgb)) discard;'); };
-  m.customProgramCacheKey = () => 'tambdi-bush'; return m;
-}
 
 export function build(ctx: AreaContext): AreaInstance {
   const group = new THREE.Group(); group.name = 'tambdi surla';
@@ -114,7 +156,13 @@ export function build(ctx: AreaContext): AreaInstance {
       pos.push(x, h(x, z), z, x, h(x, z + S), z + S, x + S, h(x + S, z + S), z + S, x, h(x, z), z, x + S, h(x + S, z + S), z + S, x + S, h(x + S, z), z);
     }
     const lawn = new THREE.BufferGeometry(); lawn.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); lawn.computeVertexNormals();
-    const mesh = new THREE.Mesh(painted(lawn, 0x6e923a), leafy(26, 0.5, 'lawn')); mesh.name = 'lawn'; mesh.receiveShadow = true; group.add(mesh);
+    const grass = turf(), mesh = new THREE.Mesh(painted(lawn, 0xffffff), grass); mesh.name = 'lawn'; mesh.receiveShadow = true; group.add(mesh);
+    // short blades standing out of it: tufts of a few, thicker in some places than in others
+    const B: number[] = [], N: number[] = [], C: number[] = []; for (let k = 0; k < 9; k++) { const a = hsh(k * 3.3) * 6.283, r = 0.11 * Math.sqrt(hsh(k * 5.7)), x = Math.cos(k * 2.4) * r, z = Math.sin(k * 2.4) * r, h2 = 0.045 + 0.045 * hsh(k * 7.9), w = 0.0055, lx = (hsh(k * 2.9) - 0.5) * 0.06, lz = (hsh(k * 4.1) - 0.5) * 0.06; B.push(x - Math.cos(a) * w, 0, z - Math.sin(a) * w, x + Math.cos(a) * w, 0, z + Math.sin(a) * w, x + lx, h2, z + lz); for (let q = 0; q < 3; q++) { N.push(0, 1, 0); C.push(1, 1, 1); } }
+    const tuft = new THREE.BufferGeometry(); tuft.setAttribute('position', new THREE.Float32BufferAttribute(B, 3)); tuft.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); tuft.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
+    const spots: [number, number, number][] = [], many = LIGHT ? 5000 : 17000; for (let k = 0; k < many; k++) { const x = Math.min(...xs) + (Math.max(...xs) - Math.min(...xs)) * hsh(k * 1.137), z = Math.min(...zs) + (Math.max(...zs) - Math.min(...zs)) * hsh(k * 2.719 + 4), dx = x - at.x, dz = z - at.z, u = dx * ca - dz * sa, v = -dx * sa - dz * ca; if (inCompound(at, x, z, -1.2) && !(u > -11.4 && u < 12.1 && Math.abs(v) < 7.9)) spots.push([x, z, k]); }
+    const im = new THREE.InstancedMesh(tuft, grass, spots.length), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0); spots.forEach(([x, z, k], j) => { const s = 0.7 + 0.8 * hsh(k * 3.9); im.setMatrixAt(j, M.compose(new THREE.Vector3(x, g.heightAt(x, z) + 0.045, z), Q.setFromAxisAngle(up, hsh(k * 5.1) * 6.283), new THREE.Vector3(s * 1.3, s, s * 1.3))); });
+    im.name = 'grass tufts'; im.receiveShadow = true; im.computeBoundingSphere(); group.add(im);
   }
   // the railing: grey granite posts with rounded heads every 2.6 m, dark iron bars between, round the compound (the gate left open)
   const pts = at.compound;
@@ -147,8 +195,8 @@ export function build(ctx: AreaContext): AreaInstance {
 
   // the clipped hedges round the paving, their tops rolling like a slow wave, open at the hall's three entrances
   {
-    const P: number[] = [], C: number[] = [], I: number[] = [], sprig: number[] = [], sprigC: number[] = [], top = new THREE.Color(0x8d9e33), side = new THREE.Color(0x3d5c1d), foot = new THREE.Color(0x1c2c10), c = new THREE.Color();
-    const K = 9;   // points across: up one side, over, down the other
+    const P: number[] = [], C: number[] = [], I: number[] = [], sprig: number[] = [], sprigC: number[] = [], top = new THREE.Color(0x7c8a36), side = new THREE.Color(0x4d612a), foot = new THREE.Color(0x222c12), c = new THREE.Color();
+    const K = 13;   // points across: up one side, over, down the other
     const hedge = (...at2: [number, number][]) => {
       // along the line in steps of 0.3 m, its corners rounded off
       const line: [number, number][] = []; for (let i = 0; i + 1 < at2.length; i++) { const [a, b] = [at2[i], at2[i + 1]], n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.3)); for (let k = i ? 1 : 0; k <= n; k++) line.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]); }
@@ -156,11 +204,11 @@ export function build(ctx: AreaContext): AreaInstance {
       const base = P.length / 3, N = line.length;
       line.forEach(([u, v], i) => {
         const a = line[Math.max(0, i - 1)], b = line[Math.min(N - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nu = -(b[1] - a[1]) / l, nv = (b[0] - a[0]) / l, e = Math.min(1, 0.35 + Math.min(i, N - 1 - i) * 0.33);
-        const s = u * 1.0 + v * 1.7, high = (0.70 + 0.09 * Math.sin(s * 1.15) + 0.05 * Math.sin(s * 2.7 + 1)) * (0.6 + 0.4 * e), wide = (0.50 + 0.05 * Math.sin(s * 1.9 + 2)) * e;
+        const s = u * 1.0 + v * 1.7, high = 0.80 + 0.075 * Math.sin(s * 0.95) + 0.035 * Math.sin(s * 2.3 + 1), wide = (0.47 + 0.035 * Math.sin(s * 1.5 + 2)) * (0.82 + 0.18 * e) * (i && i < N - 1 ? 1 : 0.05);   // (cut square: flat sides, a flat top that rolls, soft corners)
         for (let k = 0; k < K; k++) {
-          const t = Math.PI * k / (K - 1), x = Math.cos(t), y = Math.sin(t), X = Math.sign(x) * Math.pow(Math.abs(x), 0.62) * wide * (0.9 + 0.1 * y), Y = Math.pow(y, 0.62) * high, j = (hsh(i * 7.1 + k * 3.7 + u) - 0.5) * 0.05;
+          const [X0, Y0] = [[1, 0], [1.01, 0.3], [1.02, 0.62], [1, 0.86], [0.93, 0.955], [0.62, 1], [0, 1.012], [-0.62, 1], [-0.93, 0.955], [-1, 0.86], [-1.02, 0.62], [-1.01, 0.3], [-1, 0]][k], X = X0 * wide, Y = Y0 * high, j = (hsh(i * 7.1 + k * 3.7 + u) - 0.5) * 0.045;
           const w = W(u + nu * (X + j), v + nv * (X + j)); P.push(w.x, g.heightAt(w.x, w.z) - 0.05 + Y + j, w.z);
-          c.copy(foot).lerp(side, Math.min(1, Y / 0.35)).lerp(top, Math.pow(Y / high, 3) * 0.95); C.push(c.r, c.g, c.b);
+          c.copy(foot).lerp(side, Math.min(1, Y / 0.4)).lerp(top, Math.pow(Math.min(1, Y / high), 5) * 0.9); C.push(c.r, c.g, c.b);
           if (i && k) { const q = base + i * K + k; I.push(q - K - 1, q - K, q - 1, q - 1, q - K, q); }
         }
       });
@@ -169,23 +217,29 @@ export function build(ctx: AreaContext): AreaInstance {
     hedge([O0, -V], [U0, -V], [U0, V], [O0, V]);
     hedge([O1, -V], [U1, -V], [U1, -1.4]); hedge([U1, 1.4], [U1, V], [O1, V]);
     const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); geo.setIndex(I); geo.computeVertexNormals();
-    { const n = geo.attributes.normal, mid = P.length / 3 >> 1; if (n.getY(mid - mid % K + 4) < 0) { for (let i = 0; i < I.length; i += 3) [I[i + 1], I[i + 2]] = [I[i + 2], I[i + 1]]; geo.setIndex(I); geo.computeVertexNormals(); } }
+    { const n = geo.attributes.normal, mid = P.length / 3 >> 1; if (n.getY(mid - mid % K + 6) < 0) { for (let i = 0; i < I.length; i += 3) [I[i + 1], I[i + 2]] = [I[i + 2], I[i + 1]]; geo.setIndex(I); geo.computeVertexNormals(); } }
     // little shoots standing out of the clipped face, so its edge is leaves and not a line
-    const n = geo.attributes.normal, many = Math.round(P.length / 3 * (LIGHT ? 2.5 : 5)), sN: number[] = [];
+    const n = geo.attributes.normal, many = Math.round(P.length / 3 * (LIGHT ? 4 : 11)), sN: number[] = [];
     for (let i = 0; i < many; i++) {
       const t = Math.floor(hsh(i * 1.7) * (I.length / 3)) * 3, a = I[t] * 3, b = I[t + 1] * 3, d = I[t + 2] * 3; let r1 = hsh(i * 2.3 + 1), r2 = hsh(i * 3.1 + 2); if (r1 + r2 > 1) { r1 = 1 - r1; r2 = 1 - r2; }
       const f = (q: ArrayLike<number>, k: number) => q[a + k] + (q[b + k] - q[a + k]) * r1 + (q[d + k] - q[a + k]) * r2, ns = n.array;
-      const p = [f(P, 0), f(P, 1), f(P, 2)], m = [f(ns, 0), f(ns, 1), f(ns, 2)], col = [f(C, 0), f(C, 1), f(C, 2)], l = 0.045 + 0.055 * hsh(i * 5.3), an = hsh(i * 7.7) * 6.28, sx = Math.cos(an) * 0.028, sz = Math.sin(an) * 0.028, lx = (hsh(i * 9.1) - 0.5) * l, lz = (hsh(i * 8.3) - 0.5) * l, v = 0.75 + 0.75 * hsh(i * 4.9);
-      sprig.push(p[0] - sx, p[1] - 0.01, p[2] - sz, p[0] + sx, p[1] - 0.01, p[2] + sz, p[0] + m[0] * l + lx, p[1] + m[1] * l + 0.03, p[2] + m[2] * l + lz);
+      const p = [f(P, 0), f(P, 1), f(P, 2)], m = [f(ns, 0), f(ns, 1), f(ns, 2)], col = [f(C, 0), f(C, 1), f(C, 2)], l = 0.028 + 0.04 * hsh(i * 5.3), an = hsh(i * 7.7) * 6.28, sx = Math.cos(an) * 0.013, sz = Math.sin(an) * 0.013, lx = (hsh(i * 9.1) - 0.5) * l, lz = (hsh(i * 8.3) - 0.5) * l, v = 0.6 + 0.75 * hsh(i * 4.9);
+      sprig.push(p[0] - sx, p[1] - 0.01, p[2] - sz, p[0] + sx, p[1] - 0.01, p[2] + sz, p[0] + m[0] * l + lx, p[1] + m[1] * l * 0.8 + 0.012, p[2] + m[2] * l + lz);
       for (let k = 0; k < 3; k++) { sprigC.push(col[0] * v, col[1] * v, col[2] * v); sN.push(m[0], m[1] + 0.2, m[2]); }
     }
-    const hm = new THREE.Mesh(geo, leafy(30, 0.95, 'hedge')); hm.name = 'hedge'; hm.castShadow = hm.receiveShadow = true; group.add(hm);
+    // a strip of bare red earth along both feet of the hedge, where the grass is cut away
+    {
+      const E: number[] = [], strip = (u0: number, v0: number, u1: number, v1: number) => { const n = Math.ceil(Math.hypot(u1 - u0, v1 - v0) / 0.8), du = (u1 - u0) / n, dv = (v1 - v0) / n, l = Math.hypot(du, dv), nu = -dv / l, nv = du / l, q = (i: number, s: number) => { const wd = 0.72 + 0.09 * Math.sin((u0 + v0 + i) * 1.7 + s * 2), w2 = W(u0 + du * i + nu * s * wd, v0 + dv * i + nv * s * wd); return [w2.x, g.heightAt(w2.x, w2.z) + 0.085, w2.z]; }; for (let i = 0; i < n; i++) E.push(...q(i, -1), ...q(i + 1, 1), ...q(i + 1, -1), ...q(i, -1), ...q(i, 1), ...q(i + 1, 1)); };
+      strip(U0 - 0.6, -V, O0 + 0.2, -V); strip(U0 - 0.6, V, O0 + 0.2, V); strip(U0, -V, U0, V); strip(O1 - 0.2, -V, U1 + 0.6, -V); strip(O1 - 0.2, V, U1 + 0.6, V); strip(U1, -V, U1, -1.3); strip(U1, 1.3, U1, V);
+      const eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.Float32BufferAttribute(E, 3)); eg.setAttribute('normal', new THREE.Float32BufferAttribute(E.map((_, i) => i % 3 === 1 ? 1 : 0), 3)); const em = leafy(22, 0.6, 'soil'); em.side = THREE.DoubleSide; const earth = new THREE.Mesh(painted(eg, 0x4b4439), em); earth.name = 'earth by the hedge'; earth.receiveShadow = true; group.add(earth);
+    }
+    const hm = new THREE.Mesh(geo, clipped()); hm.name = 'hedge'; hm.castShadow = hm.receiveShadow = true; group.add(hm);
     const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(sprig, 3)); sg.setAttribute('normal', new THREE.Float32BufferAttribute(sN, 3)); sg.setAttribute('color', new THREE.Float32BufferAttribute(sprigC, 3));
     const sm = new THREE.Mesh(sg, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })); sm.name = 'hedge shoots'; sm.receiveShadow = true; group.add(sm);
   }
   // red crotons and flowering shrubs by the hedges, and red leaves round the hero stones
   {
-    const q = LIGHT ? 0.5 : 1, w = LIGHT ? 1.4 : 1, kinds = [bush(0.62, 900 * q, [0.19 * w, 0.034 * w], [0x8c3324, 0x74271f, 0xa8502c, 0x5a2a20, 0x6b5a28], 3), bush(0.55, 700 * q, [0.14 * w, 0.03 * w], [0x4c7030, 0x5c8038, 0x3d5c28, 0x4c7030, 0x5c8038, 0x4c7030, 0xd8a028], 7), bush(0.36, 260 * q, [0.16 * w, 0.035 * w], [0x6a2430, 0x7e3040, 0x4e1c26], 11)];
+    const q = LIGHT ? 0.5 : 1, w = LIGHT ? 1.4 : 1, kinds = [bush(0.62, 2400 * q, [0.075 * w, 0.024 * w], [0x74301f, 0x5a241a, 0x8a4528, 0x46231a, 0x5c4c22, 0x6e2a1e, 0x3f4a20], 3), bush(0.55, 1300 * q, [0.09 * w, 0.02 * w], [0x4c7030, 0x5c8038, 0x3d5c28, 0x4c7030, 0x5c8038, 0x4c7030, 0xd8a028], 7), bush(0.36, 260 * q, [0.16 * w, 0.035 * w], [0x6a2430, 0x7e3040, 0x4e1c26], 11)];
     const spots: [number, number, number, number][] = [[11.9, -8.2, 0, 1.15], [13.1, -7.4, 0, 0.8], [11.8, 7.7, 0, 1.1], [-11.2, 7.9, 1, 1.1], [12.3, 3.2, 1, 0.9], [12.4, -3.6, 1, 0.8], [2.9, -7.9, 1, 0.8], [0.3, 7.9, 1, 0.9], [14.4, 5.6, 0, 0.9]];
     for (let k = 0; k < 13; k++) { const a = k / 13 * 6.283, r = 1.95; if (Math.abs(Math.sin(a)) < 0.3) continue; spots.push([BED[0] + Math.cos(a) * r, BED[1] + Math.sin(a) * r, 2, 0.8 + 0.3 * hsh(k)]); }
     const out = spots.map(([u, v, k, s], i) => { const p = W(u, v), q = kinds[k].clone(); for (const n of Object.keys(q.attributes)) if (!['position', 'normal', 'color'].includes(n)) q.deleteAttribute(n); return q.scale(s, s, s).rotateY(i * 2.1).translate(p.x, g.heightAt(p.x, p.z), p.z); });
@@ -195,7 +249,7 @@ export function build(ctx: AreaContext): AreaInstance {
   const brook = stream(ctx.d, g, at); if (brook) group.add(brook);
   // the cobbled way in, and from it through the gate to the temple's steps
   const E = (e: number, n: number): [number, number] => [at.x + e, at.z - n], door = W(10.4, 0);
-  group.add(pathIn(g, at, [E(24.1, 15.9), E(16.6, 13), E(13.0, 7.2), [door.x, door.z]], bush, (x, z) => !inCompound(at, x, z, 1)));
+  group.add(pathIn(g, at, [E(24.1, 15.9), E(16.6, 13), E(13.0, 7.2), [door.x, door.z]], (x, z) => !inCompound(at, x, z, 1)));
   // inside the rails: a strip of red earth along the foot of the wall, round clipped bushes standing in it, one small tree
   {
     const soil: number[] = [], balls: [number, number, number][] = [];
@@ -218,8 +272,8 @@ export function build(ctx: AreaContext): AreaInstance {
   // bushes under the trees behind the rails
   {
     const at2: [number, number, number][] = []; for (let i = 0; i < 1400 && at2.length < (LIGHT ? 90 : 210); i++) { const a = hsh(i * 1.31) * 6.283, r = 24 + 40 * hsh(i * 2.17), x = at.x + Math.cos(a) * r, z = at.z + Math.sin(a) * r; if (!inCompound(at, x, z, 2.2) && inCompound(at, x, z, 16) && !g.isWet(x, z) && !onWay(at, x, z, 4.6)) at2.push([x, z, i]); }
-    const im = new THREE.InstancedMesh(leafCards(shrubGeo()), smallLeaved(), at2.length), M = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
-    at2.forEach(([x, z, i], j) => { const s = 0.55 + 0.75 * hsh(i * 3.3), k = hsh(i * 5.1); im.setMatrixAt(j, M.compose(new THREE.Vector3(x, g.heightAt(x, z) - 0.2 * s, z), q.setFromAxisAngle(up, k * 6.28), new THREE.Vector3(s, s * (0.75 + 0.4 * k), s))); im.setColorAt(j, c.setRGB(0.9 + 0.7 * k, 1.05 + 0.5 * k, 0.7)); });
+    const im = new THREE.InstancedMesh(floorPlant(0, 78, 1.6), forestMaterial(), at2.length), M = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
+    at2.forEach(([x, z, i], j) => { const s = 1.2 + 1.3 * hsh(i * 3.3), k = hsh(i * 5.1); im.setMatrixAt(j, M.compose(new THREE.Vector3(x, g.heightAt(x, z) - 0.2 * s, z), q.setFromAxisAngle(up, k * 6.28), new THREE.Vector3(s, s * (0.75 + 0.4 * k), s))); im.setColorAt(j, c.setRGB(0.75 + 0.45 * k, 0.8 + 0.35 * k, 0.65)); });
     im.name = 'bushes'; im.receiveShadow = true; im.computeBoundingSphere(); group.add(im);
   }
 

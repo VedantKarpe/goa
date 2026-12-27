@@ -5,9 +5,10 @@ import { blurWeighted, spreadMax } from './blur';
 import * as THREE from 'three';
 import { LazyChunks } from './lazy';
 import { Ground, T, WATER_Y, pts, inPoly, type PanjimData } from './data';
-import { HILL_FOREST } from './canopy'; import { NEW_LOOK, HORIZON, PAINTED, CLEAR } from './look'; import { jungleOf } from './patch'; import { GLEN_WOOD } from './glen';
+import { HILL_FOREST, hillWood } from './canopy'; import { farTrees } from './trees'; import { SHADE_GLSL, woodShade } from './forestTree'; import { NEW_LOOK, HORIZON, PAINTED, CLEAR, LIGHT } from './look'; import { jungleOf } from './patch'; import { GLEN_WOOD } from './glen';
 import { goaMap } from './goaPic';
 import { moonUniforms, MOON_GLINT } from './moon';
+import { byBrook } from '../areas/tambdiSurlaSpot';
 import { COUNTRY_GLSL, COUNTRY_FRAG, BROOK_FRAG, hasCountry, saltAt, farmAt, brookAt } from './country';
 
 const TILE_COL: Record<string, [number, number, number]> = {
@@ -107,6 +108,8 @@ export function buildTerrain(d: PanjimData, g: Ground, solidAt: (X: number, Z: n
   const D = T / SUB, sag = (x: number, z: number) => { const h = g.groundAt(x, z), f = (d: number) => (h + g.groundAt(x + d, z - d)) / 2 - g.groundAt(x + d / 2, z - d / 2); return Math.max(0, f(D) - 0.02, f(-D) - 0.02); };
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
   if (NEW_LOOK) groundDetail(mat, sat, g.patch ? [g.patch.ox + 4200, g.patch.oz + 1950, 800] : g.glen ? [g.glen.x, g.glen.z, GLEN_WOOD] : null, !g.patch && g.glen?.temple ? [g.glen.temple.x, g.glen.temple.z, 3000] : null);   // (the hills round the temple are green to their tops in the monsoon)
+  // the bank where you stand before the Tambdi Surla falls, made again in metre squares: drawn every 5 m, it met the rock in long straight edges
+  const bank = g.glen ? (() => { const [s, t] = g.glen.raw.m.stand, [x, z] = g.glen.world(s + 14, t - 8); return { x: Math.round(x / D) * D, z: Math.round(z / D) * D, r: 45 }; })() : null;
   const lazy = new LazyChunks();
   // which squares are made: the trees on a square wait for its ground (flying fast, a whole block's trees were up while
   // its ground was still coming, a slice a frame on a phone, and they stood on tall bare trunks over the far land below)
@@ -130,9 +133,10 @@ export function buildTerrain(d: PanjimData, g: Ground, solidAt: (X: number, Z: n
   for (let j0 = 0; j0 < H; j0 += C) for (let i0 = 0; i0 < W; i0 += C) lazy.add(j0 * 4096 + i0, (i0 + C / 2) * T, (j0 + C / 2) * T, function* () {   // a few hundred points at a time
   const cw = Math.min(C, W - i0), chh = Math.min(C, H - j0);
   { let land = false; for (let j = Math.max(0, j0 - 1); j < Math.min(H, j0 + chh + 1) && !land; j++) for (let i = Math.max(0, i0 - 1); i < Math.min(W, i0 + cw + 1); i++) if (g.wet[j * W + i] !== 1) { land = true; break; } if (!land) { made[(j0 / C) * SW + i0 / C] = 1; return; } }   // all sea: no ground to draw
-  const geo = new THREE.PlaneGeometry(cw * T, chh * T, cw * SUB, chh * SUB);
+  for (const fine of bank && bank.x >= i0 * T && bank.x < (i0 + cw) * T && bank.z >= j0 * T && bank.z < (j0 + chh) * T ? [null, bank] : [null]) {
+  const geo = fine ? new THREE.PlaneGeometry(fine.r * 2, fine.r * 2, LIGHT ? 60 : 90, LIGHT ? 60 : 90) : new THREE.PlaneGeometry(cw * T, chh * T, cw * SUB, chh * SUB);
   geo.rotateX(-Math.PI / 2);                     // lie flat: the plane's rows run along +Z (south)
-  geo.translate((i0 + cw / 2) * T, 0, (j0 + chh / 2) * T);
+  if (fine) geo.translate(fine.x, 0, fine.z); else geo.translate((i0 + cw / 2) * T, 0, (j0 + chh / 2) * T);
   const pos = geo.attributes.position as THREE.BufferAttribute, col = new Float32Array(pos.count * 3), aoc = new Float32Array(pos.count), wpk = new Float32Array(pos.count), wfl = new Float32Array(pos.count * 2), sdw = new Float32Array(pos.count * 2), pmg = new Float32Array(pos.count * 2), cty = new Float32Array(pos.count * 4);
   const country = NEW_LOOK && hasCountry(d);
   const SAND: [number, number, number] = [0.80, 0.70, 0.48];
@@ -147,6 +151,9 @@ export function buildTerrain(d: PanjimData, g: Ground, solidAt: (X: number, Z: n
     const rs = roadAt(X, Z);
     pos.setY(v, rs !== null ? rs - 0.04 - sag(X, Z) : -2.2 + (hl + 2.2) * k - (solidAt(X, Z) ? 0.35 : 0) - (g.wild ? 7 * smooth(0.12, 0.5, g.wild.rock(X, Z)) + 9 * smooth(0.9, 0.99, g.wild.rock(X, Z)) : 0));   // (bare rock has a finer mesh of its own over it: world/dudhsagarFalls.ts)
     if (g.quay?.(X, Z)) pos.setY(v, -2.2);
+    if (bank) { const e = Math.max(Math.abs(X - bank.x), Math.abs(Z - bank.z)); if (fine) {   // (humps underfoot; it breaks off raggedly where the rock comes out)
+        const n = vnoise(X / 2.3, Z / 2.3) * 0.6 + vnoise(X / 0.9 + 40, Z / 0.9) * 0.4; pos.setY(v, pos.getY(v) + (n - 0.5) * 0.16 - 1.5 * smooth(0.10, 0.62, g.glen!.rock(X, Z) + (n - 0.5) * 0.8) - (e > bank.r - 0.1 ? 0.35 : 0));
+      } else if (e < bank.r - D + 0.1) pos.setY(v, pos.getY(v) - 1.2); }
     const i = Math.min(W - 1, Math.floor(tx)), j = Math.min(H - 1, Math.floor(ty));
     const c = TILE_COL[d.rows[j][i]] || TILE_COL.G;
     const hk = 1 + Math.min(0.12, g.rawHeight(tx, ty) / 400);
@@ -188,7 +195,7 @@ export function buildTerrain(d: PanjimData, g: Ground, solidAt: (X: number, Z: n
       if (sa || fk) { pmg[v * 2] = 0; pmg[v * 2 + 1] *= 1 - sa; }   // (not a khazan: its own fields)
     }
     { // a pond or tank up on the land: its water drawn on the ground (the sea's water sheet lies far below it)
-      const pw = (a: number, b2: number) => g.wet[(bj + b2) * W + bi + a] === 2 ? 1 : 0, pk = g.glen?.owns(X, Z) ? 0 : (pw(0, 0) * (1 - u2) + pw(1, 0) * u2) * (1 - v2) + (pw(0, 1) * (1 - u2) + pw(1, 1) * u2) * v2;
+      const pw = (a: number, b2: number) => g.wet[(bj + b2) * W + bi + a] === 2 ? 1 : 0, pk = g.glen?.owns(X, Z) || (g.glen?.temple && byBrook(d, g.glen.temple, X, Z)) ? 0 : (pw(0, 0) * (1 - u2) + pw(1, 0) * u2) * (1 - v2) + (pw(0, 1) * (1 - u2) + pw(1, 1) * u2) * v2;
       if (pk > 0) { const k3 = pk * 0.85; r0 += (0.2 - r0) * k3; g0 += (0.36 - g0) * k3; b0 += (0.36 - b0) * k3; }   // (a calm, green-tinged pond or wet field)
       // the new look draws the water itself over it (in the ground's shader): not under a bridge, a street or a house
       wpk[v] = rs !== null || solidAt(X, Z) ? 0 : pk;
@@ -206,7 +213,8 @@ export function buildTerrain(d: PanjimData, g: Ground, solidAt: (X: number, Z: n
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
   mesh.userData.cx = (i0 + cw / 2) * T; mesh.userData.cz = (j0 + chh / 2) * T;
-  group.add(mesh); made[(j0 / C) * SW + i0 / C] = 1;
+  group.add(mesh); }
+  made[(j0 / C) * SW + i0 / C] = 1;
   });
   group.userData.lazy = lazy;   // the ground's squares are made as the child comes near (main asks for them)
   /** Is the ground made all over the square of `half` metres round (x, z)? (this map's own metres; off the map: yes) */
@@ -225,6 +233,8 @@ export const waterTime = { value: 0 };
  *  dissolves over the ring's outer quarter into the map picture drawn behind it, so there is no edge where the two meet
  *  (the user, 17 Dec 2026: the line seen from the plane once the haze no longer hid it). */
 export const ringFade = { value: new THREE.Vector3(0, 0, 0) };
+/** The ring the ground now being made dissolves by: a neighbouring block has one of its own (world/neighbours.ts). */
+export const ringOf: { at: { value: THREE.Vector3 } } = { at: ringFade };
 /** Past this piece's edges the sea sheet is water only where the picture of all of Goa (40 m a pixel) has water: the
  *  real sea and rivers of the next piece until its own ground comes in. It used to take each edge tile and stretch it
  *  out 2 km, so a river at the edge became a straight-edged band of water over the land (17 Dec 2026). Until the
@@ -278,18 +288,22 @@ float wn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
 /** The new look's ground: grass that changes shade across the land (lush, dry, yellowed), small tufts and dapples up
  *  close, and bare laterite and dark rock where the ground is steep (cliffs, the Dona Paula headland). All in the shader. */
 function groundDetail(mat: THREE.MeshLambertMaterial, sat: SatRef | null, wild: [number, number, number] | null, wild2: [number, number, number] | null = null) {   // wild: the middle of the jungle round Dudhsagar (or the Tambdi Surla falls; wild2: round the temple there)
-  const st = sat ? satTexture(sat.key) : null;
+  const st = sat ? satTexture(sat.key) : null, ring = ringOf.at;
   mat.onBeforeCompile = sh => {
-    sh.uniforms.uTime = waterTime; sh.uniforms.uRing = ringFade; sh.uniforms.uJg2 = { value: new THREE.Vector3(...(wild2 ?? [0, 0, 0])) }; sh.uniforms.uJgl = { value: new THREE.Vector3(wild?.[0] ?? 0, wild?.[1] ?? 0, wild?.[2] ?? 0) };
+    sh.uniforms.uTime = waterTime; sh.uniforms.uRing = ring; sh.uniforms.uJg2 = { value: new THREE.Vector3(...(wild2 ?? [0, 0, 0])) }; sh.uniforms.uJgl = { value: new THREE.Vector3(wild?.[0] ?? 0, wild?.[1] ?? 0, wild?.[2] ?? 0) };
     sh.uniforms.uSat = { value: st?.tex ?? null }; sh.uniforms.uSatOn = st?.on ?? { value: 0 };
     sh.uniforms.uSatXf = { value: new THREE.Vector4(sat?.ox ?? 0, sat?.oz ?? 0, sat?.w ?? 1, sat?.h ?? 1) };
     sh.vertexShader = 'attribute float aoc; attribute float wpk; uniform vec4 uSatXf; varying vec2 vSatUv; attribute vec2 wfl; attribute vec2 sdw; attribute vec2 pmg; varying vec2 vPm; attribute vec4 cty; varying vec4 vCt; varying vec2 vSd; varying float vAo; varying float vWp; varying vec2 vFl; varying vec3 vGW; varying vec3 vGN;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vAo = aoc; vWp = wpk; vFl = wfl; vSd = sdw; vPm = pmg; vCt = cty; vSatUv = (position.xz + uSatXf.xy) / uSatXf.zw; vGW = (modelMatrix * vec4(position, 1.0)).xyz; vGN = normalize(mat3(modelMatrix) * normal);');
-    sh.fragmentShader = HILL_FOREST + `uniform vec3 uRing, uJgl, uJg2; uniform sampler2D uSat; uniform float uSatOn; uniform vec4 uSatXf; varying vec2 vSatUv; varying vec2 vPm; varying vec4 vCt; varying vec2 vSd; varying float vAo; varying float vWp; varying vec2 vFl; varying vec3 vGW; varying vec3 vGN; uniform float uTime;
+    sh.uniforms.uHillWood = hillWood; sh.uniforms.uTreeAt = farTrees.eye; sh.uniforms.uTreeR = farTrees.near; Object.assign(sh.uniforms, woodShade);
+    sh.fragmentShader = SHADE_GLSL + HILL_FOREST + `uniform vec4 uHillWood; uniform vec2 uTreeAt; uniform float uTreeR; uniform vec3 uRing, uJgl, uJg2; uniform sampler2D uSat; uniform float uSatOn; uniform vec4 uSatXf; varying vec2 vSatUv; varying vec2 vPm; varying vec4 vCt; varying vec2 vSd; varying float vAo; varying float vWp; varying vec2 vFl; varying vec3 vGW; varying vec3 vGN; uniform float uTime;
 float gh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float gn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(gh(i), gh(i + vec2(1, 0)), f.x), mix(gh(i + vec2(0, 1)), gh(i + vec2(1, 1)), f.x), f.y); }
 float gfbm(vec2 p) { return gn(p) * 0.5 + gn(p * 2.03) * 0.25 + gn(p * 4.01) * 0.125 + gn(p * 8.0) * 0.0625; }
-${KHAZAN_GLSL}${COUNTRY_GLSL}` + sh.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+${KHAZAN_GLSL}${COUNTRY_GLSL}` + sh.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n if (uShadeAt.z + uShadeGlen.w > 0.0) reflectedLight.indirectDiffuse *= mix(vec3(1.0), vec3(0.62, 0.65, 0.56), woodCover(vGW.xz));   // (under the closed trees of the Tambdi Surla forest)').replace('#include <lights_lambert_fragment>', `if (uShadeAt.z + uShadeGlen.w > 0.0) {   // the forest's floor: fallen leaves on dark earth, moss and seedlings between them, no lawn
+        float wc = woodCover(vGW.xz) * smoothstep(0.35, 0.7, woodCover(vGW.xz)); wc = max(wc, uShadeAt.z * 0.82 * (1.0 - smoothstep(190.0, 250.0, distance(vGW.xz, uShadeAt.xy)))); if (wc > 0.0) { float px = length(fwidth(vGW.xz)), nr = 1.0 - smoothstep(0.02, 0.16, px); vec2 p = vGW.xz + vGW.y * vec2(0.83, -0.64); float big = hfN(p * 0.22), mid = hfN(p * 1.3 + 9.0), lf = hfN(p * vec2(9.0, 13.0)) * 0.55 + hfN(p.yx * vec2(21.0, 15.0) + 4.0) * 0.45;
+          vec3 litter = mix(vec3(0.115, 0.075, 0.042), vec3(0.235, 0.155, 0.085), mix(0.5, lf, nr)), green = mix(vec3(0.040, 0.066, 0.020), vec3(0.082, 0.128, 0.034), mid);
+          diffuseColor.rgb = mix(diffuseColor.rgb, mix(litter, green, smoothstep(0.44, 0.66, big * 0.52 + mid * 0.34 + (hfN(p * 5.1 + 3.0) - 0.5) * 0.42 * (1.0 - smoothstep(0.10, 0.45, px)) + 0.09)) * (0.72 + 0.4 * mid + 0.34 * (lf - 0.5) * nr + 0.08), wc * 0.94); } }\n#include <lights_lambert_fragment>`).replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
       if (uRing.z > 0.0) {   // dissolving into the map picture towards the edge of the detailed land (a fine dither: no seam)
         float fk = smoothstep(uRing.z * 0.72, uRing.z * 0.98, length(vGW.xz - uRing.xy));
         if (fk > 0.0 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < fk) discard;
@@ -359,7 +373,7 @@ ${CLEAR ? `      {   // the clear look, close up: real rough ground instead of p
         col = mix(col, lo, cn * max(green, 0.35) * (1.0 - 0.7 * steep));
       }` : ''}
       if (wildK > 0.0) col = mix(col, mix(vec3(0.085, 0.092, 0.020), vec3(0.165, 0.175, 0.034), gn(vGW.xz * 0.35 + vGW.y * 0.2) * 0.55 + gn(vGW.xz * 1.7 + vGW.y) * 0.45), wildK * 0.85);
-      if (uJg2.z > 1.0) { float hfK = wildK * smoothstep(620.0, 900.0, distance(cameraPosition, vGW)) * step(vPm.x, 0.02); if (hfK > 0.0) col = mix(col, hillForest(vGW, 11.0) * 1.15, hfK); }   // the hills round the temple, past the last trees: their forest painted
+      if (uHillWood.z > 0.0) { float hfK = uHillWood.z * (1.0 - smoothstep(2700.0, 3200.0, distance(vGW.xz, uHillWood.xy))) * smoothstep(uTreeR - 180.0, uTreeR - 60.0, distance(vGW.xz, uTreeAt)) * step(vPm.x, 0.02); if (hfK > 0.0) col = mix(col, hillForest(vGW, 11.0) * 1.15, hfK); }   // the hills round the temple, past the last trees (and over the edge of this piece): their forest painted
       // khazan paddy (the map's paddy tiles): a patchwork of plots, olive, ochre, brown and a few still green, in long
       // strips between a fine grid of earth bunds, cut by the odd dark channel (Borim, Chorao, Divar from the air). The
       // grid turns from block to block; its lines fade out where they would be finer than a pixel (17 Dec 2026)

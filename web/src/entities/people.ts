@@ -8,6 +8,8 @@ import { figures } from '../world/crowd';
 import { roadClear, type Network } from '../world/network';
 import { T, type Ground, type PanjimData } from '../world/data';
 import { CAST, type Cast } from './cast';
+import { LIGHT } from '../world/look';
+import { dressed, folk, lookOf, LEG_Y, LEG_Z } from './folk';
 
 type Phase = 'home' | 'toWork' | 'work' | 'toHome' | 'stroll';
 interface Person {
@@ -181,8 +183,18 @@ export class People {
     const sw = walking ? Math.sin(p.t) * 0.5 : 0; if (p.legs.length) { p.legs[0].rotation.z = sw; p.legs[1].rotation.z = -sw; }
   }
 
+  // someone close to life (round Tambdi Surla: entities/folk.ts), sized like everyone else
+  private skin = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  private real(c: Cast): { obj: THREE.Group; legs: THREE.Object3D[] } {
+    const obj = new THREE.Group(), legs: THREE.Object3D[] = [], q = folk(lookOf(c), LIGHT ? 0.42 : 0.6), k = { top: c.top, bottom: c.bottom, skin: [0xc08a62, 0xa06a44, 0x7e4f32][c.skin] };
+    const put = (geo: THREE.BufferGeometry) => { const m = new THREE.Mesh(dressed(geo, k), this.skin); m.castShadow = m.receiveShadow = true; return m; };
+    obj.add(put(q.body)); if (q.leg) { const one = put(q.leg); for (const s of [-1, 1]) { const m = s < 0 ? one : one.clone(); m.position.set(0, LEG_Y, s * LEG_Z); m.rotation.y = -s * 0.1; obj.add(m); legs.push(m); } }
+    obj.scale.setScalar((c.kid ? 0.86 : 1.22) * FOLK2); return { obj, legs };
+  }
+
   // how someone looks: their clothes, hair, and what they carry
   build(c: Cast): { obj: THREE.Group; legs: THREE.Object3D[] } {
+    if (this.g.glen?.temple) return this.real(c);
     const obj = new THREE.Group(), mat = (col: number) => new THREE.MeshLambertMaterial({ color: col });
     const part = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z = 0, p: THREE.Object3D = obj) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; p.add(o); return o; };
     const skin = mat([0xd8a880, 0xb8794a, 0x7a4e30][c.skin]), top = mat(c.top), bottom = mat(c.bottom);

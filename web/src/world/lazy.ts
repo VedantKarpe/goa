@@ -9,7 +9,7 @@ const isGen = (r: unknown): r is Generator<void, void> => !!r && typeof (r as Ge
 export class LazyChunks {
   private jobs = new Map<number, { cx: number; cz: number; make: Make }>();
   /** A square half built (a stepped one), finished before any other is started. */
-  private cur: Generator<void, void> | null = null;
+  private cur: Generator<void, void> | null = null; private curAt: [number, number] = [0, 0];
   /** The last look for the nearest waiting square, kept while the child is within a few metres of where it was taken and
    *  no square has come or gone since (the game asks many times a frame; looking through every waiting square each time,
    *  thousands of them, was most of the game's garbage in Corlim, 18 Dec 2026). */
@@ -36,13 +36,16 @@ export class LazyChunks {
     for (;;) { if (this.cur.next().done) { this.cur = null; break; } if (performance.now() - t0 >= budget) break; }
     return true;
   }
-  private start(k: number) { const j = this.jobs.get(k)!; this.jobs.delete(k); this.ver++; const r = j.make(); if (isGen(r)) this.cur = r; }
+  private start(k: number) { const j = this.jobs.get(k)!; this.jobs.delete(k); this.ver++; this.curAt = [j.cx, j.cz]; const r = j.make(); if (isGen(r)) this.cur = r; }
 
   /** How far the nearest waiting square within r metres of (x, z) is (0: one is half built; Infinity: none). */
   nearest(x: number, z: number, r: number): number {
     if (this.cur) return 0;
     return this.find(x, z, r).d;
   }
+
+  /** All is built out to here round (x, z), as far as `r` (to the nearest unbuilt square's middle). */
+  clearTo(x: number, z: number, r: number): number { return Math.min(r, this.find(x, z, r).d, this.cur ? Math.hypot(this.curAt[0] - x, this.curAt[1] - z) : Infinity); }
 
   /** A little work on the nearest waiting square within r metres of (x, z): the half-built one first, else the next
    *  one is started (a quick look, no sorting: for every frame). Works for about `budget` ms. Returns whether it did any. */
