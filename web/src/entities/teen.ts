@@ -61,6 +61,8 @@ export class Teen {
     const arm = (s: 1 | -1) => limb(this.spine, [-0.006, SH_Y - HIP, s * SH_Z], upper(), s < 0 ? [...fore(), ...watch()] : fore(), [hand(s, 0.25), hand(s, 1)], UP, FORE), leg = (s: 1 | -1) => limb(this.root, [-0.008, 0, s * 0.082], thigh(s), shin(), [foot(s)], THIGH, SHIN);
     this.arms = [arm(1), arm(-1)]; this.legs = [leg(1), leg(-1)]; level(was); this.stand(0);
   }
+  /** How far a held bar lies from the wrist: along the hand, and under it. */
+  hold: [number, number] = [0.066, 0.0225];
   helmet(on: boolean) { this.hat.visible = on; this.hair.visible = !on; }
   /** Seen from his own eyes: only forearms, hands and legs are drawn (the upper arms are too near the eye). */
   own(on: boolean) { this.head.visible = !on; this.shirt.visible = this.shorts.visible = !on; for (const l of this.arms) l.a.children[0].visible = !on; }
@@ -90,7 +92,7 @@ export class Teen {
   sit(seat: V3, grips: [THREE.Vector3, THREE.Vector3] | null, feet: [THREE.Vector3, THREE.Vector3], back = -0.1, look = 0) {
     this.rest(); this.root.position.set(seat[0], seat[1] + 0.095, seat[2]); this.root.rotation.z = 0; this.spine.rotation.z = back; this.head.rotation.set(0, look, -back * 0.8); this.grip(!!grips); this.root.updateMatrix(); this.spine.updateMatrix(); const inv = this.root.matrix.clone().invert(), invS = this.root.matrix.clone().multiply(this.spine.matrix).invert();
     this.legs.forEach((l, i) => { const s = i ? -1 : 1, q = this.reach(l, THIGH, SHIN, feet[i].clone().applyMatrix4(inv), new THREE.Vector3(0.5, 1, s * 0.16)); l.end.quaternion.copy(q.invert()).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -s * 0.12)); });
-    this.arms.forEach((l, i) => { const s = i ? -1 : 1; if (!grips) { l.a.rotation.set(-s * 0.12, 0, 0.45); l.b.rotation.z = 0.9; return; } const F = new THREE.Vector3(0.9, -0.436, 0), P = new THREE.Vector3(-0.436, -0.9, 0), w = grips[i].clone().addScaledVector(F, -0.066).addScaledVector(P, -0.0225), q = this.reach(l, UP, FORE, w.applyMatrix4(invS), new THREE.Vector3(-0.35, -1, s * 0.75)); // (F: along the hand; P: out of the palm)
+    this.arms.forEach((l, i) => { const s = i ? -1 : 1; if (!grips) { l.a.rotation.set(-s * 0.12, 0, 0.45); l.b.rotation.z = 0.9; return; } const F = new THREE.Vector3(0.9, -0.436, 0), P = new THREE.Vector3(-0.436, -0.9, 0), w = grips[i].clone().addScaledVector(F, -this.hold[0]).addScaledVector(P, -this.hold[1]), q = this.reach(l, UP, FORE, w.applyMatrix4(invS), new THREE.Vector3(-0.35, -1, s * 0.75)); // (F: along the hand; P: out of the palm)
       const y = F.negate(), z = P.multiplyScalar(-s), x = y.clone().cross(z), want = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z)), have = new THREE.Quaternion().setFromEuler(this.spine.rotation).premultiply(new THREE.Quaternion().setFromEuler(this.root.rotation)).multiply(q); l.end.quaternion.copy(have.invert().multiply(want)); });
   }
 }

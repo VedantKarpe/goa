@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { Scooter } from '../entities/scooter';
 import { Mirrors } from '../entities/mirrors';
 import { Player } from '../entities/player';
+import { Arms } from '../june/arms';
 import { DESIGNS, type Kind } from '../entities/scooters';
 import { gloss } from '../entities/scooters/kit';
 import type { World } from './world';
@@ -14,7 +15,7 @@ import { AREA } from './land';
 import { known } from './areas';
 
 export class Ride {
-  readonly bike: Scooter; private boy: Player; private keys = new Set<string>(); private mirrors: Mirrors; private back = new THREE.PerspectiveCamera(40, 2, 0.3, 200); private look = 0; private dial = document.createElement('div'); private note = document.createElement('div'); private slope = 0; readonly holder = new THREE.Group(); private told = ''; road = ''; private tick = 0;
+  readonly bike: Scooter; private boy: Player; readonly arms: Arms; private keys = new Set<string>(); private mirrors: Mirrors; private back = new THREE.PerspectiveCamera(40, 2, 0.3, 200); private look = 0; private dial = document.createElement('div'); private note = document.createElement('div'); private slope = 0; readonly holder = new THREE.Group(); private told = ''; road = ''; private tick = 0;
   street: Street | null = null; onRed: () => void = () => {}; private hop = 0; private up = 0; private over = false; private say = 0; rules: Rules | null = null;
   /** For the test rides: pressed keys as if by hand. */ auto: { go: number; brake: number; steer: number } | null = null; onMenu: () => void = () => {};
   /** The finger that rides: held to go, slid sideways to steer, slid down to brake. */ private finger: { id: number; x0: number; y0: number; x: number; y: number } | null = null;
@@ -28,7 +29,7 @@ export class Ride {
   swapView() { this.bike.first = !this.bike.first; }
   constructor(scene: THREE.Scene, private cam: THREE.PerspectiveCamera, renderer: THREE.WebGLRenderer, private world: World, kind: Kind = 'activa') {
     const b = this.bike = new Scooter(kind, Object.keys(DESIGNS[kind].paints)[0], false), shiny = gloss(null); shiny.envMapIntensity = 1.1; b.obj.rotation.order = 'YXZ'; this.holder.add(b.obj); scene.add(this.holder);
-    this.boy = new Player({ env: scene.environment, scale: 1, fine: 1 }); this.boy.boy.obj.traverse(o => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m?.isMeshStandardMaterial) { m.envMap = null; m.envMapIntensity = 1; } }); this.boy.ride(b.model);
+    this.boy = new Player({ env: scene.environment, scale: 1, fine: 1 }); this.boy.boy.obj.traverse(o => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m?.isMeshStandardMaterial) { m.envMap = null; m.envMapIntensity = 1; } }); this.boy.ride(b.model); this.arms = new Arms(this.boy.boy); if (!new URLSearchParams(location.search).has('oldarms')) void this.arms.load().catch(e => console.warn('arms: the plain ones stay', e));
     b.obj.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && (m.material as THREE.Material).type === 'MeshLambertMaterial') m.material = shiny; m.castShadow = false; if (m.isMesh) m.receiveShadow = true; });
     this.mirrors = new Mirrors(renderer, scene, 1, 512); b.mirror(this.mirrors.picture); b.mount(); b.seen(0);
     this.dial.style.cssText = 'position:fixed;left:18px;bottom:16px;color:#fff;font:600 15px system-ui;text-shadow:0 1px 4px #000a;display:flex;gap:14px;align-items:baseline;pointer-events:none'; this.dial.innerHTML = '<b style="font-size:26px;white-space:nowrap"></b><span></span><i style="font-style:normal;opacity:.85;transition:opacity 1.5s">W go &nbsp; S brake &nbsp; A D steer &nbsp; V view &nbsp; H horn &nbsp; N map &nbsp; T later &nbsp; M places, time and weather</i>'; this.note.style.cssText = 'position:fixed;left:0;right:0;top:22%;text-align:center;color:#fff;font:600 22px system-ui;text-shadow:0 1px 6px #000c;pointer-events:none'; document.body.append(this.dial, this.note); this.touch(renderer.domElement); setTimeout(() => { (this.dial.lastChild as HTMLElement).style.opacity = '0'; }, 14000);
@@ -74,7 +75,7 @@ export class Ride {
     const X = b.x, Z = b.z; for (let i = 0; i < n; i++) { const x = b.x, z = b.z, h = b.h, v = b.v; b.update(dt / n, go, br, st, !!f, this.open, this.height, this.paved); this.hold(x, z, h, v, dt / n, go, br); this.y = this.height(b.x, b.z); this.jolt(dt / n); }
     if (this.street?.jumped(X, Z, b.x, b.z)) this.rules?.broke('red', this.road); this.rules?.update(dt, b.x, b.z, this.y, b.h, b.v, this.road); if (this.say > 0 && (this.say -= dt) <= 0) this.note.textContent = this.told;
     this.slope += (Math.max(-0.3, Math.min(0.3, this.grade())) - this.slope) * Math.min(1, dt * 9); b.obj.rotation.z = this.slope; this.holder.position.set(-W.ox, this.hop, -W.oz); this.holder.updateMatrixWorld(true);
-    this.boy.boy.own(b.first); this.boy.update(dt, Math.abs(b.v), false); b.camera(this.cam, dt, this.look, (x, z) => { const q = W.at(x, z); return q !== 3; }, 0); this.look = 0; if (!b.first) { this.cam.position.x -= W.ox; this.cam.position.z -= W.oz; const g = W.land.h(this.cam.position.x + W.ox, this.cam.position.z + W.oz) + 0.7; if (this.cam.position.y < g) this.cam.position.y = g; } this.cam.position.y += this.hop * 1.2; this.cam.rotateX(this.slope * (b.first ? 0.85 : 0.6)); this.cam.updateMatrixWorld(true);
+    this.boy.boy.own(b.first); this.arms.show(b.first); this.boy.update(dt, Math.abs(b.v), false); this.arms.pose(); b.camera(this.cam, dt, this.look, (x, z) => { const q = W.at(x, z); return q !== 3; }, 0); this.look = 0; if (!b.first) { this.cam.position.x -= W.ox; this.cam.position.z -= W.oz; const g = W.land.h(this.cam.position.x + W.ox, this.cam.position.z + W.oz) + 0.7; if (this.cam.position.y < g) this.cam.position.y = g; } this.cam.position.y += this.hop * 1.2; this.cam.rotateX(this.slope * (b.first ? 0.85 : 0.6)); this.cam.updateMatrixWorld(true);
     if (++this.tick % 12 === 0) { const r = W.roadAt(b.x, b.z), f = [b.x + Math.cos(b.h) * 5, b.z + Math.sin(b.h) * 5]; this.road = r?.n ?? ''; const t = !known(AREA, f[0], f[1]) ? 'The map ends here. Turn round, patrao.' : ''; if (t !== this.told) { this.told = t; if (this.say <= 0) this.note.textContent = t; } }
     (this.dial.firstChild as HTMLElement).textContent = Math.round(b.kmh) + ' km/h'; if (!draw) return;
     if (b.first) { const e = b.eyeAt, c = this.back; c.position.copy(e); c.lookAt(e.x - Math.cos(b.h) * 10, e.y - 0.5, e.z - Math.sin(b.h) * 10); c.updateMatrixWorld(true); c.updateProjectionMatrix(); this.mirrored(c, e, coarse); }
