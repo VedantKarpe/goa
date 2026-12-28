@@ -34,6 +34,7 @@ function strap(pos: number[]): { p: number[]; i: number[] }[] {
 }
 
 export class Arms {
+  /** The rest of him has real hands too (rider.ts). */ real = false;
   private sets: { mesh: THREE.SkinnedMesh[]; turn: THREE.Object3D[]; end: THREE.Object3D; plain: THREE.Object3D[] }[] = []; private near = false;
   constructor(private boy: Teen) {}
   async load() {
@@ -47,7 +48,7 @@ export class Arms {
     }); this.show(this.near, true);
   }
   /** Seen from his own eyes, or from outside. */
-  show(own: boolean, now = false) { if (own === this.near && !now) return; this.near = own; if (!this.sets.length) return; this.boy.hold = own ? HOLD : [0.066, 0.0225]; for (const q of this.sets) { for (const o of q.mesh) o.visible = own; for (const o of q.plain) if (own) { o.userData.was = o.visible; o.visible = false; } else o.visible = o.userData.was ?? o.visible; } }
+  show(own: boolean, now = false) { if (own === this.near && !now) return; this.near = own; if (!this.sets.length) return; this.boy.hold = own || this.real ? HOLD : [0.066, 0.0225]; for (const q of this.sets) { for (const o of q.mesh) o.visible = own; for (const o of q.plain) if (own) { o.userData.was = o.visible; o.visible = false; } else o.visible = o.userData.was ?? o.visible; } }
   /** After he has been posed: the forearm takes up the hand's turn little by little from the elbow. */
   pose() { if (!this.near) return; for (const q of this.sets) { for (const o of q.plain) o.visible = false; const e = q.end.quaternion, k = Math.hypot(e.y, e.w) || 1, a = 2 * Math.atan2(e.y / k, e.w / k), w = Math.atan2(Math.sin(a), Math.cos(a)); q.turn.forEach((t, i) => t.rotation.y = w * i / TURN); } }
 }

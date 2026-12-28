@@ -51,7 +51,7 @@ const helmet = (): Part[] => [[new Loft((u, v) => { const az = (u - 0.5) * 360, 
 interface Limb { a: THREE.Group; b: THREE.Group; end: THREE.Group }
 export class Teen {
   readonly obj = new THREE.Group(); readonly root = new THREE.Group(); readonly spine = new THREE.Group(); readonly head = new THREE.Group();
-  readonly arms: [Limb, Limb]; readonly legs: [Limb, Limb]; private hair: THREE.Mesh; private shirt: THREE.Mesh; private shorts: THREE.Mesh; private hat: THREE.Mesh; private open: THREE.Mesh[] = []; private shut: THREE.Mesh[] = []; private shutEyes: THREE.Mesh;
+  readonly arms: [Limb, Limb]; readonly legs: [Limb, Limb]; private hair: THREE.Mesh; private shirt: THREE.Mesh; private shorts: THREE.Mesh; readonly hat: THREE.Mesh; private open: THREE.Mesh[] = []; private shut: THREE.Mesh[] = []; private shutEyes: THREE.Mesh;
   /** `fine`: how finely he is cut, 1 for a close-up; half that cannot be told apart at play. */
   constructor(mat: THREE.Material, fine = 1) {
     const was = level(fine);
