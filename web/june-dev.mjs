@@ -1,0 +1,1 @@
+import { createServer } from 'vite'; import os from 'node:os'; import path from 'node:path'; const s = await createServer({ root: process.argv[2], cacheDir: path.join(os.tmpdir(), 'vgjune-cache'), server: { port: 5188, strictPort: true, hmr: false } }); await s.listen(); console.log('ready');

@@ -11,8 +11,9 @@ const CYCLE = 24, GREEN = 10, AMBER = 2;   // seconds: green for one way, amber,
 export class Signals {
   readonly group = new THREE.Group();
   private byNode = new Map<number, Junction>();
-  private lamps: { im: THREE.InstancedMesh; color: 'r' | 'a' | 'g'; who: { j: Junction; dir: number }[] }[] = [];
+  private lamps: { im: THREE.InstancedMesh; color: 'r' | 'a' | 'g'; who: { j: Junction; dir: number; lit?: boolean }[] }[] = [];
   private t = 0;
+  private shown = -1;
 
   constructor(private net: Network, g: Ground, blocked: (x: number, z: number) => boolean = () => false) {
     this.group.name = 'signals';
@@ -69,18 +70,21 @@ export class Signals {
 
   update(dt: number) {
     this.t += dt;
+    const now = Math.floor(this.t * 5); if (now === this.shown) return; this.shown = now;   // (every lamp in town looked at five times a second, not every frame)
     const c = new THREE.Color(), off = new THREE.Color(0x2b2b2b), on = { r: new THREE.Color(0xff3020), a: new THREE.Color(0xffb020), g: new THREE.Color(0x30e060) };
     for (const L of this.lamps) {
-      L.who.forEach((w, i) => { c.copy(this.state(w.j, w.dir) === L.color ? on[L.color] : off); L.im.setColorAt(i, c); });
-      if (L.im.instanceColor) L.im.instanceColor.needsUpdate = true;
+      let changed = false;
+      L.who.forEach((w, i) => { const lit = this.state(w.j, w.dir) === L.color; if (lit === w.lit) return; w.lit = lit; changed = true; c.copy(lit ? on[L.color] : off); L.im.setColorAt(i, c); });
+      if (changed && L.im.instanceColor) L.im.instanceColor.needsUpdate = true;
     }
   }
 
-  /** Must a vehicle on edge `e`, `left` metres from its end, heading (dx, dz), stop for the light? */
-  mustStop(e: number, left: number, dx: number, dz: number): boolean {
-    const j = this.byNode.get(this.net.end(e)); if (!j) return false;
-    if (left > 20 || left < 3) return false;          // too far to care, or already past the line
-    return this.state(j, Math.atan2(dz, dx)) !== 'g';
+  /** Must a vehicle on edge `e`, its front `left` metres from the edge's end, stop for the light? (The line is painted 13 m
+   *  before the junction; a street too short for a pole has no light of its own.) */
+  mustStop(e: number, left: number): boolean {
+    const j = this.byNode.get(this.net.end(e)), len = this.net.edge(e).len; if (!j || len < 20) return false;
+    if (left > 50 || left < 12) return false;         // too far to care, or already past the line
+    const p = this.net.at(e, len - 9); return this.state(j, Math.atan2(p.dz, p.dx)) !== 'g';
   }
   /** Is the end of edge `e` a junction without lights (where traffic slows down to look)? */
   unsignalled(e: number): boolean { const n = this.net.end(e); return !this.byNode.has(n) && this.net.nodes[n].out.length >= 3; }

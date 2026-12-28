@@ -309,7 +309,7 @@ export class Crowd {
   }
 
   private agent(mode: 0 | 1 | 2, x: number, z: number, curve: number, role: number, rnd: () => number): Agent {
-    const a: Agent = { mode, x, z, y: this.g.heightAt(x, z) + 0.15, a: 0, hx: 1, hz: 0, tpl: 0, sc: 1.22, top: 0, bot: 0, skin: 0, body: 0, curve, u: rnd(), role, said: 0, t: rnd() * 6, v: 2.4 + rnd() * 1.1, e: 0, s: 0, side: 1, ax: x, az: z, leash: 160, lk: 0, lx: 0, lz: 0, kx: 0, kz: 0, cw: -1, fa: 0, seed: rnd() * 100, pts: null, i: 0, wait: rnd() * 8, slot: -1 };
+    const a: Agent = { mode, x, z, y: this.g.groundAt(x, z) + 0.15, a: 0, hx: 1, hz: 0, tpl: 0, sc: 1.22, top: 0, bot: 0, skin: 0, body: 0, curve, u: rnd(), role, said: 0, t: rnd() * 6, v: 2.4 + rnd() * 1.1, e: 0, s: 0, side: 1, ax: x, az: z, leash: 160, lk: 0, lx: 0, lz: 0, kx: 0, kz: 0, cw: -1, fa: 0, seed: rnd() * 100, pts: null, i: 0, wait: rnd() * 8, slot: -1 };
     this.dress(a, ROLES[role] ?? 'walk', rnd);
     if (a.sc < 1) a.v *= 1.2;
     return a;
@@ -355,7 +355,7 @@ export class Crowd {
     const E = this.net.edge(st.e), e = rnd() < 0.5 ? st.e : ~st.e, s = e < 0 ? E.len - st.s : st.s;
     const p = this.net.at(e, s);
     const a = this.agent(0, p.x, p.z, curve, role, rnd); a.e = e; a.side = this.net.footClear(e, rnd() < 0.5 ? 1 : -1); a.ax = x; a.az = z; a.leash = 120 + rnd() * 120;
-    const [s0, s1] = this.net.footSpan(e, a.side); a.s = Math.min(s1, Math.max(s0, s)); const f = this.net.footAt(e, a.s, a.side); a.x = f.x; a.z = f.z; a.y = this.g.heightAt(a.x, a.z) + 0.15;   // on the pavement from the start
+    const [s0, s1] = this.net.footSpan(e, a.side); a.s = Math.min(s1, Math.max(s0, s)); const f = this.net.footAt(e, a.s, a.side); a.x = f.x; a.z = f.z; a.y = this.g.groundAt(a.x, a.z) + 0.15;   // on the pavement from the start
     list.push(a);
   }
 
@@ -435,7 +435,7 @@ export class Crowd {
         }
         const tx = a.lk === 2 ? a.kx : a.lx, tz = a.lk === 2 ? a.kz : a.lz, dx = tx - a.x, dz = tz - a.z, dd = Math.hypot(dx, dz), st = a.v * PACE_K * dt;
         if (dd <= st) { a.x = tx; a.z = tz; a.lk--; } else { a.x += dx / dd * st; a.z += dz / dd * st; a.hx = dx / dd; a.hz = dz / dd; a.a = -Math.atan2(a.hz, a.hx); }
-        a.y = this.g.heightAt(a.x, a.z) + 0.15; return;
+        a.y = this.g.groundAt(a.x, a.z) + 0.15; return;
       }
       a.s += a.v * PACE_K * dt;
       if (a.s > this.net.footSpan(a.e, a.side)[1]) {   // the pavement ends at the junction: on to another street
@@ -453,13 +453,13 @@ export class Crowd {
       }
       const p = this.net.footAt(a.e, a.s, a.side);
       a.x = p.x; a.z = p.z; a.hx = p.dx; a.hz = p.dz; a.a = -Math.atan2(a.hz, a.hx);
-      a.y = this.g.heightAt(a.x, a.z) + 0.15;
+      a.y = this.g.groundAt(a.x, a.z) + 0.15;
     } else if (a.mode === 2 && a.pts) {   // strolling between their spots, a wait at each
       if (a.wait > 0) { a.wait -= dt; a.a += Math.sin(now * 0.4 + a.seed) * dt * 0.3; return; }
       const tx = a.pts[a.i * 2], tz = a.pts[a.i * 2 + 1], dx = tx - a.x, dz = tz - a.z, dd = Math.hypot(dx, dz);
       if (dd < 0.3) { a.i = (a.i + 1) % (a.pts.length / 2); a.wait = 2 + Math.random() * 9; return; }
       const k = Math.min(1, a.v * PACE_K * dt / dd); a.x += dx * k; a.z += dz * k; a.hx = dx / dd; a.hz = dz / dd; a.a = -Math.atan2(a.hz, a.hx); a.t += dt * (a.sc < 1 ? 10 : 6);
-      a.y = this.g.heightAt(a.x, a.z) + 0.15;
+      a.y = this.g.groundAt(a.x, a.z) + 0.15;
     } else {   // standing: chatting, looking about a little
       a.a = a.fa + Math.sin(now * 0.35 + a.seed) * 0.3 + Math.sin(now * 1.3 + a.seed * 3) * 0.06;
     }

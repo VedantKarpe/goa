@@ -24,11 +24,12 @@ export class Obstacles {
     for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) { const k = key(i, j); let l = this.grid.get(k); if (!l) this.grid.set(k, l = []); l.push(c); }
   }
 
-  /** The first obstacle a circle of radius r at (x, z) touches (skip: one to leave out, such as your own car). */
-  hit(x: number, z: number, r: number, skip?: unknown, alive?: (c: Circle) => boolean): Circle | null {
-    if (this.waiting.size) this.wake(x, z, r);
+  /** The first obstacle a circle of radius r at (x, z) touches (skip: one to leave out, such as your own car; `up`: high
+   *  on a bridge, where the trees and posts of the ground below are not in the way). */
+  hit(x: number, z: number, r: number, skip?: unknown, alive?: (c: Circle) => boolean, up = false): Circle | null {
+    if (this.waiting.size && !up) this.wake(x, z, r);
     const x0 = Math.floor((x - r) / CELL), x1 = Math.floor((x + r) / CELL), z0 = Math.floor((z - r) / CELL), z1 = Math.floor((z + r) / CELL);
-    for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) for (const c of this.grid.get(key(i, j)) ?? [])
+    if (!up) for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) for (const c of this.grid.get(key(i, j)) ?? [])
       if ((c.tag === undefined || c.tag !== skip) && (x - c.x) ** 2 + (z - c.z) ** 2 < (r + c.r) ** 2 && (!alive || alive(c))) return c;
     for (const m of this.moving) for (const c of m())
       if ((c.tag === undefined || c.tag !== skip) && Math.abs(x - c.x) < r + c.r && Math.abs(z - c.z) < r + c.r && (x - c.x) ** 2 + (z - c.z) ** 2 < (r + c.r) ** 2) return c;

@@ -97,8 +97,8 @@ export class Drive {
 
   /** One frame from the driver's seat: a small car's own pace and turning circle (`update` is quick, to be seen from above). */
   drive(dt: number, go: number, brake: number, steer: number, step: (x: number, z: number, dx: number, dz: number) => [number, number], standY: (x: number, z: number) => number) {
-    const c = this.riding; if (!c) return; const MAX = 20, v = this.v, sp = Math.abs(v); this.bump = 0;
-    if (brake > 0) this.v = v > 0.2 ? Math.max(0, v - 8 * brake * dt) : Math.max(-3.5, v - 2.4 * brake * dt); else if (go > 0) this.v += (v < 0 ? 7 : 4.2 * Math.max(0, 1 - v / MAX)) * go * dt; else this.v -= Math.sign(v) * Math.min(sp, (0.7 + 0.03 * sp) * dt);
+    const c = this.riding; if (!c) return; const MAX = 28, v = this.v, sp = Math.abs(v); this.bump = 0;
+    if (brake > 0) this.v = v > 0.2 ? Math.max(0, v - 8 * brake * dt) : Math.max(-3.5, v - 2.4 * brake * dt); else if (go > 0) this.v += (v < 0 ? 7 : 5 * Math.max(0, 1 - v / MAX)) * go * dt; else this.v -= Math.sign(v) * Math.min(sp, (0.7 + 0.03 * sp) * dt);
     c.h += steer * Math.min(sp * 0.235, 4.4 / Math.max(sp, 1)) * Math.sign(v || 1) * dt; const dx = Math.cos(c.h) * this.v * dt, dz = Math.sin(c.h) * this.v * dt, [nx, nz] = step(c.x, c.z, dx, dz), moved = Math.hypot(nx - c.x, nz - c.z), want = Math.hypot(dx, dz);
     if (want > 0.005 && moved < want * 0.4) { this.bump = Math.min(1, sp / 18); this.v *= -0.15; } else if (want > 0.005 && moved < want * 0.92) { this.v *= 0.97; this.bump = Math.min(0.25, sp / 80); }
     c.x = nx; c.z = nz; this.set(c, dt, standY); for (const w of c.wheels) w.rotation.z -= rolled(this.v * dt) / (CARS * w.position.y);

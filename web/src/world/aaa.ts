@@ -20,14 +20,14 @@ export const STEP = AAA ? Number(new URLSearchParams(location.search).get('aaast
 const V = (r: number, g: number, b: number) => new THREE.Color().setRGB(r, g, b);
 const skyTop = { value: V(0.13, 0.3, 0.72) }, skyLow = { value: V(0.62, 0.78, 0.98) }, bounce = { value: V(0.2, 0.17, 0.13) };
 
-/** How the picture is exposed and graded: deep, rich days; the night as before. */
-export const aaaTone = { expose: 1, sat: 1.28, con: 0.62 };
+/** How the picture is exposed and graded. (26 Dec 2026: a film curve that greys strong colours, AgX, was pulled back with extra colour and contrast on top: washed out in the sun, black in the shade. Now a curve that leaves paint its own colour, and next to nothing on top.) */
+export const aaaTone = { expose: 1, sat: 1.06, con: 0.15 };
 /** The sun and the sky's light by day (k: 0 day, 1 night; eve: 0..1 towards sunset). The night stays the game's own. */
 export function aaaLight(k: number, eve: number, wet: number, hemi: THREE.HemisphereLight, sun: THREE.DirectionalLight) {
   const day = (1 - k) * (1 - wet * 0.8);
-  sun.intensity = THREE.MathUtils.lerp(sun.intensity, 4.6, day); sun.color.lerp(V(1, 0.93, 0.82).lerp(V(1, 0.6, 0.32), eve), day);
-  hemi.intensity = THREE.MathUtils.lerp(hemi.intensity, 0.86, day); hemi.color.lerp(V(0.66, 0.79, 1), day); hemi.groundColor.lerp(V(0.78, 0.62, 0.45), day);   // (little light from the sky, so shade is deep; more thrown up warm from the street, so a wall in shade keeps its colour)
-  aaaTone.expose = 1 - 0.13 * day; aaaTone.sat = 1.28 + 0.14 * day; aaaTone.con = 0.62 + 0.06 * day;
+  sun.intensity = THREE.MathUtils.lerp(sun.intensity, 3.8, day); sun.color.lerp(V(1, 0.93, 0.82).lerp(V(1, 0.6, 0.32), eve), day);
+  hemi.intensity = THREE.MathUtils.lerp(hemi.intensity, 3, day); hemi.color.lerp(V(0.84, 0.9, 1), day); hemi.groundColor.lerp(V(0.78, 0.62, 0.45), day);   // (plenty of light from the sky: shade at noon in Goa is open and full of colour, not black, and only a little blue; more thrown up warm from the street)
+  aaaTone.expose = 1 - 0.1 * day + 0.3 * wet * (1 - k); aaaTone.sat = 1.06; aaaTone.con = 0.15;
   const b = 0.04 + 0.96 * (1 - k);
   skyTop.value.setRGB(0.13, 0.3, 0.72).multiplyScalar(b); skyLow.value.setRGB(0.62, 0.78, 0.98).lerp(V(1, 0.62, 0.38), eve * 0.6).multiplyScalar(b); bounce.value.setRGB(0.2, 0.17, 0.13).multiplyScalar(b);
 }
@@ -131,6 +131,7 @@ if (AAA) {
   // a lamp or headlight that is off by day costs nothing (kept in the count, so nothing is compiled anew at dusk)
   const lf = THREE.ShaderChunk as Record<string, string>, l0 = 'spotLight = spotLights[ i ];', lb = 'lights_fragment_begin';
   if (lf[lb].includes(l0)) lf[lb] = lf[lb].replace(l0, l0 + '\n\t\tif ( spotLight.color.r + spotLight.color.g > 0.0 ) {').replace(/(spotLightMap[\s\S]*?RE_Direct\( directLight[^;]*;\n)/, '$1\t\t}\n');
+  lf[lb] = lf[lb].replace('directionalLight = directionalLights[ i ];', '$&\n\t\t#ifdef AAA_SUN\n\t\tAAA_SUN\n\t\t#endif');   // (from here on it is the sun, not a lamp)
   lf[lb] = lf[lb].replace(/(directionalLightShadow = [\s\S]*?directLight\.visible && receiveShadow)/, '$1 && dot( geometryNormal, directLight.direction ) > 0.0');   // (turned away from the sun: no need to ask)
   const c = THREE.ShaderChunk as Record<string, string>, k = 'shadowmap_pars_fragment', at = c[k].indexOf('SHADOWMAP_TYPE_PCF_SOFT'), i = c[k].indexOf('shadow = (', at), j = c[k].indexOf('* ( 1.0 / 9.0 );', i);
   if (at > 0 && i > at && j > i) { const e = j + '* ( 1.0 / 9.0 );'.length; c[k] = c[k].slice(0, i) + `
@@ -152,14 +153,15 @@ const fastNoise = (f: string) => { const g = f.replace(NOISE_FN, '$1 return text
 /** What a thing is made of: its texture's layer, metres a tile, how bumpy, how much the texture changes its tone, roughness, reflectance. */
 interface Kind { layer: number; tile: number; bump: number; tone: number; rough: number; f0: number; code?: string; leaf?: boolean }
 const KINDS: Record<string, Kind> = {
-  asphalt: { layer: 0, tile: 0.85, bump: 0.55, tone: 0.8, rough: 0.8, f0: 0.04, code: `
+  asphalt: { layer: 0, tile: 0.85, bump: 0.24, tone: 0.42, rough: 0.8, f0: 0.04, code: `
     { // long tyre-polished lanes and old oil, and the big slow blotches of a road laid in strips
-      float bl = texture(uDet, vec3(q / 23.0, 1.0)).b * 2.0; diffuseColor.rgb *= mix(1.0, bl, 0.9) * vec3(0.72, 0.71, 0.7); aR -= (1.0 - bl) * 0.5; }` },
+      float bl = texture(uDet, vec3(q / 23.0, 1.0)).b * 2.0; diffuseColor.rgb *= mix(1.0, bl, 0.9) * vec3(0.92, 0.9, 0.88); aR -= (1.0 - bl) * 0.5; }` },
   paint: { layer: 0, tile: 1.3, bump: 0.45, tone: 0.45, rough: 0.6, f0: 0.04 },
   paving: { layer: 2, tile: 1.1, bump: 0.7, tone: 0.8, rough: 0.75, f0: 0.04 },
   wall: { layer: 1, tile: 2.6, bump: 0.22, tone: 0.65, rough: 0.85, f0: 0.035, code: `
     if (abs(nW.y) < 0.5) { // the monsoon's dark runs down from ledges and eaves
       float st = texture(uDet, vec3(q.x / 2.6, q.y / 19.0, 1.0)).b * 2.0; diffuseColor.rgb *= mix(vec3(1.0), vec3(0.74, 0.72, 0.68), smoothstep(1.0, 0.86, st) * 0.8); }` },
+  front: { layer: 1, tile: 2.6, bump: 0.07, tone: 0.3, rough: 0.8, f0: 0.035 },   // (the ride street's fronts: painted plaster, with their own pictures of doors, goods and signs. As cut stone, every pit in the sides of a doorway was a lump of rock where the sun skims them)
   plain: { layer: 2, tile: 1.7, bump: 0.35, tone: 0.55, rough: 0.7, f0: 0.04 },
   soil: { layer: 4, tile: 1.6, bump: 0.8, tone: 0.95, rough: 0.95, f0: 0.02 },
   leaf: { layer: 3, tile: 1.1, bump: 0.9, tone: 0.9, rough: 0.62, f0: 0.04, leaf: true },
@@ -170,14 +172,15 @@ const KINDS: Record<string, Kind> = {
 const PARS = (k: Kind) => `
 varying vec3 vViewPosition;
 uniform highp sampler2DArray uDet; uniform vec3 uSkyTop; uniform vec3 uSkyLow; uniform vec3 uBounce;${k.leaf ? ' uniform sampler2D uLeaf;' : ''}
-float aR = 0.8, aF = 0.04, aGlass = 0.0, aLeaf = 0.0;
+float aR = 0.8, aF = 0.04, aGlass = 0.0, aLeaf = 0.0, aLamp = 1.0;
+#define AAA_SUN aLamp = 0.0;
 struct AMat { vec3 diffuseColor; };
 void RE_Direct_A(const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in AMat material, inout ReflectedLight reflectedLight) {
   float nl = saturate(dot(geometryNormal, directLight.direction)); if (nl * directLight.color.r <= 0.0) return; vec3 irr = nl * directLight.color;
   reflectedLight.directDiffuse += irr * BRDF_Lambert(material.diffuseColor);
   vec3 h = normalize(directLight.direction + geometryViewDir); float nh = saturate(dot(geometryNormal, h)), nv = saturate(dot(geometryNormal, geometryViewDir)) + 1e-4, vh = saturate(dot(geometryViewDir, h));
   float a = aR * aR, a2 = a * a, d = nh * nh * (a2 - 1.0) + 1.0, D = a2 / (3.14159 * d * d), Vis = 0.5 / max(mix(2.0 * nl * nv, nl + nv, a), 1e-3), F = aF + (1.0 - aF) * pow(1.0 - vh, 5.0);
-  reflectedLight.directDiffuse += irr * min(D * Vis * F, 12.0) * (1.0 - 0.95 * aLeaf);   // (a leaf seen edge on against the sun must not flash white)
+  reflectedLight.directDiffuse += irr * min(D * Vis * F, aLamp > 0.5 ? 0.03 : 12.0) * (1.0 - 0.95 * aLeaf);   // (a leaf seen edge on against the sun must not flash white; and the street lamps, all added up as one light, only glint: the scooter's black panel mirrored them as one great bulb, and was brass all night)
 }
 void RE_IndirectDiffuse_A(const in vec3 irradiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in AMat material, inout ReflectedLight reflectedLight) {
   reflectedLight.indirectDiffuse += irradiance * BRDF_Lambert(material.diffuseColor);
@@ -216,7 +219,7 @@ const AFTER = (k: Kind) => `
   ${k.leaf ? `if (aLeaf > 0.5) { // the sun through the leaves: yellow-green, strongest looking towards it, and light scattered about inside the crown
     #if NUM_DIR_LIGHTS > 0
     vec3 sD = directionalLights[0].direction; float thr = pow(saturate(dot(-normalize(vViewPosition), -sD) * -0.5 + 0.5), 2.0), up2 = nW.y * 0.5 + 0.5;
-    reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1.5, 1.35, 0.45) * directionalLights[0].color * (0.05 + 0.09 * thr) * (0.35 + 0.65 * up2);
+    reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1.05, 1.1, 0.4) * directionalLights[0].color * (0.05 + 0.09 * thr) * (0.35 + 0.65 * up2);
     #endif
   }` : ''}
 `;
@@ -234,7 +237,7 @@ function upgrade(m: THREE.Material, name: string, facade = false) {
     if (k.leaf) {
       sh.vertexShader = 'varying vec2 vLf;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvLf = uv;');
       f = 'varying vec2 vLf;\n' + f.replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
-        if (vLf.x > 1.5) { vec4 lf = texture2D(uLeaf, vLf - 2.0); vec2 lw = fwidth(vLf) * 512.0; float mip = max(0.0, log2(max(lw.x, lw.y) + 1e-4)); if (lf.a * (1.0 + mip * 0.28) < 0.45) discard; diffuseColor.rgb *= lf.rgb * vec3(1.95, 1.9, 1.15); }`);
+        if (vLf.x > 1.5) { vec4 lf = texture2D(uLeaf, vLf - 2.0); vec2 lw = fwidth(vLf) * 512.0; float mip = max(0.0, log2(max(lw.x, lw.y) + 1e-4)); if (lf.a * (1.0 + mip * 0.28) < 0.45) discard; diffuseColor.rgb *= lf.rgb * vec3(1.32, 1.5, 0.98); }`);
     }
     sh.fragmentShader = f.replace(`#include <lights_${T}_pars_fragment>`, PARS(k)).replace(`#include <lights_${T}_fragment>`, 'AMat material; material.diffuseColor = diffuseColor.rgb;')
       .replace('#include <emissivemap_fragment>', SURFACE(k, facade, car) + '\n#include <emissivemap_fragment>').replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + AFTER(k));
@@ -258,6 +261,7 @@ function kindOf(m: THREE.Material, path: string, leafy: boolean): string | null 
   if (leafy) return 'leaf';
   let key = String(m.customProgramCacheKey.call(m)); if (key.length > 40) key = '';   // (no key of its own: three.js gives the shader hook's source, whose words mean nothing here)
   if (key.startsWith('wear-asphalt')) return 'asphalt'; if (key.startsWith('wear-paint')) return 'paint'; if (key.startsWith('wear-pavement') || key === 'kerb') return 'paving';
+  if (key.startsWith('soft-light')) return 'front';
   if (key === 'near-trees') return STEP >= 3 ? 'leaf' : null;
   if (/ground|terrain|plots/.test(key)) return 'soil';
   if (/crowd|people|child|npc/i.test(path) || (m as THREE.MeshToonMaterial).isMeshToonMaterial) return STEP >= 4 ? 'cloth' : null;

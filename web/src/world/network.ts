@@ -6,7 +6,7 @@ import { slicer } from './slice';
 import { ROAD } from '../entities/settle';
 type Heights = { groundAt(x: number, z: number): number };
 
-export interface Edge { a: number; b: number; line: [number, number][]; len: number; width: number; oneWay: boolean; cls: number; deck: number | null; deckAt?: (s: number) => number; pave: number }   // pave: a divided road's half, the side its only pavement is on (0: both)
+export interface Edge { a: number; b: number; line: [number, number][]; len: number; width: number; oneWay: boolean; cls: number; deck: number | null; deckAt?: (s: number) => number; pave: number; lanes: number }   // pave: a divided road's half, the side its only pavement is on (0: both); lanes: as painted, both ways together
 export interface Node { x: number; z: number; out: number[] }   // out: edge ids leaving (both directions for two-way)
 
 export class Network {
@@ -34,7 +34,7 @@ export class Network {
       if (i === undefined) { i = this.nodes.length; id.set(k, i); this.nodes.push({ x: x * T, z: y * T, out: [] }); }
       return i;
     };
-    for (const [f, w, flags, cls, , , drawn, paveSide] of streets) {
+    for (const [f, w, flags, cls, , lanes = 0, drawn, paveSide] of streets) {
       if (due()) yield;
       const p = pts(f); let start = 0;
       const bridge = (flags & 1) !== 0;
@@ -47,7 +47,7 @@ export class Network {
         if (len > 1) {
           const a = node(p[start][0], p[start][1]), b = node(p[i][0], p[i][1]), oneWay = (flags & 4) !== 0;
           const from = sAlong, deckAt = prof ? (s: number) => prof(from + s) : undefined;
-          const e = this.edges.length; this.edges.push({ a, b, line, len, width: drawn ?? w * 1.5, oneWay, cls, deck: prof ? Math.max(prof(from), prof(from + len)) : null, deckAt, pave: paveSide ?? 0 });
+          const e = this.edges.length; this.edges.push({ a, b, line, len, width: drawn ?? w * 1.5, oneWay, cls, deck: prof ? Math.max(prof(from), prof(from + len)) : null, deckAt, pave: paveSide ?? 0, lanes: lanes > 0 ? lanes : oneWay ? (cls <= 3 ? 2 : 1) : cls <= 1 ? 4 : 2 });   // (the count roads.ts paints)
           this.nodes[a].out.push(e);
           if (!oneWay) this.nodes[b].out.push(~e);   // ~e: the same edge driven backwards
         }

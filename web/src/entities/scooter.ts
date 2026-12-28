@@ -12,13 +12,13 @@ import { parked } from './scooters/parked';
 const S = 1;                         // its real size, as everything is with the ride (world/lifeSize.ts)
 const EYE_TALL = new THREE.Vector3(-0.17, 0.05, 0);   // (upright: further back, for both mirrors)
 const EYE = new THREE.Vector3(-0.06, 0.02, 0);   // (a touch back from the rider's eyes, to have the hands in the picture)
-/** How each of them rides. `top`: m/s; `go`, `brake`: m/s2; `turn`: how readily it turns; `quick`: how fast it answers the bars. */
+/** How each of them rides. `top`: m/s, about what the real ones reach (80 to 86 km/h; until 26 Dec 2026 they stopped at 45, and every hired car left you behind); `go`, `brake`: m/s2; `turn`: how readily it turns; `quick`: how fast it answers the bars. */
 interface Feel { top: number; go: number; brake: number; turn: number; quick: number }
 const FEEL: Record<Kind, Feel> = {
-  activa: { top: 12.5, go: 5.2, brake: 6.2, turn: 1, quick: 6 },       // the family's: easy, a bit of everything
-  dio: { top: 13.4, go: 6.1, brake: 6.6, turn: 1.1, quick: 7.5 },      // light and quick
-  fascino: { top: 12.2, go: 5.5, brake: 6.4, turn: 1.14, quick: 7 },   // the nimblest in a lane
-  chetak: { top: 11.8, go: 4.1, brake: 5.4, turn: 0.9, quick: 4.6 },   // heavy, all steel: slow to start, steady in a bend
+  activa: { top: 23, go: 5.2, brake: 6.2, turn: 1, quick: 6 },       // the family's: easy, a bit of everything
+  dio: { top: 23.6, go: 6.1, brake: 6.6, turn: 1.1, quick: 7.5 },      // light and quick
+  fascino: { top: 24, go: 5.5, brake: 6.4, turn: 1.14, quick: 7 },   // the nimblest in a lane
+  chetak: { top: 22, go: 4.1, brake: 5.4, turn: 0.9, quick: 4.6 },   // heavy, all steel: slow to start, steady in a bend
 };
 
 /** What the mirrors show: this street looking back, a still picture taken in the game itself (a true reflection would mean

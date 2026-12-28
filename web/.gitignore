@@ -2,3 +2,5 @@ node_modules/
 dist/
 .wrangler/
 .dev.vars
+# the uncut people (80 MB); the game loads the small s*.glb
+src/june/models/p*.glb

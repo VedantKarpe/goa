@@ -176,7 +176,7 @@ export class People {
     if (!visible) { if (p.obj) p.obj.visible = false; return; }
     if (!p.obj) { const m = this.build(p.c); p.obj = m.obj; p.legs = m.legs; this.group.add(p.obj); }
     p.obj.visible = true; p.obj.scale.setScalar(figures.scale * (FOLK2 < 1 ? (p.c.kid ? 0.86 : 1.22) * FOLK2 : 1));
-    p.obj.position.set(p.x, this.g.heightAt(p.x, p.z) + 0.15, p.z);
+    p.obj.position.set(p.x, this.g.groundAt(p.x, p.z) + 0.15, p.z);
     const near = Math.hypot(p.x - cx, p.z - cz) < 7;
     p.obj.rotation.y = near ? -Math.atan2(cz - p.z, cx - p.x) : -Math.atan2(p.hz, p.hx);
     const walking = (p.phase === 'toWork' || p.phase === 'toHome' || (p.phase === 'work' && p.strolling)) && !near;

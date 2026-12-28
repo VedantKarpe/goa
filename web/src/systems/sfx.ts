@@ -8,10 +8,13 @@ let made: AudioContext | null = null;
 export function prepareAudio() { if (!ctx && !made) try { made = new AudioContext(); } catch { /* no audio */ } }
 export function unlockAudio() {
   if (!ctx) try { ctx = made ?? new AudioContext(); if (ctx.state !== 'running') void ctx.resume().catch(() => { /* the next tap tries again */ }); master = ctx.createGain(); master.gain.value = soundOn ? 1 : 0; master.connect(ctx.destination); fx = ctx.createGain(); fx.connect(master); } catch { /* no audio */ }
-  else if (ctx.state !== 'running') void ctx.resume().catch(() => { /* the next tap tries again */ });   // (suspended, or on an iPhone 'interrupted' by a call or another app)
+  else if (ctx.state !== 'running' && !hushed) void ctx.resume().catch(() => { /* the next tap tries again */ });   // (suspended, or on an iPhone 'interrupted' by a call or another app)
 }
 /** The shared audio context and the master output (for the ambience and the music), once the player has tapped. */
 export function audio(): { ctx: AudioContext; out: GainNode } | null { return ctx && master ? { ctx, out: master } : null; }
+/** Quiet while something else has the screen (systems/realRide.ts), and back again. */
+let hushed = false;
+export function hushSound(on: boolean) { hushed = on; if (ctx) void (on ? ctx.suspend() : ctx.resume()).catch(() => { /* the next tap tries again */ }); }
 /** All sound on or off (remembered on this device). */
 export function setSound(on: boolean) { soundOn = on; try { localStorage.setItem('vg_sound', on ? 'on' : 'off'); } catch { /* private */ } if (master && ctx) master.gain.setTargetAtTime(on ? 1 : 0, ctx.currentTime, 0.1); }
 export function isSoundOn() { return soundOn; }

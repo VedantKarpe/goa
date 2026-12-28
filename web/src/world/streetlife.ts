@@ -45,7 +45,7 @@ function painted(geo: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
 
 /** A parked car on the kerb: where it is, what it is, and which copy it is in the parked cars' mesh (`start`), so it can
  *  be taken out when someone drives it away (`mesh` null once it has gone). */
-export interface ParkedCar { x: number; z: number; h: number; model: CarModel; col: number; mesh: THREE.BatchedMesh | null; start: number; count: number }
+export interface ParkedCar { x: number; z: number; h: number; model: CarModel; col: number; mesh: THREE.BatchedMesh | null; start: number; count: number; /** the street it stands on, how far along, which side of it (1: the left as the street runs) */ e?: number; s?: number; side?: number }
 
 /** Desktops in the realistic look: kerbs lined with parked cars as in a busy Goan town (phones keep fewer: triangles). */
 const DENSE = REAL && !LIGHT;
@@ -88,7 +88,7 @@ export function* streetLifeSteps(net: Network, g: Ground, free: (x: number, z: n
       const top = (X: number, Z: number) => Math.max(0.6, at(X, Z)) + ROAD;
       settle(SET, x, z, -ang, 2.1 * CAR_K, 1.2 * CAR_K, top); SET.scale.setScalar(CARS); SET.updateMatrix();
       if ([[1, 1], [1, -1], [-1, 1], [-1, -1]].some(([k, q]) => { WHEEL.set(k * 2.1 / 1.6, 0, q * 1.2 / 1.6).applyMatrix4(SET.matrix); return Math.abs(WHEEL.y - top(WHEEL.x, WHEEL.z)) > 0.2; })) continue;   // nobody parks across a sharp crease in the road, a wheel in the air
-      const pc: ParkedCar = { x, z, h: -ang, model, col, mesh: null, start: 0, count: 1 }; parked.push(pc);   // (its colour kept: driven away, it is the same car)
+      const pc: ParkedCar = { x, z, h: -ang, model, col, mesh: null, start: 0, count: 1, e, s, side: sd }; parked.push(pc);   // (its colour kept: driven away, it is the same car)
       cars.push({ m: SET.matrix.clone(), col, pc });
     }
   }
