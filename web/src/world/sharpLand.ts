@@ -3,7 +3,7 @@
 // Only the pieces within about 8 km are kept, so a few pictures at a time; further out the far land's own picture of all
 // of Goa (40 m a pixel) shows.
 import * as THREE from 'three';
-import { withCanopy, seaTone, satLand } from './canopy';
+import { withCanopy, seaTone, satLand, withHillWood } from './canopy';
 import { satTexture } from './terrain';
 import { T, type PanjimData } from './data';
 
@@ -52,7 +52,7 @@ export class SharpLand {
       const tex = new THREE.Texture(img); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 16; tex.needsUpdate = true;
       const mt = new THREE.MeshBasicMaterial({ map: tex, depthTest: false, depthWrite: false });
       const st = satTexture(p.key);   // the piece's satellite colours, as its own overview has them
-      mt.onBeforeCompile = sh => { satLand(sh, st.tex, st.on); withCanopy(sh); seaTone(sh); }; mt.customProgramCacheKey = () => 'sharp-sat';   // the woods with their crowns
+      mt.onBeforeCompile = sh => { satLand(sh, st.tex, st.on); withCanopy(sh); seaTone(sh); withHillWood(sh); }; mt.customProgramCacheKey = () => 'sharp-sat';   // the woods with their crowns
       const m = new THREE.Mesh(geo, mt);
       m.frustumCulled = false; m.renderOrder = 2; m.name = 'sharp ' + p.key;   // over the coarse far land (its coarser hills poked through)
       this.live.set(p.key, m); this.group.add(m); this.mats.push(m.material as THREE.Material);

@@ -4,6 +4,7 @@
 import type { PanjimData } from './data';
 import { fortOf } from '../areas/aguadaGround';
 import { fitOldGoa } from '../areas/oldgoaSites';
+import { glenArrival, glenOf, loadGlen, type Arrival } from './glen';
 
 interface Meta { x0: number; z0: number; step: number; nx: number; nz: number; h0: number; water: { n: string; k: number; p: [number, number, number][] }[]; pool: [number, number][]; poolY: number; mid: [number, number][]; midY: number; rail: [number, number, number][]; lookout: [number, number][] }
 interface Raw { m: Meta; h: Uint16Array; rock: Uint8Array; wet: Uint8Array; moss: Uint8Array; flow?: Uint16Array }
@@ -28,7 +29,7 @@ export function loadPatch(d: PanjimData): Promise<void> {
     for (let i = 0; i < f.length; i += 2) { if (fort.floor(f[i] * 20, f[i + 1] * 20)) { any = true; if (part.length > 2) out.push([part, flags]); part = []; } else part.push(f[i], f[i + 1]); }
     if (part.length > 2) out.push([part, flags]); return any ? out : [q];
   });   // the paths on Fort Aguada's walls and court: its models have them
-  const road = loadRoad(d); if (raw || !offset(d)) return road;
+  const road = Promise.all([loadRoad(d), loadGlen(d)]).then(() => {}); if (raw || !offset(d)) return road;
   const falls = asked ??= (async () => {
     const b = `${import.meta.env.BASE_URL}data/goa/dudhsagar`;
     try {
@@ -76,11 +77,11 @@ export function roadClear(d: PanjimData): (X: number, Z: number) => boolean {
 /** Is (X, Z) (this map's metres, also past its edge) in that jungle? There the trees between you and the camera step aside. */
 export function inJungle(d: PanjimData): (X: number, Z: number) => boolean {
   let L: [number, number][] | null = null;
-  return (X, Z) => { if (!line) return false; L ??= line.map(q => onMap(d, q)); const e = L[L.length - 1]; if (Math.hypot(X - e[0], Z - e[1]) < 1200) return true; for (const [x, z] of L) if (Math.abs(X - x) < 190 && Math.abs(Z - z) < 190) return true; return false; };
+  const glen = glenOf(d); return (X, Z) => { if (glen && glen.far(X, Z) < 420) return true; if (!line) return false; L ??= line.map(q => onMap(d, q)); const e = L[L.length - 1]; if (Math.hypot(X - e[0], Z - e[1]) < 1200) return true; for (const [x, z] of L) if (Math.abs(X - x) < 190 && Math.abs(Z - z) < 190) return true; return false; };
 }
 /** How closed the jungle is at (X, Z) of map `d`: 1 round the falls and along the jeep road, 0 elsewhere. Null: none on this map. */
 export function jungleOf(d: PanjimData): ((X: number, Z: number) => number) | null {
-  const p = patchOf(d); let w = woods.get(d);
+  const p = patchOf(d), gl = glenOf(d); let w = woods.get(d);
   if (w === undefined && line) {
     const W = d.W, H = d.H, R = 9; let a: Uint8Array | 0 = 0;
     const L = line.map(q => onMap(d, q));
@@ -93,8 +94,8 @@ export function jungleOf(d: PanjimData): ((X: number, Z: number) => number) | nu
     }
     woods.set(d, w = a);
   }
-  if (!p && !w) return null;
-  return (X, Z) => { const x = Math.floor(X / 20), z = Math.floor(Z / 20), r = w && x >= 0 && z >= 0 && x < d.W && z < d.H ? w[z * d.W + x] / 255 * 0.85 : 0; return Math.max(r, p ? p.jungle(X, Z) : 0); };
+  if (!p && !w && !gl) return null;
+  return (X, Z) => { const x = Math.floor(X / 20), z = Math.floor(Z / 20), r = w && x >= 0 && z >= 0 && x < d.W && z < d.H ? w[z * d.W + x] / 255 * 0.85 : 0; return Math.max(r, p ? p.jungle(X, Z) : 0, gl ? gl.jungle(X, Z) : 0); };
 }
 
 export class Patch {
@@ -123,9 +124,9 @@ export class Patch {
 export function patchOf(d: PanjimData): Patch | null { const o = raw && offset(d); return o ? new Patch(o[0], o[1], raw!) : null; }
 /** Coming to the falls (their pin on the map is up on the rock face): stand on the pool's south shore instead, the
  *  whole of the falls ahead, seen first from the air in front of them (`eye`, looking at `at`). Null: not coming to the falls. */
-export function fallsArrival(d: PanjimData, x: number, z: number): { x: number; z: number; eye: [number, number, number]; at: [number, number, number] } | null {
-  const o = raw && offset(d); if (!o || Math.hypot(x - o[0] - 4200, z - o[1] - 1890) > 330) return null;
-  return { x: o[0] + 4186, z: o[1] + 2146, eye: [o[0] + 4206, 352, o[1] + 2425], at: [o[0] + 4206, 312, o[1] + 2025] };
+export function fallsArrival(d: PanjimData, x: number, z: number): Arrival | null {
+  const o = raw && offset(d); if (!o || Math.hypot(x - o[0] - 4200, z - o[1] - 1890) > 330) return glenArrival(d, x, z);
+  return { x: o[0] + 4186, z: o[1] + 2146, eye: [o[0] + 4206, 352, o[1] + 2425], at: [o[0] + 4206, 312, o[1] + 2025], heading: -Math.PI / 2, yaw: Math.PI / 2 };
 }
 /** The keeper's hut and the shelter at Dudhsagar have models of their own (world/dudhsagarFalls.ts), and Fort Aguada
  *  with its lighthouse: is this outline

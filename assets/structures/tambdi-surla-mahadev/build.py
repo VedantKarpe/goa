@@ -1,498 +1,522 @@
-"""Mahadev temple, Tambdi Surla (12th-13th c., Kadamba, black basalt), built in Blender from a script.
+"""Mahadev temple, Tambdi Surla (Kadamba, about the 13th century), built in Blender from a script, stone by stone.
 
     "C:\\Program Files\\Blender Foundation\\Blender 5.1\\blender.exe" -b --python assets/structures/tambdi-surla-mahadev/build.py -- --export
-    (or run inside a live Blender: exec(open(path).read()))
 
-Plan from OpenStreetMap way 1209242185 (the temple's outline, about 13 m long, axis turned 21.9 deg north of east):
-the sanctum (garbhagriha) with its three-tier stepped tower (shikhara, the top unfinished) at the west end, the
-vestibule (antarala) and the open pillared Nandi hall (mandapa) at the east end, entered from the east, north and
-south over steps, under a low hipped roof of stone slabs. Heights are not published anywhere: taken from the
-proportions in the reference photographs (a seated man on the hall's ledge for scale). See README.md.
+Plan from OpenStreetMap way 1209242185 (the temple's outline, about 13 m long, axis turned 21.9 deg north of east): the
+sanctum (garbhagriha) with its two-tiered tower (vimana) and crown at the west end, the vestibule (antarala) with the
+tower's front (sukanasa) over it, and the open pillared hall (mandapa) at the east end, entered from the east, north and
+south, under a low hipped roof of long stone slabs. No survey is published: heights and shapes are taken from the
+proportions in photographs (Wikimedia Commons; see README.md for whose). They were looked at, never copied into the model.
+
+Every course is a ring of separate slabs, each a little off true, some broken, each with its own shade; the finer grain,
+lichen and streaks are drawn by the game (web/src/areas/tambdisurla.ts).
 
 Metres. Blender x = along the temple's axis towards the entrance (east), y = to its left (north), z = up; the root
-empty turns it onto the real axis. Origin = the outline's centre (15.439049 N, 74.252560 E), on the ground.
+turns it onto the real axis. Origin = the outline's centre (15.439049 N, 74.252560 E), on the ground.
 """
-import bpy, math, random, sys, pathlib
+import bpy, json, math, random, struct, sys, pathlib
 
-HERE = pathlib.Path(__file__).resolve().parent if '__file__' in globals() else pathlib.Path(r'C:\Users\Vedant\AppData\Roaming\Claude\scratch-workspaces\8334cfac-8b25-471b-9b15-5a890fab10fa\06a36cf6-d85a-45f4-9bd3-f88f13d44693\scratch-2026-11-07-9988ed\rakhondar\assets\structures\tambdi-surla-mahadev')
+HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent.parent.parent
-NAME = 'tambdisurla'
-AXIS_DEG = 21.9
-rnd = random.Random(7)
+NAME, AXIS_DEG = 'tambdisurla', 21.9
+rnd = random.Random(13)
+U = rnd.uniform
 
-# ---------------------------------------------------------------- materials (flat colours: the game paints each one)
-COLS = {
-    'basalt': '#56585b',        # the dark grey-black stone of the walls
-    'basalt_lichen': '#5e625e', # some blocks greener, weathered
-    'basalt_top': '#9c9e9e',    # every upward face: the pale weathered tops of the courses (as in the photos)
-    'roof': '#8a8c8c',          # the hall's slab roof, bleached
-    'roof_top': '#9c9e9e',
-    'seam': '#5a5d60',          # joints between roof slabs
-    'dark': '#18191a',          # openings, the sanctum's door, niches
-    'figure': '#7c7a74',        # reliefs in the niches
-    'paving': '#9a978f',        # the stone apron round the temple
-    'paving_top': '#a9a69e',
-}
+# ---------------------------------------------------------------- colours (linear light)
+TOWER = (0.050, 0.049, 0.048)     # the tower and mouldings: nearly black, weathered
+WALL = (0.105, 0.101, 0.096)      # the plain walls: paler grey, washed by the rain
+ROOF = (0.165, 0.150, 0.132)      # the hall's roof slabs: grey-brown, bleached
+SEAT = (0.120, 0.114, 0.106)      # the seat wall and the hall's plinth
+COL = (0.080, 0.077, 0.074)       # the columns
+DARK = (0.006, 0.006, 0.006)      # behind the joints, openings
+CARVE = (0.130, 0.126, 0.118)     # carved panels and figures, worn paler
+PAVE = (0.360, 0.255, 0.205)      # the paving round the temple: pinkish slabs
+LICHEN = (0.30, 0.30, 0.275)
+MOSS = (0.035, 0.045, 0.020)
 
-
-def srgb(h):
-    h = h.lstrip('#'); c = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
-    return (*[v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in c], 1)
+V, F, C = [], [], []              # the whole model: vertices, faces (3 or 4 corners), a colour for each face
+_dim = [1.0]                      # shade for what stands inside the hall
 
 
-def material(n):
-    m = bpy.data.materials.get('ts_' + n) or bpy.data.materials.new('ts_' + n)
-    m.use_nodes = True
-    b = next(x for x in m.node_tree.nodes if x.type == 'BSDF_PRINCIPLED')
-    b.inputs['Base Color'].default_value = srgb(COLS[n]); b.inputs['Roughness'].default_value = 0.95
-    m.diffuse_color = srgb(COLS[n])
-    attr = next((x for x in m.node_tree.nodes if x.type == 'VERTEX_COLOR'), None) or m.node_tree.nodes.new('ShaderNodeVertexColor')
-    attr.layer_name = 'Col'; m.node_tree.links.new(attr.outputs['Color'], b.inputs['Base Color'])
-    return m
+def noise(x, y, z):
+    return 0.5 + 0.25 * math.sin(x * 2.9 + 1.3 * math.sin(z * 2.1)) * math.cos(y * 2.3 + 0.7 * math.sin(x * 1.1)) + 0.25 * math.sin(z * 3.7 + y * 1.9 + x * 0.8)
 
 
-# ---------------------------------------------------------------- a geometry accumulator: one mesh per material
-G = {}   # material -> (verts, faces, face colours)
-_tint = [1.0]   # this block's own shade (set by each primitive: every stone a little different)
-
-STONE = {'basalt', 'basalt_lichen', 'basalt_top', 'figure'}
-LICHEN = (0.62, 0.63, 0.60)   # the pale grey-white lichen patches of the photos (linear)
-MOSS = (0.10, 0.12, 0.07)     # the monsoon's dark green-black stain low on the walls
-
-
-def _noise(x, y, z, s):
-    """A smooth-ish value 0..1 from sines (no textures: the colour is painted per face)."""
-    return 0.5 + 0.25 * math.sin(x * 1.7 / s + 1.3 * math.sin(z * 0.9 / s)) * math.cos(y * 1.3 / s + 0.7 * math.sin(x * 0.6 / s))                + 0.25 * math.sin(z * 2.1 / s + y * 0.8 / s + 2.0)
-
-
-def paint(mat, cx, cy, cz, nz):
-    """A face's colour: its material, this block's shade, lichen patches higher up and on the tops, the monsoon
-    stain low down, and the faces looking down darker."""
-    c = list(srgb(COLS[mat])[:3])
-    if mat in STONE or mat in ('roof', 'roof_top', 'seam'):
-        t = _tint[0]; c = [v * t for v in c]
-        lich = _noise(cx * 1.3 + cz, cy * 1.3 - cz * 0.7, cz * 2.5, 0.35) - (0.52 if mat in ('basalt_top', 'roof', 'roof_top') else 0.62) + 0.06 * cz / 8
-        if lich > 0.0: k = min(0.55, lich * 2.5); c = [a * (1 - k) + b * k for a, b in zip(c, LICHEN)]
-        if mat in STONE and cz < 1.4:   # the plinth: wet half the year
-            k = 0.45 * (1 - cz / 1.4) * (0.6 + 0.8 * _noise(cy, cx, cz, 0.5)); c = [a * (1 - k) + b * k for a, b in zip(c, MOSS)]
-        if nz < -0.5: c = [v * 0.55 for v in c]
-    elif mat in ('paving', 'paving_top'):
-        k = 0.85 + 0.3 * _noise(cx, cy, 0, 1.5) * _tint[0]; c = [v * k for v in c]
-    return tuple(max(0.0, min(1.0, v)) for v in c) + (1.0,)
+def face(pts, col, tint=1.0):
+    n = len(V); V.extend(pts); F.append(tuple(range(n, n + len(pts))))
+    a, b, c = pts[0], pts[1], pts[2]
+    u = [b[i] - a[i] for i in range(3)]; v = [c[i] - a[i] for i in range(3)]
+    nz = u[0] * v[1] - u[1] * v[0]; L = math.sqrt((u[1] * v[2] - u[2] * v[1]) ** 2 + (u[2] * v[0] - u[0] * v[2]) ** 2 + nz * nz) or 1; nz /= L
+    cx, cy, cz = (sum(p[i] for p in pts) / len(pts) for i in range(3))
+    k = [x * tint * _dim[0] for x in col]
+    if col not in (DARK, PAVE):
+        if nz > 0.5:      # what faces the sky has gone pale with lichen, in patches
+            m = max(0.0, min(0.6, 0.18 + 0.75 * (noise(cx * 1.7, cy * 1.7, cz) - 0.35))) * (0.35 if col is ROOF else 1) * _dim[0]; k = [a * (1 - m) + b * m for a, b in zip(k, LICHEN)]
+        elif nz < -0.5: k = [a * 0.45 for a in k]
+        if cz < 1.0:      # the foot of the plinth, damp half the year
+            m = 0.5 * (1 - cz) * noise(cy, cx, cz * 3); k = [a * (1 - m) + b * m for a, b in zip(k, MOSS)]
+    C.append(tuple(max(0.0, min(1.0, x)) for x in k))
 
 
-def _add(mat, verts, faces):
-    v, f, cl = G.setdefault(mat, ([], [], []))
-    o = len(v); v.extend(verts)
-    for fc in faces:
-        f.append(tuple(i + o for i in fc))
-        pts = [verts[i] for i in fc]; n = len(pts)
-        cx, cy, cz = (sum(p[k] for p in pts) / n for k in range(3))
-        a, b, c = pts[0], pts[1], pts[2]
-        ux, uy, uz = b[0] - a[0], b[1] - a[1], b[2] - a[2]; vx, vy, vz = c[0] - a[0], c[1] - a[1], c[2] - a[2]
-        nx, ny, nzz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx; L = math.sqrt(nx * nx + ny * ny + nzz * nzz) or 1
-        cl.append(paint(mat, cx, cy, cz, nzz / L))
+def tone(): return 0.68 + 0.64 * rnd.random()
 
 
-def stone():
-    return 'basalt_lichen' if rnd.random() < 0.22 else 'basalt'
+def hexa(b, t, col, tint=None, skip=()):
+    """A block from its bottom corners and its top corners (4 each, anticlockwise from above). skip: 'b', 't' or side 0-3."""
+    s = tone() if tint is None else tint
+    if 'b' not in skip: face([b[3], b[2], b[1], b[0]], col, s)
+    if 't' not in skip: face(list(t), col, s)
+    for i in range(4):
+        if i not in skip: j = (i + 1) % 4; face([b[i], b[j], t[j], t[i]], col, s)
 
 
-TOPS = {'basalt': 'basalt_top', 'basalt_lichen': 'basalt_top', 'roof': 'roof_top', 'paving': 'paving_top', 'figure': 'basalt_top'}
+def box(x0, x1, y0, y1, z0, z1, col, tint=None, skip=(), j=0.0, top=0.0):
+    """A box; j: each corner this much off true; top: how far the top draws in."""
+    q = lambda x, y, z: (x + U(-j, j), y + U(-j, j), z + U(-j, j) * 0.6)
+    hexa([q(x0, y0, z0), q(x1, y0, z0), q(x1, y1, z0), q(x0, y1, z0)], [q(x0 + top, y0 + top, z1), q(x1 - top, y0 + top, z1), q(x1 - top, y1 - top, z1), q(x0 + top, y1 - top, z1)], col, tint, skip)
 
 
-def frustum(cx, cy, z0, bx, by, h, tx=None, ty=None, mat=None, sx=0.0):
-    """A box from z0 to z0+h, half sizes bx,by at the bottom and tx,ty at the top (a box when equal). Its top face
-    takes the material's weathered colour. sx shifts the top along x (a sloped front)."""
-    mat = mat or stone(); tx = bx if tx is None else tx; ty = by if ty is None else ty
-    _tint[0] = 0.72 + 0.56 * rnd.random()
-    z1 = z0 + h
-    v = [(cx - bx, cy - by, z0), (cx + bx, cy - by, z0), (cx + bx, cy + by, z0), (cx - bx, cy + by, z0),
-         (cx - tx + sx, cy - ty, z1), (cx + tx + sx, cy - ty, z1), (cx + tx + sx, cy + ty, z1), (cx - tx + sx, cy + ty, z1)]
-    sides = [(0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)]
-    _add(mat, v, sides + [(3, 2, 1, 0)])
-    _add(TOPS.get(mat, mat), [v[4], v[5], v[6], v[7]], [(0, 1, 2, 3)])
+# ---------------------------------------------------------------- rings of slabs round an outline
+def rect(x0, x1, y0, y1): return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
 
 
-def box(cx, cy, z0, bx, by, h, mat=None):
-    frustum(cx, cy, z0, bx, by, h, mat=mat)
+def ratha(cx, H, s=1.0):
+    """The sanctum's stepped plan: each face comes forward twice towards its middle (H: half width at the middle)."""
+    c, m, a, b = H - 0.32 * s, H - 0.16 * s, (H - 0.32 * s) * 0.70, (H - 0.32 * s) * 0.38
+    side = [(-c, -c), (-a, -c), (-a, -m), (-b, -m), (-b, -H), (b, -H), (b, -m), (a, -m), (a, -c)]
+    out = []
+    for _ in range(4): out += [(cx + x, y) for x, y in side]; side = [(-y, x) for x, y in side]
+    return out
 
 
-def boxx(x0, x1, y0, y1, z0, z1, mat=None):
-    box((x0 + x1) / 2, (y0 + y1) / 2, z0, (x1 - x0) / 2, (y1 - y0) / 2, z1 - z0, mat)
-
-
-def prism(cx, cy, z0, r, h, n=8, r1=None, mat=None):
-    mat = mat or stone(); r1 = r if r1 is None else r1
-    _tint[0] = 0.72 + 0.56 * rnd.random()
-    v = []; a0 = math.pi / n
+def grow(P, o):
+    """The outline moved out by o (its edges all run along x or y)."""
+    n, out = len(P), []
     for i in range(n):
-        a = a0 + 2 * math.pi * i / n; v.append((cx + r * math.cos(a), cy + r * math.sin(a), z0))
-    for i in range(n):
-        a = a0 + 2 * math.pi * i / n; v.append((cx + r1 * math.cos(a), cy + r1 * math.sin(a), z0 + h))
-    f = [(i, (i + 1) % n, n + (i + 1) % n, n + i) for i in range(n)] + [tuple(reversed(range(n)))]
-    _add(mat, v, f)
-    _add(TOPS.get(mat, mat), v[n:], [tuple(range(n))])
+        (ax, ay), (bx, by), (cx, cy) = P[i - 1], P[i], P[(i + 1) % n]
+        la, lb = math.hypot(bx - ax, by - ay), math.hypot(cx - bx, cy - by)
+        n1, n2 = ((by - ay) / la, -(bx - ax) / la), ((cy - by) / lb, -(cx - bx) / lb)
+        out.append((bx + o * (n1[0] + n2[0]), by + o * (n1[1] + n2[1])) if abs(n1[0] * n2[0] + n1[1] * n2[1]) < 0.5 else (bx + o * n1[0], by + o * n1[1]))
+    return out
 
 
-def quad(mat, a, b, c, d):
-    _tint[0] = 1.0; _add(mat, [a, b, c, d], [(0, 1, 2, 3)])
+def ring(P, z0, z1, o0, o1, col=TOWER, long=0.8, j=0.02, broken=0.05, deep=0.3, keep=None, bottom=True):
+    """One course: slabs laid round outline P from z0 to z1, their face o0 out at the bottom and o1 at the top.
+    keep(x, y): only the slabs whose middle passes (openings; what is hidden in the next room is left out)."""
+    B, Tt, I = grow(P, o0), grow(P, o1), grow(P, min(o0, o1) - deep)
+    for i in range(len(P)):
+        k = (i + 1) % len(P); L = math.hypot(B[k][0] - B[i][0], B[k][1] - B[i][1])
+        if L < 0.02: continue
+        n = max(1, round(L / (long * U(0.75, 1.3)))); cut = [0.0] + sorted((m + U(-0.22, 0.22)) / n for m in range(1, n)) + [1.0]
+        nx, ny = (B[k][1] - B[i][1]) / L, -(B[k][0] - B[i][0]) / L
+        at = lambda Q, t, d: (Q[i][0] + (Q[k][0] - Q[i][0]) * t + nx * d, Q[i][1] + (Q[k][1] - Q[i][1]) * t + ny * d)
+        for a, b in zip(cut, cut[1:]):
+            m = at(B, (a + b) / 2, 0)
+            if keep and not keep(*m): continue
+            g = min(0.012 / L, (b - a) * 0.1); a0, b0 = a + (g if a > 0 else 0), b - (g if b < 1 else 0)
+            d = U(-j, j); u, w = z1 + U(-j, j) * 0.55, z0 + U(-j, j) * 0.3; tip = U(-j, j) * 0.4
+            if rnd.random() < broken: d -= U(0.05, 0.14)
+            p = lambda Q, t, dd, z: (*at(Q, t, dd), z)
+            hexa([p(B, a0, d, w), p(B, b0, d, w), p(I, b0, 0, w), p(I, a0, 0, w)], [p(Tt, a0, d, u - tip), p(Tt, b0, d, u + tip), p(I, b0, 0, u), p(I, a0, 0, u)], col, None, (2,) if bottom else (2, 'b'))
+
+
+def core(P, z0, z1, o):
+    """The dark mass behind the slabs: what shows in the joints."""
+    Q = grow(P, o); n = len(Q)
+    for i in range(n): a, b = Q[i], Q[(i + 1) % n]; face([(*a, z0), (*b, z0), (*b, z1), (*a, z1)], DARK)
+    xs, ys = [q[0] for q in Q], [q[1] for q in Q]
+    face([(min(xs), min(ys), z1), (max(xs), min(ys), z1), (max(xs), max(ys), z1), (min(xs), max(ys), z1)], TOWER, 0.6) if len(Q) == 4 else face([(*q, z1) for q in Q[::9]], TOWER, 0.6)
+
+
+def teeth(P, z, h, o, w=0.13, gap=0.25, col=TOWER, keep=None):
+    """A row of small upright blocks standing close together round a course (the tower's castellated bands)."""
+    Q = grow(P, o)
+    for i in range(len(Q)):
+        a, b = Q[i], Q[(i + 1) % len(Q)]; L = math.hypot(b[0] - a[0], b[1] - a[1])
+        if L < 0.12: continue
+        ux, uy = (b[0] - a[0]) / L, (b[1] - a[1]) / L; n = max(1, round(L / gap))
+        for k in range(n):
+            t = (k + 0.5) * L / n; x, y = a[0] + ux * t, a[1] + uy * t
+            if keep and not keep(x, y) or rnd.random() < 0.04: continue
+            hw, d, hh = w * U(0.42, 0.55), U(-0.02, 0.03), h * U(0.86, 1.02)
+            q = lambda s, e, zz: (x + ux * s + uy * e, y + uy * s - ux * e, zz)
+            hexa([q(-hw, d, z), q(hw, d, z), q(hw, -0.12, z), q(-hw, -0.12, z)], [q(-hw, d, z + hh), q(hw, d, z + hh), q(hw, -0.12, z + hh), q(-hw, -0.12, z + hh)], col, None, ('b', 2))
+
+
+def kapota(P, z, h, o, **k):   # an eave: a slab whose face slopes back up from a sharp overhanging edge
+    ring(P, z, z + h * 0.5, o - 0.07, o, **k); ring(P, z + h * 0.5, z + h, o - 0.02, o - 0.14, bottom=False, **k)
+
+
+# ---------------------------------------------------------------- carved things
+def spin(x, y, prof, col, n=8, turn=0.0):
+    """Turned stone: a ring of faces through each (z, r)."""
+    s = tone(); P = [[(x + r * math.cos(turn + 2 * math.pi * i / n), y + r * math.sin(turn + 2 * math.pi * i / n), z) for i in range(n)] for z, r in prof]
+    for a, b in zip(P, P[1:]):
+        for i in range(n): k = (i + 1) % n; face([a[i], a[k], b[k], b[i]], col, s)
+
+
+def frame(cx, cy, d):
+    """Points from (right, out, up) on a wall facing d ('n', 's', 'e', 'w')."""
+    ox, oy = {'n': (0, 1), 's': (0, -1), 'e': (1, 0), 'w': (-1, 0)}[d]
+    return lambda r, o, z: (cx + ox * o - oy * r, cy + oy * o + ox * r, z)
+
+
+def slab_on(q, r0, r1, o0, o1, z0, z1, col, tint=None, top=0.0, skip=('b',)):
+    hexa([q(r0, o1, z0), q(r1, o1, z0), q(r1, o0, z0), q(r0, o0, z0)][::1], [q(r0 + top, o1, z1), q(r1 - top, o1, z1), q(r1 - top, o0, z1), q(r0 + top, o0, z1)], col, tint, skip)
+
+
+def stele(cx, cy, z, w, h, d, figure=True):
+    """A carved panel standing against the tower: a frame on a ledge, a pointed arch, a god seated in it, the face of
+    glory over it."""
+    q = frame(cx, cy, d); a = w / 2
+    slab_on(q, -a * 1.35, a * 1.35, -0.2, 0.16, z, z + h * 0.09, TOWER)
+    slab_on(q, -a, a, -0.2, 0.06, z + h * 0.09, z + h * 0.80, CARVE, 0.5)
+    slab_on(q, -a * 0.8, a * 0.8, -0.2, 0.06, z + h * 0.80, z + h * 0.90, CARVE, 0.55, a * 0.22)
+    slab_on(q, -a * 0.34, a * 0.34, -0.2, 0.08, z + h * 0.86, z + h * 1.04, CARVE, 0.7, a * 0.1)
+    if not figure: return
+    for s in (-1, 1):                                                                    # the arch's two posts
+        r = sorted((s * a * 0.98, s * a * 0.72)); slab_on(q, r[0], r[1], 0.04, 0.12, z + h * 0.09, z + h * 0.56, CARVE, 0.7)
+    N = 7; R0, R1 = a * 0.98, a * 0.70                                                    # and its curve
+    for i in range(N):
+        t0, t1 = math.pi * i / N, math.pi * (i + 1) / N; e = lambda R, t: (R * math.cos(t), z + h * 0.56 + R * math.sin(t) * 0.92)
+        p0, p1, p2, p3 = e(R0, t0), e(R0, t1), e(R1, t1), e(R1, t0)
+        face([q(p[0], 0.12, p[1]) for p in (p0, p1, p2, p3)][::1], CARVE, U(0.55, 0.85))
+        face([q(p3[0], 0.12, p3[1]), q(p2[0], 0.12, p2[1]), q(p2[0], 0.05, p2[1]), q(p3[0], 0.05, p3[1])], CARVE, 0.5)
+    face([q(-R1, 0.065, z + h * 0.1), q(R1, 0.065, z + h * 0.1), q(R1, 0.065, z + h * 0.56), q(R1 * 0.7, 0.065, z + h * 0.70), q(0, 0.065, z + h * 0.78), q(-R1 * 0.7, 0.065, z + h * 0.70), q(-R1, 0.065, z + h * 0.56)], TOWER, 0.35)
+    def lump(r, zz, rr, rz, o=0.07, col=CARVE, t=1.0):                                    # (a flattened knob: eight faces to a point)
+        c = q(r, o + rr * 0.75, zz); E = [q(r + rr * math.cos(k * math.pi / 3), o, zz + rz * math.sin(k * math.pi / 3)) for k in range(6)]
+        for k in range(6): face([E[k], E[(k + 1) % 6], c], col, t * (0.8 + 0.06 * k))
+    u = h * 0.1
+    lump(0, z + h * 0.40, a * 0.27, u * 1.5); lump(0, z + h * 0.59, a * 0.17, u * 0.8); lump(0, z + h * 0.67, a * 0.10, u * 0.6)   # body, head, crown
+    lump(-a * 0.30, z + h * 0.20, a * 0.34, u * 0.65); lump(a * 0.30, z + h * 0.20, a * 0.34, u * 0.65)                              # crossed legs
+    for s in (-1, 1): lump(s * a * 0.36, z + h * 0.45, a * 0.13, u * 0.9); lump(s * a * 0.50, z + h * 0.57, a * 0.09, u * 0.7)         # four arms
+
+
+def kuta(x, y, z, s):
+    """A small stepped shrine on a ledge: body, eaves, a worn top."""
+    j = 0.02
+    box(x - s * .40, x + s * .40, y - s * .40, y + s * .40, z, z + s * .34, TOWER, j=j, skip=('b',))
+    box(x - s * .55, x + s * .55, y - s * .55, y + s * .55, z + s * .34, z + s * .50, TOWER, j=j, top=s * .10)
+    if rnd.random() < 0.12: return
+    box(x - s * .36, x + s * .36, y - s * .36, y + s * .36, z + s * .50, z + s * .66, TOWER, j=j, skip=('b',))
+    if rnd.random() < 0.25: return
+    box(x - s * .42, x + s * .42, y - s * .42, y + s * .42, z + s * .66, z + s * .92, TOWER, j=j, top=s * .22)
+
+
+def upright(cx, cy, z, w, h, d):
+    """A plain standing slab on a ledge (many of the tower's panels are blank or worn smooth)."""
+    q = frame(cx, cy, d); a = w / 2; slab_on(q, -a, a, -0.16, U(0.03, 0.10), z, z + h * U(0.85, 1.1), CARVE, U(0.45, 0.95), a * U(0, 0.3))
+
+
+def pilaster(cx, cy, d, z0, z1, w=0.2, out=0.075):
+    """A flat pillar on the wall: foot, shaft with a square block half way, rings, capital."""
+    q = frame(cx, cy, d); a = w / 2; h = z1 - z0; t = U(0.85, 1.25)
+    for f0, f1, k, o in ((0, .09, 1.35, 1.5), (.09, .13, 1.1, 1.2), (.13, .46, .86, .9), (.46, .60, 1.12, 1.25), (.60, .78, .86, .9), (.78, .82, 1.15, 1.35), (.82, .86, .8, .8), (.86, .91, 1.25, 1.5), (.91, 1, 1.6, 1.8)):
+        slab_on(q, -a * k, a * k, -0.02, out * o, z0 + h * f0, z0 + h * f1, WALL, t * U(0.9, 1.1), 0, ('b', 2) if o < 1.1 else (2,))
+
+
+def masonry(P, z0, z1, keep=None):
+    """The plain wall: uneven courses of dressed blocks, washed grey, their joints dark."""
+    z, hs = z0, []
+    while z < z1 - 0.2: h = U(0.30, 0.50); hs.append(h); z += h
+    k = (z1 - z0) / sum(hs); z = z0
+    for h in hs: ring(P, z + 0.006, z + h * k - 0.006, 0, 0, col=WALL, long=0.62, j=0.016, broken=0, deep=0.1, keep=keep, bottom=False); z += h * k
 
 
 # ---------------------------------------------------------------- the plan
-GX0, GX1, GH = -6.9, -2.1, 2.4        # sanctum: x from GX0 to GX1, half width GH (4.8 m square)
-GC = (GX0 + GX1) / 2
-AX0, AX1, AH = GX1, -0.4, 1.75       # vestibule
-MX0, MX1, MH = AX1, 7.2, 3.5         # hall platform (the photos: about one and a half times the sanctum's length)
-MC = (MX0 + MX1) / 2
-PL = 1.0                             # the plinth's height (sanctum); the hall's floor is a little lower
-FL = 0.92
-WALL_TOP = 3.4
+SX0, SX1 = -6.75, -2.15                   # the sanctum: 4.6 m each way at its middle faces
+SC, SH = (SX0 + SX1) / 2, (SX1 - SX0) / 2
+AX0, AX1, AH = SX1 - 0.35, 0.5, 1.75      # the vestibule
+MX0, MX1, MH = AX1, 6.7, 3.5              # the hall
+PL, FL, WT = 1.0, 0.92, 3.38              # tops of the plinths, and of the walls
+LEDGE = 4.50                              # the first ledge of the tower
 
 
-def adhisthana(x0, x1, y0, y1, top, skip=()):
-    """The moulded plinth: bands stepping in and out, as Kadamba temples have (upana, jagati, kumuda, kantha, pattika).
-    skip: x or y spans left open for steps, as ('y', a, b) on the east face etc. (handled by the caller's steps)."""
-    k = top / 1.0
-    bands = [(0.0, 0.14, 0.32), (0.14, 0.36, 0.22), (0.36, 0.50, 0.14), (0.50, 0.58, 0.20), (0.58, 0.70, 0.04),
-             (0.70, 0.84, 0.18), (0.84, 1.0, 0.08)]
-    m = stone()
-    for z0, z1, o in bands:
-        boxx(x0 - o, x1 + o, y0 - o, y1 + o, z0 * k, z1 * k, m)
+def plinth(P, keep=None):
+    """The moulded base: a broad foot, a sharp keel, a dark hollow, a cap."""
+    k = dict(keep=keep, long=1.0)
+    core(P, 0, PL, 0.0)
+    ring(P, 0.00, 0.20, 0.34, 0.31, **k); ring(P, 0.20, 0.34, 0.27, 0.12, **k)
+    ring(P, 0.38, 0.49, 0.16, 0.36, **k); ring(P, 0.49, 0.58, 0.36, 0.14, **k)
+    ring(P, 0.58, 0.70, 0.07, 0.07, **k)
+    ring(P, 0.70, 0.82, 0.22, 0.27, **k); ring(P, 0.82, 1.00, 0.12, 0.05, **k)
 
 
-def pilasters_x(x0, x1, y, side, z0, z1, every=0.55, w=0.12, out=0.05):
-    """Thin pilaster strips up a wall that runs along x at y (side = +1 north face, -1 south face)."""
-    n = max(2, int((x1 - x0) / every))
-    for i in range(n + 1):
-        x = x0 + (x1 - x0) * i / n
-        boxx(x - w, x + w, y - (out if side < 0 else 0) - 0.02 * (side < 0), y + (out if side > 0 else 0), z0, z1)
+def cornice(P, z, keep=None):
+    """From the wall's top to the first ledge: eaves, a band of blocks, eaves, a band of blocks."""
+    k = dict(keep=keep)
+    core(P, z - 0.02, LEDGE - 0.03, -0.03)
+    ring(P, z, z + 0.10, 0.04, 0.13, **k); kapota(P, z + 0.10, 0.17, 0.38, **k); ring(P, z + 0.27, z + 0.34, 0.09, 0.09, **k)
+    teeth(P, z + 0.34, 0.17, 0.22, keep=keep); ring(P, z + 0.51, z + 0.59, 0.20, 0.28, **k)
+    kapota(P, z + 0.59, 0.16, 0.42, **k); ring(P, z + 0.75, z + 0.81, 0.08, 0.08, **k)
+    teeth(P, z + 0.81, 0.20, 0.24, keep=keep); ring(P, z + 1.01, LEDGE, 0.24, 0.30, **k)
 
 
-def pilasters_y(y0, y1, x, side, z0, z1, every=0.55, w=0.12, out=0.05):
-    n = max(2, int((y1 - y0) / every))
-    for i in range(n + 1):
-        y = y0 + (y1 - y0) * i / n
-        boxx(x - (out if side < 0 else 0), x + (out if side > 0 else 0), y - w, y + w, z0, z1)
-
-
-def kuta(cx, cy, z0, s, mat=None):
-    """A miniature shrine (aedicule) of the tower: a little body, a projecting cornice, a stepped top and a knob."""
-    m = mat or stone()
-    # eight hundred years of weather: each a little off true, some worn lower, some with the top gone
-    s *= 0.9 + 0.2 * rnd.random(); cx += (rnd.random() - 0.5) * 0.06; cy += (rnd.random() - 0.5) * 0.06
-    worn = rnd.random()
-    box(cx, cy, z0, s * 0.42, s * 0.42, s * 0.55, m)
-    box(cx, cy, z0 + s * 0.55, s * 0.55, s * 0.55, s * 0.12, m)
-    if worn < 0.12: return                                   # broken off above the cornice
-    box(cx, cy, z0 + s * 0.67, s * 0.40, s * 0.40, s * 0.14, m)
-    box(cx, cy, z0 + s * 0.81, s * 0.28, s * 0.28, s * 0.12, m)
-    if worn < 0.35: return                                   # the finial gone
-    box(cx, cy, z0 + s * 0.93, s * 0.14, s * 0.14, s * 0.14, m)
-
-
-def shala(cx, cy, z0, w, d, along_x, mat=None):
-    """The wider miniature shrine in the middle of each face of a tier (wagon roof, stepped)."""
-    m = mat or stone(); hx, hy = (w, d) if along_x else (d, w)
-    box(cx, cy, z0, hx * 0.9, hy * 0.9, 0.38, m)
-    box(cx, cy, z0 + 0.38, hx * 1.05, hy * 1.05, 0.1, m)
-    for i, s in enumerate((0.85, 0.65, 0.45)):
-        if along_x: box(cx, cy, z0 + 0.48 + i * 0.11, hx * s, hy * 0.75, 0.11, m)
-        else: box(cx, cy, z0 + 0.48 + i * 0.11, hx * 0.75, hy * s, 0.11, m)
-
-
-def niche(cx, cy, z0, w, h, face, figure=True):
-    """A shallow niche on a face (face: 'n','s','e','w'): a dark recess with a frame, and a relief in it."""
-    t = 0.06
-    if face in 'ns':
-        sg = 1 if face == 'n' else -1
-        boxx(cx - w / 2 - 0.08, cx + w / 2 + 0.08, cy - (0.07 if sg < 0 else 0), cy + (0.07 if sg > 0 else 0), z0 - 0.08, z0 + h + 0.12)
-        boxx(cx - w / 2, cx + w / 2, cy + sg * 0.07 - t / 2, cy + sg * 0.07 + t / 2, z0, z0 + h, 'dark')
-        if figure: boxx(cx - w * 0.22, cx + w * 0.22, cy + sg * 0.1 - 0.04, cy + sg * 0.1 + 0.04, z0 + 0.05, z0 + h * 0.8, 'figure')
-    else:
-        sg = 1 if face == 'e' else -1
-        boxx(cx - (0.07 if sg < 0 else 0), cx + (0.07 if sg > 0 else 0), cy - w / 2 - 0.08, cy + w / 2 + 0.08, z0 - 0.08, z0 + h + 0.12)
-        boxx(cx + sg * 0.07 - t / 2, cx + sg * 0.07 + t / 2, cy - w / 2, cy + w / 2, z0, z0 + h, 'dark')
-        if figure: boxx(cx + sg * 0.1 - 0.04, cx + sg * 0.1 + 0.04, cy - w * 0.22, cy + w * 0.22, z0 + 0.05, z0 + h * 0.8, 'figure')
-
-
-def ring_blocks(cx, cy, z0, hx, hy, size, h, gap):
-    """A row of upright blocks round a course's edge (the castellated rows of the tower in the close-up photo)."""
-    for sx, n in ((hx, max(2, int(2 * hx / gap))),):
-        for i in range(n + 1):
-            x = cx - hx + 2 * hx * i / n
-            box(x, cy - hy, z0, size, size, h); box(x, cy + hy, z0, size, size, h)
-    n = max(2, int(2 * hy / gap))
-    for i in range(1, n):
-        y = cy - hy + 2 * hy * i / n
-        box(cx - hx, y, z0, size, size, h); box(cx + hx, y, z0, size, size, h)
-
-
-# ---------------------------------------------------------------- the sanctum and its tower
-def sanctum():
-    adhisthana(GX0, GX1, -GH, GH, PL)
-    # walls: the core, a central projection (bhadra) on the three free faces, pilasters, a niche in each bhadra
-    boxx(GX0, GX1, -GH, GH, PL, WALL_TOP)
-    b = 0.8   # half width of the bhadra
-    boxx(GX0 - 0.18, GX0, -b, b, PL, WALL_TOP)
-    boxx(GC - b, GC + b, GH, GH + 0.18, PL, WALL_TOP); boxx(GC - b, GC + b, -GH - 0.18, -GH, PL, WALL_TOP)
-    # the corners stepped back (karna) shown by a second set of strips
-    for sy in (-1, 1):
-        pilasters_x(GX0 + 0.15, GC - b - 0.1, sy * GH, sy, PL + 0.25, WALL_TOP - 0.2, every=0.42)
-        pilasters_x(GC + b + 0.1, GX1 - 0.15, sy * GH, sy, PL + 0.25, WALL_TOP - 0.2, every=0.42)
-    pilasters_y(-GH + 0.15, -b - 0.1, GX0, -1, PL + 0.25, WALL_TOP - 0.2, every=0.42)
-    pilasters_y(b + 0.1, GH - 0.15, GX0, -1, PL + 0.25, WALL_TOP - 0.2, every=0.42)
-    # a band low on the wall and one under the cornice, all round
-    for z0, z1, o in ((PL, PL + 0.22, 0.1), (WALL_TOP - 0.22, WALL_TOP, 0.08)):
-        boxx(GX0 - o - 0.18, GX1, -GH - o, GH + o, z0, z1)
-    niche(GC, GH + 0.18, PL + 0.6, 0.7, 1.15, 'n'); niche(GC, -GH - 0.18, PL + 0.6, 0.7, 1.15, 's')
-    niche(GX0 - 0.18, 0, PL + 0.6, 0.7, 1.15, 'w')
-    # the cornice (kapota): a deep overhanging slab with a row of blocks under it
-    boxx(GX0 - 0.45, GX1, -GH - 0.45, GH + 0.45, WALL_TOP, WALL_TOP + 0.12)
-    boxx(GX0 - 0.55, GX1, -GH - 0.55, GH + 0.55, WALL_TOP + 0.12, WALL_TOP + 0.28)
-    boxx(GX0 - 0.35, GX1, -GH - 0.35, GH + 0.35, WALL_TOP + 0.28, WALL_TOP + 0.4)
-    for i in range(14):
-        x = GX0 - 0.3 + (GX1 - GX0 + 0.3) * i / 13
-        for sy in (-1, 1): box(x, sy * (GH + 0.3), WALL_TOP - 0.18, 0.09, 0.1, 0.18)
-    for i in range(1, 12):
-        y = -GH - 0.3 + (2 * GH + 0.6) * i / 12
-        box(GX0 - 0.3, y, WALL_TOP - 0.18, 0.1, 0.09, 0.18)
-
-    # the tower: three tiers, each a band of wall, slab courses stepping out and in, a castellated row, and miniature
-    # shrines at the corners and the middle of each face; the top was never finished (or was taken down)
-    z = WALL_TOP + 0.4
-    for k, (hh, wall_h) in enumerate(((2.25, 0.55), (1.75, 0.48), (1.28, 0.42))):
-        cx = GC
-        box(cx, 0, z, hh - 0.15, hh - 0.15, wall_h)                                       # the tier's wall
-        for sy in (-1, 1): pilasters_x(cx - hh + 0.3, cx + hh - 0.3, sy * (hh - 0.15), sy, z + 0.05, z + wall_h - 0.05, every=0.38, w=0.08)
-        for sx in (-1, 1): pilasters_y(-hh + 0.3, hh - 0.3, cx + sx * (hh - 0.15), sx, z + 0.05, z + wall_h - 0.05, every=0.38, w=0.08)
-        z += wall_h
-        for o, t in ((0.0, 0.1), (0.18, 0.12), (0.05, 0.08), (0.28, 0.14), (0.1, 0.08)):   # the slab courses
-            box(cx, 0, z, hh + o, hh + o, t); z += t
-        ring_blocks(cx, 0, z, hh + 0.05, hh + 0.05, 0.1, 0.22, 0.42); box(cx, 0, z, hh - 0.05, hh - 0.05, 0.22)
-        z += 0.22
-        box(cx, 0, z, hh + 0.12, hh + 0.12, 0.08); z += 0.08
-        # miniature shrines on this tier's ledge, standing against the next tier
-        s = 0.75 - 0.12 * k
-        for sx in (-1, 1):
-            for sy in (-1, 1): kuta(cx + sx * (hh - s * 0.35), sy * (hh - s * 0.35), z, s)
-        for sy in (-1, 1): shala(cx, sy * (hh - 0.2), z, 0.55 - 0.08 * k, 0.28, True)
-        shala(cx - hh + 0.2, 0, z, 0.55 - 0.08 * k, 0.28, False)
-        if k < 2:   # a deity in a niche on the front of each middle shrine (the close-up photo), a face of glory over it
-            nw, nh = 0.42 - 0.08 * k, 0.34 - 0.04 * k
-            for sy, f in ((1, 'n'), (-1, 's')):
-                niche(cx, sy * (hh - 0.2 + 0.28 * 0.9), z + 0.02, nw, nh, f)
-                box(cx, sy * (hh - 0.2 + 0.28 * 0.9 + 0.05), z + 0.5, 0.1, 0.05, 0.14, 'figure')
-            niche(cx - hh + 0.2 - 0.28 * 0.9, 0, z + 0.02, nw, nh, 'w')
-            box(cx - hh + 0.2 - 0.28 * 0.9 - 0.05, 0, z + 0.5, 0.05, 0.1, 0.14, 'figure')
-        # between them, smaller kutas
-        for f in (-0.5, 0.5):
-            for sy in (-1, 1): kuta(cx + f * hh, sy * (hh - 0.18), z, s * 0.55)
-            kuta(cx - hh + 0.18, f * hh, z, s * 0.55)
-    # the unfinished top: a few slabs and a low square block
-    for hh, t in ((1.05, 0.14), (0.9, 0.12), (0.95, 0.1), (0.7, 0.18), (0.55, 0.12)):
-        box(GC, 0, z, hh, hh, t); z += t
-    box(GC + 0.1, 0.05, z, 0.42, 0.38, 0.22)
+def tier(P, z, wall):
+    """A storey of the tower, from its ledge up: a wall, a slab, a band of blocks, eaves, a band of blocks, a slab.
+    Returns its top."""
+    zz = z + wall + 0.10 + 0.20 + 0.16 + 0.07 + 0.19 + 0.10
+    core(P, z, zz - 0.03, -0.05)
+    ring(P, z, z + wall * 0.5, 0, 0, long=0.5); ring(P, z + wall * 0.5, z + wall, 0.03, 0.03, long=0.5); z += wall
+    ring(P, z, z + 0.10, 0.12, 0.17); z += 0.10; teeth(P, z, 0.20, 0.13, 0.15, 0.24); z += 0.20
+    kapota(P, z, 0.16, 0.23); z += 0.16; ring(P, z, z + 0.07, 0.02, 0.02); z += 0.07
+    teeth(P, z, 0.19, 0.11, 0.15, 0.24); z += 0.19; ring(P, z, z + 0.10, 0.13, 0.16); z += 0.10
     return z
 
 
-def sukanasa(ztop):
-    """The tower's front over the vestibule: a projecting face, its courses following the tiers, with a niche of
-    Shiva and a kirtimukha (the face of glory) above it."""
-    x0, x1 = GX1 - 0.3, GX1 + 0.85
-    z = WALL_TOP + 0.4
-    for k, h in enumerate((1.0, 0.85, 0.7)):
-        boxx(x0, x1 - 0.2 * k, -0.95 + 0.1 * k, 0.95 - 0.1 * k, z, z + h - 0.25)
-        boxx(x0, x1 - 0.2 * k + 0.12, -1.05 + 0.1 * k, 1.05 - 0.1 * k, z + h - 0.25, z + h - 0.1)
-        boxx(x0, x1 - 0.2 * k + 0.05, -0.98 + 0.1 * k, 0.98 - 0.1 * k, z + h - 0.1, z + h)
-        z += h
-    # the niche with the figure and the face above it, on the front of the first stage
-    niche(x1 + 0.02, 0, WALL_TOP + 0.75, 0.7, 0.85, 'e')
-    box(x1 + 0.05, 0, WALL_TOP + 1.7, 0.12, 0.32, 0.38, 'figure')
+def ledge(cx, z, H, up, s, w, h, east=True):
+    """What stands on a ledge of the tower: a carved panel in the middle of each face, blank slabs beside it, small shrines
+    at the corners. H: half width of the ledge; up: of the storey behind."""
+    c = H - 0.32
+    for sx in (-1, 1):
+        for sy in (-1, 1): kuta(cx + sx * (c - s * 0.35), sy * (c - s * 0.35), z, s * U(0.92, 1.08))
+    for d in 'nsw' + ('e' if east else ''):
+        ox, oy = {'n': (0, 1), 's': (0, -1), 'e': (1, 0), 'w': (-1, 0)}[d]; r = up + 0.20
+        stele(cx + ox * r, oy * r, z, w, h, d)
+        for t in (-1, 1):
+            a, b = t * (w / 2 + 0.20), t * c * 0.60
+            upright(cx + ox * (r + 0.02) - oy * a, oy * (r + 0.02) + ox * a, z, 0.16, h * 0.62, d)
+            m = c - s * 0.42; kuta(cx + ox * m - oy * b, oy * m + ox * b, z, s * 0.62)
 
 
-# ---------------------------------------------------------------- the vestibule
+def sanctum():
+    P = ratha(SC, SH); free = lambda x, y: not (x > SX1 - 0.4 and abs(y) < AH - 0.05)
+    plinth(P, free); core(P, PL, WT, -0.05)
+    ring(P, PL, PL + 0.13, 0.07, 0.05, col=WALL, keep=free); masonry(P, PL + 0.13, WT - 0.34, free)
+    ring(P, WT - 0.34, WT - 0.18, 0.02, 0.05, col=WALL, keep=free); ring(P, WT - 0.18, WT, 0.08, 0.02, col=WALL, keep=free)
+    c, m = SH - 0.32, SH - 0.16
+    for d in 'nsw':                       # the pillars that mark each step of the wall
+        ox, oy = {'n': (0, 1), 's': (0, -1), 'w': (-1, 0)}[d]
+        for r, o in ((c - 0.13, c), (c * 0.70 + 0.12, c), (c * 0.70 - 0.13, m), (c * 0.38 + 0.12, m), (c * 0.38 - 0.13, SH)):
+            for t in (-1, 1):
+                x, y = SC + ox * o - oy * r * t, oy * o + ox * r * t
+                if free(x, y): pilaster(x, y, d, PL + 0.13, WT - 0.30)
+    cornice(P, WT, free)
+    H1, H2, H3 = 1.76, 1.40, 1.10
+    ledge(SC, LEDGE, SH + 0.14, H1, 0.66, 0.66, 1.12, False)
+    z = tier(ratha(SC, H1, 0.8), LEDGE, 0.50)
+    ledge(SC, z, H1 + 0.16, H2, 0.54, 0.50, 0.86)
+    z = tier(ratha(SC, H2, 0.62), z, 0.42)
+    # the crown: a last low storey with blank panels, and a broad flattened top, some of its stones gone
+    P3 = ratha(SC, H3, 0.4); core(P3, z, z + 0.86, -0.08)
+    for d in 'nsew':
+        ox, oy = {'n': (0, 1), 's': (0, -1), 'e': (1, 0), 'w': (-1, 0)}[d]; upright(SC + ox * (H3 + 0.16), oy * (H3 + 0.16), z, 0.36, 0.66, d)
+        for t in (-1, 1): upright(SC + ox * H3 - oy * t * 0.72, oy * H3 + ox * t * 0.72, z, 0.16, 0.34, d)
+    ring(P3, z, z + 0.24, 0, 0); kapota(P3, z + 0.24, 0.15, 0.17); ring(P3, z + 0.39, z + 0.46, 0, 0); ring(P3, z + 0.46, z + 0.58, 0.10, 0.17)
+    ring(P3, z + 0.58, z + 0.88, 0.10, -0.24, deep=0.4, broken=0.12); z += 0.88
+    for h, r in ((0.13, 0.80), (0.11, 0.66), (0.13, 0.72)):
+        ring(rect(SC - r, SC + r, -r, r), z, z + h, 0, 0.02, deep=r * 0.98, broken=0.15); z += h
+    box(SC - 0.42, SC + 0.30, -0.36, 0.40, z, z + 0.17, TOWER, j=0.03); box(SC - 0.1, SC + 0.34, -0.25, 0.2, z + 0.17, z + 0.29, TOWER, j=0.03)
+    return z + 0.29
+
+
 def vestibule():
-    adhisthana(AX0, AX1, -AH, AH, PL)
-    boxx(AX0, AX1, -AH, AH, PL, WALL_TOP)
-    for sy in (-1, 1): pilasters_x(AX0 + 0.2, AX1 - 0.2, sy * AH, sy, PL + 0.25, WALL_TOP - 0.2, every=0.45)
-    for z0, z1, o in ((PL, PL + 0.22, 0.1), (WALL_TOP - 0.22, WALL_TOP, 0.08)):
-        boxx(AX0, AX1, -AH - o, AH + o, z0, z1)
-    boxx(AX0, AX1, -AH - 0.4, AH + 0.4, WALL_TOP, WALL_TOP + 0.12)
-    boxx(AX0, AX1, -AH - 0.5, AH + 0.5, WALL_TOP + 0.12, WALL_TOP + 0.28)
-    boxx(AX0, AX1, -AH - 0.3, AH + 0.3, WALL_TOP + 0.28, WALL_TOP + 0.4)
-    # the doorway into the sanctum, seen through the hall: a dark opening in a stepped frame
-    for o, mat in ((0.62, None), (0.5, None), (0.42, 'dark')):
-        boxx(AX1, AX1 + (0.05 if mat is None else 0.06), -o, o, FL + 0.05, FL + 2.0 + (o - 0.42) * 0.6, mat)
+    P = rect(AX0, AX1, -AH, AH); side = lambda x, y: abs(y) > AH - 0.1 and x > SX1 - 0.25
+    plinth(P, side); core(P, PL, WT, -0.05)
+    ring(P, PL, PL + 0.13, 0.07, 0.05, col=WALL, keep=side); masonry(P, PL + 0.13, WT - 0.34, side)
+    ring(P, WT - 0.34, WT - 0.18, 0.02, 0.05, col=WALL, keep=side); ring(P, WT - 0.18, WT, 0.08, 0.02, col=WALL, keep=side)
+    for sy, d in ((1, 'n'), (-1, 's')):
+        pilaster(AX1 - 0.16, sy * AH, d, PL + 0.13, WT - 0.30, 0.26); pilaster(SX1 + 0.42, sy * AH, d, PL + 0.13, WT - 0.30)
+        q = frame((SX1 + AX1) / 2 + 0.12, sy * AH, d)                     # a carved band across the wall
+        slab_on(q, -0.98, 0.98, 0, 0.06, 2.42, 2.70, CARVE, 0.8)
+        for i in range(12): r = -0.9 + i * 0.1636; p = [q(r + dx, 0.066, 2.56 + dz) for dx, dz in ((-.065, 0), (0, -.09), (.065, 0), (0, .09))]; m = q(r, 0.10, 2.56); [face([p[k], p[(k + 1) % 4], m], CARVE, 1.35) for k in range(4)]
+    out = lambda x, y: x > SX1 - 0.25
+    cornice(P, WT, out)
+    # the tower's front over it: lower, long, square, under one flat cover
+    Q = rect(AX0 - 0.3, AX1 - 0.22, -1.12, 1.12); z = LEDGE
+    for sy in (-1, 1):
+        for x in (SX1 + 0.45, SX1 + 1.25, AX1 - 0.12): kuta(x, sy * (AH - 0.12), z, 0.42)
+        upright(SX1 + 0.85, sy * 1.45, z, 0.3, 0.5, 'n' if sy > 0 else 's')
+    core(Q, z, z + 1.50, -0.05); keep = lambda x, y: x > SX1 + 0.1
+    ring(Q, z, z + 0.24, 0, 0, keep=keep); ring(Q, z + 0.24, z + 0.46, 0.03, 0.03, keep=keep); kapota(Q, z + 0.46, 0.15, 0.20, keep=keep)
+    ring(Q, z + 0.61, z + 0.67, 0.02, 0.02, keep=keep); teeth(Q, z + 0.67, 0.17, 0.12, keep=keep); ring(Q, z + 0.84, z + 0.93, 0.14, 0.2, keep=keep)
+    ring(Q, z + 0.93, z + 1.18, 0.02, 0.02, keep=keep); kapota(Q, z + 1.18, 0.14, 0.18, keep=keep); ring(Q, z + 1.32, z + 1.50, 0.06, 0.12, deep=1.05, long=1.1, keep=keep, broken=0.12)
+    stele(AX1 - 0.18, 0, z + 0.02, 0.62, 1.0, 'e')
+    # the doorway into the dark, in a stepped frame, with a pierced stone screen each side
+    _dim[0] = 0.6
+    for o, w, z1 in ((0.05, 0.95, 2.75), (0.09, 0.78, 2.62), (0.13, 0.62, 2.5)): box(AX1, AX1 + o, -w, w, FL, z1, COL, 1.0, ('b', 3))
+    box(AX1 + 0.13, AX1 + 0.14, -0.42, 0.42, FL + 0.08, 2.3, DARK, 1)
+    for sy in (-1, 1):
+        for i in range(4):
+            for k in range(2): y, zz = sy * (1.1 + k * 0.26), 1.2 + i * 0.34; box(AX1, AX1 + 0.05, y - 0.08, y + 0.08, zz, zz + 0.2, DARK, 1, ('b', 't', 3))
+    _dim[0] = 1.0
 
 
 # ---------------------------------------------------------------- the hall
-def column(x, y, z0, z1, big=False):
-    """A lathe-turned basalt column: square foot, octagonal shaft, turned rings and a square block, bracket capital."""
-    s = 1.25 if big else 1.0; h = z1 - z0
-    m = stone()
-    box(x, y, z0, 0.2 * s, 0.2 * s, h * 0.2, m)
-    box(x, y, z0 + h * 0.2, 0.17 * s, 0.17 * s, h * 0.06, m)
-    prism(x, y, z0 + h * 0.26, 0.16 * s, h * 0.18, 8, mat=m)
-    prism(x, y, z0 + h * 0.44, 0.2 * s, h * 0.07, 12, 0.22 * s, mat=m)
-    prism(x, y, z0 + h * 0.51, 0.22 * s, h * 0.06, 12, 0.18 * s, mat=m)
-    prism(x, y, z0 + h * 0.57, 0.15 * s, h * 0.13, 8, mat=m)
-    box(x, y, z0 + h * 0.70, 0.18 * s, 0.18 * s, h * 0.13, m)
-    prism(x, y, z0 + h * 0.83, 0.13 * s, h * 0.06, 8, 0.18 * s, mat=m)
-    box(x, y, z0 + h * 0.89, 0.34 * s, 0.13 * s, h * 0.11, m)       # the bracket, both ways
-    box(x, y, z0 + h * 0.89, 0.13 * s, 0.34 * s, h * 0.11, m)
+TOP = 3.02                                 # the columns' tops
+SEATZ = 1.50                               # the seat's top
+OPEN_E, OPEN_N = 0.85, (0.95, 2.35)        # half width of the east entrance; where the north and south ones lie, near the vestibule
 
 
-EOPEN = 0.95           # half width of the east entrance
-NOPEN = (2.85, 4.45)   # the north and south entrances, from x to x
+def column(x, y, z0, z1, k=1.0):
+    """A stout column, turned on a lathe: square foot, rings, a square block, rings, a wide round capital, a cross of brackets."""
+    h = z1 - z0; a = 0.27 * k; t = tone()
+    box(x - a, x + a, y - a, y + a, z0, z0 + h * .10, COL, t, ('b',))
+    spin(x, y, [(z0 + h * f, r * k) for f, r in ((.10, .20), (.14, .27), (.18, .27), (.20, .20), (.24, .20), (.26, .25), (.30, .25), (.33, .18), (.38, .22), (.40, .19))], COL, 10)
+    b = 0.225 * k; box(x - b, x + b, y - b, y + b, z0 + h * .39, z0 + h * .60, COL, t * 1.15)
+    spin(x, y, [(z0 + h * f, r * k) for f, r in ((.60, .18), (.63, .24), (.66, .24), (.68, .16), (.72, .17), (.75, .27), (.78, .28), (.80, .19), (.82, .20), (.88, .33), (.90, .33))], COL, 10)
+    c, e = 0.15 * k, 0.42 * k
+    for u, v in ((e, c), (c, e)): hexa([(x - u * .72, y - v, z0 + h * .90), (x + u * .72, y - v, z0 + h * .90), (x + u * .72, y + v, z0 + h * .90), (x - u * .72, y + v, z0 + h * .90)], [(x - u, y - v, z1), (x + u, y - v, z1), (x + u, y + v, z1), (x - u, y + v, z1)], COL, t)
+
+
+def beads(q, r0, r1, z, h):
+    """A band of small carved lozenges along the seat's wall."""
+    n = max(1, round((r1 - r0) / 0.17))
+    for i in range(n):
+        r = r0 + (r1 - r0) * (i + 0.5) / n; p = [q(r + dx, 0.012, z + dz) for dx, dz in ((-.06, 0), (0, -h / 2), (.06, 0), (0, h / 2))]; m = q(r, 0.05, z); s = U(0.9, 1.4)
+        for k in range(4): face([p[k], p[(k + 1) % 4], m], CARVE, s * (0.75 + 0.2 * k))
 
 
 def hall():
-    # the platform, its moulded plinth, and the steps on three sides
-    adhisthana(MX0, MX1, -MH, MH, FL)
-    boxx(MX0, MX1, -MH, MH, FL - 0.06, FL, 'paving')
-    def steps(axis, at, half, sign):
-        n = 4
-        for i in range(n):
-            zt = FL * (n - i) / (n + 1) + 0.02
-            if axis == 'x':   # steps going out east
-                boxx(MX1 + 0.32 * i, MX1 + 0.32 * (i + 1), at - half, at + half, 0, zt)
-            else:
-                y0 = sign * (MH + 0.32 * i); y1 = sign * (MH + 0.32 * (i + 1))
-                boxx(at - half, at + half, min(y0, y1), max(y0, y1), 0, zt)
-        # balustrade blocks at the sides of the steps (elephant-trunk rails in the real thing)
-        for s in (-1, 1):
-            if axis == 'x': frustum(MX1 + 0.65, at + s * (half + 0.13), 0, 0.68, 0.13, FL + 0.5, 0.2, 0.12, sx=-0.45)
-            else: boxx(at + s * (half + 0.0) - 0.13, at + s * (half + 0.0) + 0.13, min(sign * MH, sign * (MH + 1.2)), max(sign * MH, sign * (MH + 1.2)), 0, FL * 0.6)
-    steps('x', 0, EOPEN, 1)
-    steps('y', sum(NOPEN) / 2, (NOPEN[1] - NOPEN[0]) / 2 - 0.05, 1)
-    steps('y', sum(NOPEN) / 2, (NOPEN[1] - NOPEN[0]) / 2 - 0.05, -1)
-
-    # the seat-back parapet (kakshasana) round the edge, open at the three entrances, carved in panels
-    zt = FL + 0.62
-    def parapet_x(x0, x1, y, sg):   # along x on the north (sg=1) or south face
-        if x1 - x0 < 0.05: return
-        frustum((x0 + x1) / 2, y - sg * 0.15, FL, (x1 - x0) / 2, 0.15, 0.62, (x1 - x0) / 2, 0.11)
-        boxx(x0, x1, y - sg * 0.32 - 0.0 if sg > 0 else y - 0.02, y + 0.02 if sg > 0 else y + 0.32, zt, zt + 0.08)
-        n = max(1, int((x1 - x0) / 0.5))
-        for i in range(n):
-            a = x0 + (x1 - x0) * (i + 0.15) / n; b = x0 + (x1 - x0) * (i + 0.85) / n
-            boxx(a, b, y - 0.01 if sg > 0 else y - 0.02, y + 0.02 if sg > 0 else y + 0.01, FL + 0.12, FL + 0.5, 'basalt_lichen' if i % 2 else 'basalt')
-    def parapet_y(y0, y1, x):
-        if y1 - y0 < 0.05: return
-        box(x - 0.15, (y0 + y1) / 2, FL, 0.15, (y1 - y0) / 2, 0.62)
-        boxx(x - 0.32, x + 0.02, y0, y1, zt, zt + 0.08)
-        n = max(1, int((y1 - y0) / 0.5))
-        for i in range(n):
-            a = y0 + (y1 - y0) * (i + 0.15) / n; b = y0 + (y1 - y0) * (i + 0.85) / n
-            boxx(x - 0.01, x + 0.02, a, b, FL + 0.12, FL + 0.5, 'basalt_lichen' if i % 2 else 'basalt')
-    for sg in (-1, 1):
-        parapet_x(MX0 + 0.05, NOPEN[0], sg * MH, sg); parapet_x(NOPEN[1], MX1, sg * MH, sg)
-    parapet_y(-MH, -EOPEN, MX1); parapet_y(EOPEN, MH, MX1)
-
-    # columns: on the parapet round the edge, and four big ones on the floor in the middle
-    ztop = 3.15   # (the north-side photo: the columns about as tall as the plinth and parapet together)
-    xs = [MX0 + 0.25, 1.35, NOPEN[0] - 0.05, NOPEN[1] + 0.05, 5.85, MX1 - 0.2]   # six down each side, as in the photos
+    P = rect(MX0, MX1, -MH, MH)
+    gap = lambda x, y: x > MX0 + 0.1 and not (x > MX1 - 0.1 and abs(y) < OPEN_E) and not (abs(y) > MH - 0.1 and OPEN_N[0] < x < OPEN_N[1])
+    fr = lambda x, y: x > MX0 + 0.05
+    core(P, 0, FL - 0.02, -0.02)
+    kw = dict(col=SEAT, keep=fr, long=1.1)
+    ring(P, 0.00, 0.20, 0.40, 0.37, **kw); ring(P, 0.20, 0.33, 0.33, 0.18, **kw); ring(P, 0.36, 0.47, 0.20, 0.38, **kw)
+    ring(P, 0.47, 0.56, 0.38, 0.16, **kw); ring(P, 0.56, 0.66, 0.08, 0.08, **kw); ring(P, 0.66, 0.78, 0.26, 0.31, **kw); ring(P, 0.78, FL, 0.20, 0.14, **kw)
+    _dim[0] = 0.6; box(MX0, MX1, -MH, MH, FL - 0.05, FL, SEAT, 0.8, ('b',)); _dim[0] = 1.0
+    # the low seat all round, open at the three entrances: a carved wall under a broad, uneven slab
+    runs = [('e', MX1, 0, OPEN_E, MH), ('e', MX1, 0, -MH, -OPEN_E)] + [(d, 0, s * MH, *sorted((-s * OPEN_N[1], -s * MX1))) for d, s in (('n', 1), ('s', -1))]
+    for d, cx, cy, r0, r1 in runs:
+        q = frame(cx, cy, d)
+        m = max(1, round((r1 - r0) / 1.1))
+        for i in range(m):
+            a, b = r0 + (r1 - r0) * i / m, r0 + (r1 - r0) * (i + 1) / m
+            slab_on(q, a + 0.008, b - 0.008, -0.45, 0.0, FL, SEATZ - 0.11, SEAT, U(0.6, 0.85))
+        slab_on(q, r0, r1, -0.02, 0.05, FL, FL + 0.08, SEAT, 1.0)
+        beads(q, r0 + 0.12, r1 - 0.12, FL + 0.27, 0.24)
+        slab_on(q, r0, r1, -0.02, 0.06, SEATZ - 0.18, SEATZ - 0.11, SEAT, 1.0)
+        m = max(1, round((r1 - r0) / 1.4))
+        for i in range(m):
+            a, b = r0 + (r1 - r0) * i / m - (0.06 if i == 0 else 0), r0 + (r1 - r0) * (i + 1) / m + (0.06 if i == m - 1 else 0); o, z = 0.13 + U(-.035, .035), SEATZ + U(-.015, .015)
+            slab_on(q, a + 0.01, b - 0.01, -0.56, o, SEATZ - 0.11, z, SEAT, U(0.95, 1.4), 0, ())
+    # the steps, a block each side of them
+    def steps(d, at, half):
+        q = frame(MX1, at, d) if d == 'e' else frame(at, MH if d == 'n' else -MH, d)
+        for i in range(4): slab_on(q, -half, half, 0, 0.40 + 0.30 * (4 - i) - 0.02, 0 if i == 0 else i * FL / 4.6, (i + 1) * FL / 4.6, SEAT, U(0.8, 1.3))
+        for s in (-1, 1): r = sorted((s * half, s * (half + 0.24))); slab_on(q, *r, 0, 1.15, 0, 0.42, SEAT, U(0.8, 1.1)); slab_on(q, *r, 0, 0.75, 0.42, 0.80, SEAT, U(0.8, 1.1))
+    steps('e', 0, OPEN_E - 0.05)
+    for d in 'ns': steps(d, sum(OPEN_N) / 2, (OPEN_N[1] - OPEN_N[0]) / 2 - 0.05)
+    # columns: on the seat round the edge, four taller ones inside carrying the middle of the roof
+    e = 0.30; xs, ys = (OPEN_N[1] + 0.35, (OPEN_N[1] + 0.35 + MX1 - e) / 2, MX1 - e), (-MH + e, -1.25, 1.25, MH - e)
     for x in xs:
-        for sg in (-1, 1): column(x, sg * (MH - 0.17), zt + 0.08, ztop)
-    for y in (-MH + 0.17, -EOPEN - 0.05, EOPEN + 0.05, MH - 0.17):
-        column(MX1 - 0.17, y, zt + 0.08, ztop)
-    for x in (NOPEN[0] - 0.05, NOPEN[1] + 0.05):
-        for y in (-1.15, 1.15): column(x, y, FL, ztop, big=True)
-    # beams over the columns, and the ceiling slab
-    for sg in (-1, 1): boxx(MX0, MX1, sg * (MH - 0.17) - 0.17, sg * (MH - 0.17) + 0.17, ztop, ztop + 0.26)
-    boxx(MX1 - 0.34, MX1, -MH, MH, ztop, ztop + 0.26)
-    for x in (NOPEN[0] - 0.05, NOPEN[1] + 0.05): boxx(x - 0.17, x + 0.17, -MH, MH, ztop, ztop + 0.26)
-    for y in (-1.15, 1.15): boxx(MX0, MX1, y - 0.16, y + 0.16, ztop, ztop + 0.26)
-    boxx(MX0, MX1 + 0.1, -MH - 0.1, MH + 0.1, ztop + 0.26, ztop + 0.4)
-    # the Nandi on its pedestal in the middle of the hall (the head is broken off)
-    nx = (NOPEN[0] + NOPEN[1]) / 2
-    box(nx, 0, FL, 0.6, 0.38, 0.28)
-    box(nx, 0, FL + 0.28, 0.48, 0.25, 0.36); box(nx + 0.1, 0, FL + 0.64, 0.14, 0.16, 0.14)
-    return ztop + 0.4
+        for y in (ys[0], ys[3]): column(x, y, SEATZ, TOP)
+    for y in ys[1:3]: column(MX1 - e, y, SEATZ, TOP)
+    _dim[0] = 0.55
+    for x in (2.35, 4.55):
+        for y in ys[1:3]: column(x, y, FL, TOP, 1.12)
+    for y in (ys[0], ys[3]): box(MX0, MX0 + 0.22, y - 0.22, y + 0.22, FL, TOP + 0.3, COL)       # half pillars against the vestibule
+    for y in ys: box(MX0, MX1 - 0.1, y - 0.17, y + 0.17, TOP, TOP + 0.24, COL)
+    for x in (2.35, 4.55, MX1 - e): box(x - 0.17, x + 0.17, -MH + 0.13, MH - 0.13, TOP - 0.002, TOP + 0.235, COL)
+    box(MX0, MX1, -MH, MH, TOP + 0.24, TOP + 0.3, COL, 0.5, ('t',))
+    # the lotus ceiling between the four middle columns: eight-pointed flowers round a large one
+    for x, y, r in [(3.45, 0, 0.42)] + [(3.45 + 0.78 * math.cos(k * math.pi / 4), 0.78 * math.sin(k * math.pi / 4), 0.24) for k in range(8)]:
+        z = TOP + 0.235; p = [(x + (r if i % 2 else r * 0.72) * math.cos(i * math.pi / 8), y + (r if i % 2 else r * 0.72) * math.sin(i * math.pi / 8), z - 0.02) for i in range(16)]
+        for i in range(16): face([p[(i + 1) % 16], p[i], (x, y, z - 0.12)], CARVE, 1.6 + 0.3 * (i % 2))
+    # the Nandi on its low block in the middle, its head lost
+    box(2.95, 3.95, -0.36, 0.36, FL, FL + 0.24, COL, 1.2, ('b',))
+    box(3.0, 3.85, -0.24, 0.24, FL + 0.24, FL + 0.56, COL, 1.5, ('b',), 0, 0.07); box(3.02, 3.36, -0.16, 0.16, FL + 0.54, FL + 0.74, COL, 1.5, ('b',), 0, 0.06)
+    _dim[0] = 1.0
 
 
-def hall_roof(z0):
-    """The low hipped roof of long stone slabs over the hall, its ridge running back to the vestibule, slab joints
-    showing as ribs, and a thick edge (the photos: pale, weathered, cracked slabs)."""
-    E = 0.55                                    # how far the eaves stand out
-    x0, x1, h = MX0, MX1 + E, MH + E
-    rx1, rh = MX1 - 2.6, 1.05                   # the ridge: from the vestibule to here, this high above the eaves
-    zr = z0 + 0.18 + rh
-    # the thick edge all round
-    boxx(x0, x1, -h, h, z0, z0 + 0.18, 'roof')
-    zb = z0 + 0.18
-    A, B, C, D = (x0, -h, zb), (x1, -h, zb), (x1, h, zb), (x0, h, zb)
-    R0, R1 = (x0, 0, zr), (rx1, 0, zr)
-    quad('roof', A, B, R1, R0)                  # the south slope
-    quad('roof', C, D, R0, R1)                  # the north slope
-    _add('roof', [B, C, R1], [(0, 1, 2)])       # the east hip
-    # slab joints: thin ribs down each slope every 0.7 m, and along the hips and the ridge
-    def lerp(p, q, t): return tuple(p[i] + (q[i] - p[i]) * t for i in range(3))
-    def rib(p, q, w=0.05, up=0.03):
-        dx, dy = q[0] - p[0], q[1] - p[1]; L = math.hypot(dx, dy) or 1; nx, ny = -dy / L * w, dx / L * w
-        v = [(p[0] + nx, p[1] + ny, p[2] + 0.005), (p[0] - nx, p[1] - ny, p[2] + 0.005), (q[0] - nx, q[1] - ny, q[2] + 0.005), (q[0] + nx, q[1] + ny, q[2] + 0.005)]
-        vt = [(a, b, c + up) for a, b, c in v]
-        _add('seam', v + vt, [(4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)])
-    n = int((rx1 - x0) / 0.7)
-    for i in range(1, n + 1):
-        x = x0 + (rx1 - x0) * i / n
-        rib((x, -h, zb), (x, 0, zr)); rib((x, h, zb), (x, 0, zr))
-    for i in range(1, 6):   # on the east hip, fanning
-        t = i / 6; p = lerp(B, C, t); rib(p, R1)
-    rib(R0, R1, 0.09, 0.06); rib(B, R1, 0.08, 0.05); rib(C, R1, 0.08, 0.05)
-    # a few slabs cracked and sunk a little: patches of a darker tone
-    for _ in range(9):
-        t, s = rnd.random() * 0.8 + 0.1, rnd.random() * 0.7 + 0.15
-        side = rnd.choice((-1, 1)); x = x0 + (rx1 - x0) * t; p = lerp((x, side * h, zb), (x, 0, zr), s); q = lerp((x + 0.6, side * h, zb), (x + 0.6, 0, zr), s)
-        rib(p, q, 0.25, 0.01)
+def roof():
+    """The hall's roof: long heavy slabs laid from the ridge to deep eaves, side by side down the north and south, fanning
+    out round the two east corners; uneven edges, cracks, and a cover stone along the ridge and the hips."""
+    E, z0, up, th = 0.66, 3.17, 1.32, 0.13; X0, X1, H = MX0 - 0.25, MX1 + E, MH + E; R = (X1 - H * 0.72, 0, z0 + up)       # R: where ridge and hips meet
+    def slab(t0, t1, e0, e1):
+        """One slab: its two top corners, its two eave corners. Broken across once or twice; every piece sits a little differently."""
+        s = U(0.72, 1.3); lift = U(-.02, .03); over = U(-.10, .07); f = [0.0, U(.35, .65), 1.0] if rnd.random() < 0.65 else [0.0, U(.25, .4), U(.6, .8), 1.0]
+        at = lambda a, b, t: tuple(a[i] + (b[i] - a[i]) * t for i in range(3))
+        ln = lambda a, b: math.dist(a, b)
+        for k, (a, b) in enumerate(zip(f, f[1:])):
+            last = b == 1.0; b2 = b + (over / 4.2 if last else -0.004); d = lift + U(-.014, .014); g = 0.008
+            tl, tr, bl, br = at(t0, e0, a), at(t1, e1, a), at(t0, e0, b2), at(t1, e1, b2)
+            if last: j = U(-.03, .03) / 4.2; bl, br = at(t0, e0, b2 + j), at(t1, e1, b2 - j)
+            def inn(p, q): L = ln(p, q); return p if L < 0.05 else at(p, q, g / L)
+            tl, tr, bl, br = inn(tl, tr), inn(tr, tl), inn(bl, br), inn(br, bl); u = lambda p, dz: (p[0], p[1], p[2] + dz)
+            top, bot = [u(p, d) for p in (bl, br, tr, tl)], [u(p, d - th) for p in (bl, br, tr, tl)]
+            if (top[1][0] - top[0][0]) * (top[2][1] - top[0][1]) - (top[1][1] - top[0][1]) * (top[2][0] - top[0][0]) < 0: top, bot = [top[1], top[0], top[3], top[2]], [bot[1], bot[0], bot[3], bot[2]]
+            sh = s * U(0.9, 1.1); three = ln(top[2], top[3]) < 0.03
+            face(top[:3] if three else top, ROOF, sh)
+            face((bot[:3] if three else bot)[::-1], ROOF, 0.35)
+            for i in range(3 if three else 4):
+                m = (i + 1) % (3 if three else 4)
+                if last and i == 0 or i in (1, 3): face([bot[i], bot[m], top[m], top[i]], ROOF, sh * 0.8)
+    def cuts(a, b, w): n = max(1, round(abs(b - a) / w)); return [a + (b - a) * (i + (U(-.2, .2) if 0 < i < n else 0)) / n for i in range(n + 1)]
+    for s in (-1, 1):
+        c = cuts(X0, R[0], 0.62)
+        for a, b in zip(c, c[1:]): slab((a, 0, R[2]), (b, 0, R[2]), (a, s * H, z0), (b, s * H, z0))
+        c = cuts(R[0], X1, 0.62)
+        for a, b in zip(c, c[1:]): slab(R, R, (a, s * H, z0), (b, s * H, z0))
+    c = cuts(-H, H, 0.66)
+    for a, b in zip(c, c[1:]): slab(R, R, (X1, a, z0), (X1, b, z0))
+    # the cover stones
+    def cover(p, q, w, n):
+        L = math.hypot(q[0] - p[0], q[1] - p[1]); nx, ny = -(q[1] - p[1]) / L, (q[0] - p[0]) / L
+        for i in range(n):
+            a, b = i / n + 0.004, (i + 1) / n - 0.004; A, B = ([p[k] + (q[k] - p[k]) * t for k in range(3)] for t in (a, b)); d = 0.05 + U(-.01, .02); v = w * U(0.85, 1.15)
+            lo = [(A[0] - nx * v, A[1] - ny * v, A[2] - 0.05), (B[0] - nx * v, B[1] - ny * v, B[2] - 0.05), (B[0] + nx * v, B[1] + ny * v, B[2] - 0.05), (A[0] + nx * v, A[1] + ny * v, A[2] - 0.05)]
+            k = 0.55; hi = [(A[0] - nx * v * k, A[1] - ny * v * k, A[2] + d), (B[0] - nx * v * k, B[1] - ny * v * k, B[2] + d), (B[0] + nx * v * k, B[1] + ny * v * k, B[2] + d), (A[0] + nx * v * k, A[1] + ny * v * k, A[2] + d)]
+            hexa(lo, hi, ROOF, U(0.75, 1.15), ('b',))
+    cover((X0, 0, R[2]), R, 0.20, 4)
+    for s in (-1, 1): cover(R, (X1 - 0.02, s * (H - 0.02), z0), 0.17, 4)
 
 
 def apron():
-    """The stone paving round the temple (the photos: a margin of grey slabs, then the hedge)."""
-    boxx(GX0 - 2.6, MX1 + 3.0, -MH - 2.6, MH + 2.6, -1.5, 0.14, 'paving')   # (deep: it stands on uneven ground)
+    """The paving round the temple: pinkish slabs (deep at the edges: it stands on uneven ground)."""
+    x0, x1, y0, y1 = -9.5, 10.2, -6.1, 6.1
+    box(x0, x1, y0, y1, -1.5, 0.05, PAVE, 0.45, ('b',))
+    y = y0
+    while y < y1 - 0.05:
+        h = min(U(0.7, 1.0), y1 - y); h = y1 - y if y1 - y - h < 0.35 else h; x = x0
+        while x < x1 - 0.05:
+            w = min(U(0.9, 1.6), x1 - x); w = x1 - x if x1 - x - w < 0.45 else w
+            if not (SX0 + .3 < x and x + w < MX1 - .2 and abs(y + h / 2) < 1.6):
+                z = 0.075 + U(-.008, .008); face([(x + .012, y + .012, z), (x + w - .012, y + .012, z), (x + w - .012, y + h - .012, z), (x + .012, y + h - .012, z)], PAVE, U(0.72, 1.12))
+            x += w
+        y += h
 
 
 def build():
-    for o in list(bpy.data.objects):
-        if o.name.startswith('TS_') or o.name == NAME: bpy.data.objects.remove(o, do_unlink=True)
-    G.clear()
-    apron(); top = sanctum(); sukanasa(top); vestibule(); z = hall(); hall_roof(z)
-    root = bpy.data.objects.new(NAME, None); bpy.context.scene.collection.objects.link(root)
-    root.rotation_euler = (0, 0, math.radians(AXIS_DEG))
-    tris = 0
-    for mname, (v, f, cl) in G.items():
-        me = bpy.data.meshes.new('TS_' + mname); me.from_pydata(v, [], f)
-        ca = me.color_attributes.new('Col', 'FLOAT_COLOR', 'CORNER')
-        for poly in me.polygons:
-            for li in poly.loop_indices: ca.data[li].color = cl[poly.index]
-        me.validate(); me.update()
-        me.materials.append(material(mname))
-        ob = bpy.data.objects.new('TS_' + mname, me); bpy.context.scene.collection.objects.link(ob); ob.parent = root
-        tris += sum(len(p) - 2 for p in f)
-    print('TAMBDI SURLA built:', len(G), 'materials,', tris, 'triangles, top of tower', round(top, 2), 'm')
-    return root
+    for f in (V, F, C): f.clear()
+    apron(); top = sanctum(); vestibule(); hall(); roof()
+    tris = sum(len(f) - 2 for f in F); print('TAMBDI SURLA:', len(F), 'faces,', tris, 'triangles, top of the tower', round(top, 2), 'm')
+    for o in list(bpy.data.objects): bpy.data.objects.remove(o, do_unlink=True)
+    root = bpy.data.objects.new(NAME, None); bpy.context.scene.collection.objects.link(root); root.rotation_euler = (0, 0, math.radians(AXIS_DEG))
+    me = bpy.data.meshes.new('TS_stone'); me.from_pydata(V, [], F)
+    ca = me.color_attributes.new('Col', 'FLOAT_COLOR', 'CORNER')
+    for p in me.polygons:
+        for li in p.loop_indices: ca.data[li].color = (*C[p.index], 1)
+    m = bpy.data.materials.new('ts_stone'); m.use_nodes = True; b = next(x for x in m.node_tree.nodes if x.type == 'BSDF_PRINCIPLED'); b.inputs['Roughness'].default_value = 0.95
+    a = m.node_tree.nodes.new('ShaderNodeVertexColor'); a.layer_name = 'Col'; m.node_tree.links.new(a.outputs['Color'], b.inputs['Base Color']); me.materials.append(m)
+    ob = bpy.data.objects.new('TS_stone', me); bpy.context.scene.collection.objects.link(ob); ob.parent = root
 
 
-def _vc_args():
-    """The exporter's switch for vertex colours (its name changed between Blender versions)."""
-    props = bpy.ops.export_scene.gltf.get_rna_type().properties
-    if 'export_vertex_color' in props: return {'export_vertex_color': 'ACTIVE'}
-    if 'export_colors' in props: return {'export_colors': True}
-    return {}
+def export():
+    """Written by hand: positions, a byte a colour, and the faces; no normals (every face is flat, the game works them out),
+    the numbers cut to a millimetre or so, so that they pack small. Blender's own exporter made it four times the size."""
+    ca, sa = math.cos(math.radians(AXIS_DEG)), math.sin(math.radians(AXIS_DEG)); cut = lambda v: round(v * 512) / 512
+    pos, col, idx = bytearray(), bytearray(), bytearray(); lo, hi, n, ni = [1e9] * 3, [-1e9] * 3, 0, 0
+    for f, c in zip(F, C):
+        for i in f:
+            x, y, z = V[i]; p = (cut(x * ca - y * sa), cut(z), cut(-(x * sa + y * ca)))
+            pos += struct.pack('<3f', *p); lo = [min(a, b) for a, b in zip(lo, p)]; hi = [max(a, b) for a, b in zip(hi, p)]
+            col += bytes(min(255, max(0, round(v * 255 * 2))) for v in c) + b'\xff'      # (doubled: the stone is dark, a byte would be too coarse; the game halves it)
+        for k in range(1, len(f) - 1): idx += struct.pack('<3I', n, n + k, n + k + 1); ni += 3
+        n += len(f)
+    bufs, off, views = bytes(pos) + bytes(col) + bytes(idx), 0, []
+    for b, t in ((pos, 34962), (col, 34962), (idx, 34963)): views.append({'buffer': 0, 'byteOffset': off, 'byteLength': len(b), 'target': t}); off += len(b)
+    j = {'asset': {'version': '2.0', 'generator': 'tambdi-surla-mahadev/build.py'}, 'scene': 0, 'scenes': [{'nodes': [0]}], 'nodes': [{'name': NAME, 'mesh': 0}],
+         'materials': [{'name': 'ts_stone', 'pbrMetallicRoughness': {'metallicFactor': 0, 'roughnessFactor': 0.95}}],
+         'meshes': [{'primitives': [{'attributes': {'POSITION': 0, 'COLOR_0': 1}, 'indices': 2, 'material': 0}]}], 'buffers': [{'byteLength': len(bufs)}], 'bufferViews': views,
+         'accessors': [{'bufferView': 0, 'componentType': 5126, 'count': n, 'type': 'VEC3', 'min': lo, 'max': hi}, {'bufferView': 1, 'componentType': 5121, 'normalized': True, 'count': n, 'type': 'VEC4'}, {'bufferView': 2, 'componentType': 5125, 'count': ni, 'type': 'SCALAR'}]}
+    js = json.dumps(j, separators=(',', ':')).encode(); js += b' ' * (-len(js) % 4)
+    out = ROOT / 'web' / 'public' / 'models' / f'{NAME}.glb'
+    out.write_bytes(struct.pack('<4sII', b'glTF', 2, 28 + len(js) + len(bufs)) + struct.pack('<I4s', len(js), b'JSON') + js + struct.pack('<I4s', len(bufs), b'BIN\0') + bufs)
+    bpy.ops.wm.save_as_mainfile(filepath=str(HERE / f'{NAME}.blend'), copy=True, compress=True)
+    print('EXPORTED', out, out.stat().st_size)
 
 
-VC = {}
-
-
-def export(root):
-    VC.update(_vc_args())
-    out = ROOT / 'web' / 'public' / 'models'; out.mkdir(parents=True, exist_ok=True)
-    for o in bpy.data.objects: o.select_set(o == root or o.parent == root)
-    bpy.ops.export_scene.gltf(filepath=str(out / f'{NAME}.glb'), export_format='GLB', use_selection=True, export_apply=True, export_yup=True, **VC)
-    bpy.ops.wm.save_as_mainfile(filepath=str(HERE / f'{NAME}.blend'), copy=True)
-    print('EXPORTED', out / f'{NAME}.glb')
-
-
-root = build()
-if '--export' in sys.argv or globals().get('TS_EXPORT'): export(root)
+build()
+if '--export' in sys.argv: export()

@@ -8,8 +8,8 @@ import type { Ground } from './data';
 import { waterTime } from './terrain';
 import { shrubGeo } from './trees';
 
-const hsh = (a: number) => { const s = Math.sin(a * 91.7) * 43758.5; return s - Math.floor(s); };
-const NOISE = `float dh(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
+export const hsh = (a: number) => { const s = Math.sin(a * 91.7) * 43758.5; return s - Math.floor(s); };
+export const NOISE = `float dh(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
 float dn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(dh(i), dh(i + vec2(1, 0)), f.x), mix(dh(i + vec2(0, 1)), dh(i + vec2(1, 1)), f.x), f.y); }
 `;
 
@@ -17,7 +17,7 @@ float dn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
  *  took to get there (tools/build_dudhsagar_flow.py); a pattern of (thread, now - seconds) then runs down the strands,
  *  faster where it is steep. As in films of real falls the white comes in clumps that keep together: a pointed tip in
  *  front, a torn tail behind; the strands' edges swell and shrink as they pass. */
-const FLOW = `
+export const FLOW = `
 float tongue(vec2 q, float s) {   // q: thread in columns, age in clumps
   float c = floor(q.x), r = dh(vec2(c, s)), y = q.y * (0.8 + 0.4 * r) + r * 17.0, k = floor(y), f = y - k, h = dh(vec2(c + s, k)), dx = abs(fract(q.x) - 0.5 - (h - 0.5) * 0.45) * 2.0;
   return smoothstep(0.0, 0.10, f - dx * dx * 0.42) * (1.0 - smoothstep(0.30, 1.0, f)) * (1.0 - smoothstep(0.35, 1.0, dx + 0.25 * f)) * (0.35 + 0.65 * h);
@@ -212,7 +212,7 @@ function veilMaterial(u: Face): THREE.MeshLambertMaterial {
 
 /** Spray: puffs of torn water thrown off the ledges and the foot, rising, falling and thinning out. All on the graphics
  *  chip. at: x, y, z, size; dir: the throw (m/s) and where in its life it starts. */
-function sprayPoints(at: number[], dir: number[]): THREE.Points {
+export function sprayPoints(at: number[], dir: number[]): THREE.Points {
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(at.filter((_, i) => i % 4 < 3), 3)); geo.setAttribute('aS', new THREE.Float32BufferAttribute(at.filter((_, i) => i % 4 === 3), 1)); geo.setAttribute('aV', new THREE.Float32BufferAttribute(dir, 4)); geo.computeBoundingSphere();
   const m = new THREE.PointsMaterial({ color: 0xc9d0d2, transparent: true, depthWrite: false, size: 1 });
   m.onBeforeCompile = sh => {
@@ -226,7 +226,7 @@ function sprayPoints(at: number[], dir: number[]): THREE.Points {
   m.customProgramCacheKey = () => 'dudh-spray'; const p = new THREE.Points(geo, m); p.name = 'spray'; p.renderOrder = 4; return p;
 }
 
-function mistTexture(): THREE.Texture {   // a torn wisp, not a round ball
+export function mistTexture(): THREE.Texture {   // a torn wisp, not a round ball
   const S = 128, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d')!;
   for (let k = 0; k < 60; k++) { const a = hsh(k) * 6.28, r = Math.pow(hsh(k * 3.1), 0.7) * 38, R = 10 + hsh(k * 5.7) * 16, X = 64 + Math.cos(a) * r, Y = 64 + Math.sin(a) * r * 0.75, g = x.createRadialGradient(X, Y, 0, X, Y, R); g.addColorStop(0, 'rgba(255,255,255,0.17)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, S, S); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;

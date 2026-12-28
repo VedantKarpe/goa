@@ -47,6 +47,8 @@ export class CameraRig {
   // in the air the camera looks out, not down: the view points only a little below level (6 degrees low down, 11 at 3 km), so the
   // sea, the far land and the sky always show in the top part of the screen, with the plane a little below the middle
   flyHeight(above: number) { const h = Math.max(0, above - 120); this.spanTarget = 170 + h * 1.15; this.flyAim = 0.1 + Math.min(0.09, h / 32000); this.tiltTarget = this.flyAim + 0.16; this.maxSpan = Math.max(1500, this.spanTarget); this.flying = true; }
+  /** At the foot of a high fall the view looks up it (0 to 1; world/glen.ts): set each frame by the game. */
+  rise = 0; private riseNow = 0;
   private flyAim = 0.1; private flying = false; private aimW = 0;   // (eased in and out at take-off and landing)
   /** Back on the ground after a flight. */
   groundView() { this.maxSpan = 600; this.reset(); }
@@ -78,7 +80,8 @@ export class CameraRig {
     this.aimW += ((this.flying ? 1 : 0) - this.aimW) * Math.min(1, dt * 2); this.flying = false;
     // look at a point over the plane, so the view points flyAim below level instead of straight at it
     const up = this.aimW * d * (Math.sin(this.tilt) - ce * Math.tan(this.flyAim));
-    c.lookAt(this.target.x, this.target.y + 2 + Math.max(0, up), this.target.z);
+    this.riseNow += (this.rise - this.riseNow) * Math.min(1, dt * 2.5);
+    c.lookAt(this.target.x, this.target.y + 2 + Math.max(0, up) + this.riseNow * d * 0.15, this.target.z);
   }
 
   /** A screen direction (x right, y down) as a world direction on the ground. */

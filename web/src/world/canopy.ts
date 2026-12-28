@@ -66,6 +66,31 @@ export function satLand(sh: { fragmentShader: string; uniforms: Record<string, {
   }`);
 }
 
+/** The forest on the hills round the Tambdi Surla temple, painted where no tree stands: (x, z) of the temple, how much, and how far. */
+export const hillWood = { value: [0, 0, 0, 0] as number[] };
+/** `hillForest(p, size)`: crowns `size` metres across in the wet greens of the monsoon, with the shade between them. */
+export const HILL_FOREST = `
+float hfH(vec2 p) { return fract(sin(dot(p, vec2(41.7, 289.3))) * 27183.31); }
+float hfN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hfH(i), hfH(i + vec2(1, 0)), f.x), mix(hfH(i + vec2(0, 1)), hfH(i + vec2(1, 1)), f.x), f.y); }
+vec3 hillForest(vec3 p, float size) {
+  vec2 q = p.xz / size; q += (vec2(hfN(q * 1.7 + 3.0), hfN(q * 1.7 + 31.0)) - 0.5) * 0.9;   // (bent out of line: crowns of every shape, no cobbles)
+  float w = length(fwidth(p.xz)) / size, best = 9.0, id = 0.0; vec2 c = floor(q), to = vec2(0.0);
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { vec2 k = c + vec2(i, j), o = k + 0.12 + 0.76 * vec2(hfH(k), hfH(k + 9.1)) - q; float s = 0.75 + 0.6 * hfH(k + 5.3), d = dot(o, o) / (s * s); if (d < best) { best = d; id = hfH(k + 3.7); to = o; } }
+  float see = 1.0 - smoothstep(0.4, 1.5, w), fine = 1.0 - smoothstep(0.08, 0.35, w), leaf = hfN(p.xz * 0.9) * 0.6 + hfN(p.xz * 2.3 + 7.0) * 0.4;
+  float lump = (1.0 - 0.75 * smoothstep(0.02, 0.75, best)) * (1.0 + 0.45 * to.y - 0.3 * to.x) * (1.0 + (leaf - 0.5) * 0.9 * fine);   // each crown round, leafy and lit from its sunny side
+  float big = hfN(p.xz / 170.0) * 0.6 + hfN(p.xz / 61.0 + 5.0) * 0.4;
+  vec3 g = mix(vec3(0.030, 0.062, 0.018), vec3(0.092, 0.150, 0.034), clamp(big * 0.6 + 0.45 * mix(0.45, id, see), 0.0, 1.0));
+  g = mix(g, vec3(0.115, 0.135, 0.030), step(0.86, id) * see * 0.6);   // here and there one in new leaf
+  return g * mix(0.92, 0.5 + 0.75 * lump, see);
+}
+`;
+
+/** The same on a layer of the far land (call it after `withCanopy`); `lit` is that layer's own light on the slope. */
+export function withHillWood(sh: { fragmentShader: string; uniforms: Record<string, { value: unknown }> }, lit = '1.0') {
+  sh.uniforms.uHillWood = hillWood;
+  sh.fragmentShader = 'uniform vec4 uHillWood;\n' + HILL_FOREST + sh.fragmentShader.replace('#include <opaque_fragment>', `{ float hw = uHillWood.z * (1.0 - smoothstep(uHillWood.w * 0.8, uHillWood.w, distance(vCanWp.xz, uHillWood.xy))); if (hw > 0.0) outgoingLight = mix(outgoingLight, hillForest(vCanWp, 18.0) * ${lit} * diffuse, hw); }\n#include <opaque_fragment>`);
+}
+
 /** Puts the canopy on a material: `after` is the fragment chunk the colour is final after; `texel` the map picture's pixel. */
 export function withCanopy(sh: { vertexShader: string; fragmentShader: string; uniforms: Record<string, { value: unknown }> }, after = '#include <map_fragment>', texel = 'texture2D(map, vMapUv).rgb') {
   sh.uniforms.uCanopy = canopyAmount;

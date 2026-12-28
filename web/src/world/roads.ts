@@ -12,6 +12,8 @@ import { slicer } from './slice';
 import { Corners } from './roadCorners';
 
 const ROAD_K = 1.0;                 // streets are drawn at their mapped width (the houses are cut back to it)
+/** A path that an area lays itself (the cobbles at Tambdi Surla): on the maps and in the routes, not drawn here. */
+export const LAID = 1024;
 export interface Seg { ax: number; az: number; bx: number; bz: number; half: number; deck: number | null; deckAt?: (X: number, Z: number) => number; wallAt?: (X: number, Z: number) => boolean }   // (wallAt: walls on it you can't walk through)
 type Deck = number | null | ((s: number) => number);
 
@@ -404,7 +406,7 @@ export function* roadSteps(d: PanjimData, g: Ground, part: RoadPart = {}): Gener
     const run = [0]; for (let i = 1; i < line.length; i++) run.push(run[i - 1] + Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]));
     const total = run[run.length - 1], z0 = line[line.length - 1], y0 = Math.max(0.9, g.groundAt(...line[0]) + 0.16), y1 = Math.max(0.9, g.groundAt(...z0) + 0.16), foot = (flags & 2) ? (at: number) => y0 + (y1 - y0) * at / (total || 1) : null;
     // a track (highway=track) or an earth path (highway=path), off the bridges: red laterite earth (country tracks)
-    if (drawPath(fpn - 1)) { if (NEW_LOOK && (flags & 12) && !(flags & 3)) { const side: number[] = []; ribbon(line, (flags & 4) ? 4.2 : 2.0, g, 0.14, null, trk, trkI, 0, undefined, side); for (const v of side) trkS.push(v, (flags & 4) ? 0 : 1); }
+    if (drawPath(fpn - 1) && !(flags & LAID)) { if (NEW_LOOK && (flags & 12) && !(flags & 3)) { const side: number[] = []; ribbon(line, (flags & 4) ? 4.2 : 2.0, g, 0.14, null, trk, trkI, 0, undefined, side); for (const v of side) trkS.push(v, (flags & 4) ? 0 : 1); }
       else ribbon(line, 2.2, g, 0.16, foot, path, pathI); }
     if (wantSegs) for (let i = 1; i < line.length; i++) segs.push({ ax: line[i - 1][0], az: line[i - 1][1], bx: line[i][0], bz: line[i][1], half: 1.6, ...footSeg(foot, line, run, i) });
   }
