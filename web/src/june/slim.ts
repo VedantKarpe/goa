@@ -21,10 +21,24 @@ function pick(g: G, from: Uint32Array, idx: Uint32Array): G { // only the corner
   const map = new Int32Array(from.length).fill(-1), use: number[] = [], I = new Uint32Array(idx.length); for (let i = 0; i < idx.length; i++) { let q = map[idx[i]]; if (q < 0) { q = map[idx[i]] = use.length; use.push(from[idx[i]]); } I[i] = q; }
   const o = new THREE.BufferGeometry(); for (const k of Object.keys(g.attributes)) { const a = g.attributes[k], s = a.itemSize, v = new Float32Array(use.length * s); for (let i = 0; i < use.length; i++) for (let j = 0; j < s; j++) v[i * s + j] = a.getComponent(use[i], j); o.setAttribute(k, new THREE.BufferAttribute(v, s)); } o.setIndex(new THREE.BufferAttribute(use.length < 65535 ? new Uint16Array(I) : I, 1)); return o;
 }
+/** Cuts worked out beforehand (cuts.bin, made by tools/taluka/cuts.mjs): for a shape and its finenesses, the corners each one's faces use; null: the shape as it is. */
+type Cut = (Uint32Array | null)[]; let table: Map<string, Cut> | null = null, noted: Map<string, Cut> | null = null; export const missed: string[] = [];
+/** The same shape gives the same name: its corners, its faces, and where some of the corners are, to the centimetre. */
+function nameOf(g: G, shares: number[], slack: number[]) { const p = g.attributes.position, n = p.count; let h = 2166136261; for (let k = 0; k < 64; k++) { const i = Math.floor(k * n / 64); for (const v of [p.getX(i), p.getY(i), p.getZ(i)]) h = Math.imul(h ^ Math.floor(v * 100 + 0.5037), 16777619); } return [n, g.index?.count ?? 0, h >>> 0, shares.join('/'), slack.slice(0, shares.length).join('/')].join(' '); }
+/** Reads cuts.bin (already unpacked): a list of names and lengths, then every corner as the step from the one before. */
+export function readCuts(b: ArrayBuffer) { const n = new DataView(b).getUint32(0, true), J = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))) as [string, number[]][], d = new Uint8Array(b, 4 + n), m = new Map<string, Cut>(); let o = 0; for (const [k, L] of J) m.set(k, L.map(c => { if (c < 0) return null; const a = new Uint32Array(c); let was = 0; for (let i = 0; i < c; i++) { let v = 0, s = 0, q: number; do { q = d[o++]; v |= (q & 127) << s; s += 7; } while (q > 127); was += (v >>> 1) ^ -(v & 1); a[i] = was; } return a; })); table = m; }
+/** While making cuts.bin: every cut is worked out and noted. */
+export function noteCuts() { table = null; return noted = new Map<string, Cut>(); }
+function take(g: G, list: Uint32Array): G {
+  const map = new Int32Array(g.attributes.position.count).fill(-1), use = new Uint32Array(Math.min(list.length, map.length)), I = new Uint32Array(list.length); let c = 0; for (let i = 0; i < list.length; i++) { let q = map[list[i]]; if (q < 0) { q = map[list[i]] = c; use[c++] = list[i]; } I[i] = q; }
+  const o = new THREE.BufferGeometry(); for (const k of Object.keys(g.attributes)) { const a = g.attributes[k] as THREE.BufferAttribute, s = a.itemSize, v = new Float32Array(c * s), A = a.array instanceof Float32Array && !(a as any).isInterleavedBufferAttribute ? a.array : null; for (let i = 0; i < c; i++) for (let j = 0; j < s; j++) v[i * s + j] = A ? A[use[i] * s + j] : a.getComponent(use[i], j); o.setAttribute(k, new THREE.BufferAttribute(v, s)); } o.setIndex(new THREE.BufferAttribute(c < 65535 ? new Uint16Array(I) : I, 1)); return o;
+}
 const cuts = new Map<string, { from: Uint32Array; idx: Uint32Array[] }>();
 /** `g` at several finenesses (shares of its faces). `key`: shapes with the same key differ in colour only, so the sums are done once. */
 export function levels(g: G, shares: number[], key?: string, slack = [0.01, 0.04, 0.12]): G[] {
+  if (table) { const k = nameOf(g, shares, slack), t = table.get(k); if (t) return t.map(i => i ? take(g, i) : g); missed.push(k); }
   let c = key ? cuts.get(key) : undefined; if (!c) { const w = weld(g), p = new Float32Array(w.from.length * 3), a = g.attributes.position; w.from.forEach((s, i) => { p[i * 3] = a.getX(s); p[i * 3 + 1] = a.getY(s); p[i * 3 + 2] = a.getZ(s); }); c = { from: w.from, idx: shares.map((q, i) => q >= 1 || w.idx.length < 150 ? w.idx : MeshoptSimplifier.simplify(w.idx, p, 3, Math.max(36, Math.floor(w.idx.length * q / 3) * 3), slack[i] ?? 0.1)[0]) }; if (key) cuts.set(key, c); }
+  if (noted) noted.set(nameOf(g, shares, slack), c.idx.map((x, i) => (shares[i] >= 1 || c!.idx[i].length === (g.index?.count ?? 0)) && g.index ? null : x.map(q => c!.from[q])));
   return c.idx.map(i => pick(g, c.from, i));
 }
 /** Leaves: fewer and larger ones further off (a leaf card is six corners). */

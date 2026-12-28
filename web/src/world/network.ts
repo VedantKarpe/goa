@@ -108,8 +108,18 @@ export class Network {
   }
   /** The road's height for a wheel at (x, z), `s` along edge e: a street lies on the ground, a bridge has its deck. */
   topY(e: number, s: number, x: number, z: number, g: Heights): number {
-    const i = e < 0 ? ~e : e, E = this.edges[i]; if (E.deck === null) return g.groundAt(x, z) + ROAD;
-    const c = Math.max(0, Math.min(E.len, e < 0 ? E.len - s : s)), p = this.at(i, c), [S, A, B] = this.strip(i, g);
+    const i = e < 0 ? ~e : e, y = this.ownY(i, e < 0 ? this.edges[i].len - s : s, x, z, g); let top = y;
+    // (where two ramps run into each other, the one lying a little higher is the road one sees)
+    for (const [k, n, from] of this.deckGrid().get(Math.floor(x / 16) * 65536 + Math.floor(z / 16)) ?? []) { if (k === i) continue; const E = this.edges[k], [ax, az] = E.line[n - 1], [bx, bz] = E.line[n], vx = bx - ax, vz = bz - az, l2 = vx * vx + vz * vz || 1e-9, t = ((x - ax) * vx + (z - az) * vz) / l2; if (t < 0 || t > 1 || Math.abs((x - ax) * vz - (z - az) * vx) / Math.sqrt(l2) > E.width / 2) continue; const h = this.ownY(k, from + t * Math.sqrt(l2), x, z, g); if (h > top && h < y + 1.8) top = h; }
+    return top;
+  }
+  /** The bridges' pieces by the 16 m square they touch: edge, piece, how far along it starts. */
+  private decks: Map<number, [number, number, number][]> | null = null;
+  private deckGrid() { if (this.decks) return this.decks; const M = this.decks = new Map<number, [number, number, number][]>(); this.edges.forEach((E, k) => { if (E.deck === null) return; let run = 0; const w = E.width / 2; for (let n = 1; n < E.line.length; n++) { const [ax, az] = E.line[n - 1], [bx, bz] = E.line[n]; for (let a = Math.floor((Math.min(ax, bx) - w) / 16); a <= (Math.max(ax, bx) + w) / 16; a++) for (let b = Math.floor((Math.min(az, bz) - w) / 16); b <= (Math.max(az, bz) + w) / 16; b++) { const q = a * 65536 + b, l = M.get(q); if (l) l.push([k, n, run]); else M.set(q, [[k, n, run]]); } run += Math.hypot(bx - ax, bz - az); } }); return M; }
+  /** The same for edge i alone, `s` along it from its start. */
+  private ownY(i: number, s: number, x: number, z: number, g: Heights): number {
+    const E = this.edges[i]; if (E.deck === null) return g.groundAt(x, z) + ROAD;
+    const c = Math.max(0, Math.min(E.len, s)), p = this.at(i, c), [S, A, B] = this.strip(i, g);
     const t = Math.max(0, Math.min(1, ((z - p.z) * p.dx - (x - p.x) * p.dz) / E.width + 0.5)); let k = 1; while (k < S.length - 1 && S[k] < c) k++;
     const u = Math.max(0, Math.min(1, (c - S[k - 1]) / (S[k] - S[k - 1] || 1))), a = A[k - 1] + (A[k] - A[k - 1]) * u, b = B[k - 1] + (B[k] - B[k - 1]) * u;
     return a + (b - a) * t;

@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { defineConfig, type Plugin } from 'vite';
@@ -20,10 +20,17 @@ const packModels: Plugin = {
   writeBundle(o) { const dir = join(o.dir!, 'models'); for (const f of readdirSync(dir)) if (f.endsWith('.glb')) writeFileSync(join(dir, f + 'z'), gzipSync(readFileSync(join(dir, f)), { level: 9 })); },
 };
 
+/** The ride's ground and walking tables, gzipped where they lie (src/june/unzip.ts takes them either way): Cloudflare sends .bin files uncompressed. */
+const packGround: Plugin = {
+  name: 'pack-ground', apply: 'build',
+  writeBundle(o) { const d = o.dir!, ride = join(d, 'data/ride'), all = [join(d, 'data/tiswadi/ground.bin'), ...(existsSync(ride) ? readdirSync(ride).map(p => join(ride, p, 'ground.bin')) : []), ...readdirSync(join(d, 'assets')).filter(f => /^limbs-.*\.bin$/.test(f)).map(f => join(d, 'assets', f))]; for (const f of all) if (existsSync(f)) { const b = readFileSync(f); if (b[0] !== 0x1f || b[1] !== 0x8b) writeFileSync(f, gzipSync(b, { level: 9 })); } },
+};
+
 // base './' so the built game runs from any folder (GitHub Pages, a phone app wrapper, a plain file server)
 export default defineConfig({
   base: './',
-  plugins: [gameFiles, packModels],
+  assetsInclude: ['**/*.glbz', '**/*.binz'],
+  plugins: [gameFiles, packModels, packGround],
   build: { target: 'es2020', chunkSizeWarningLimit: 1500, rollupOptions: { input: ['index.html', 'tiswadi.html'] } },
   // keep a ||= b as it is (every es2020 browser we target has it): lowering it broke MapLibre's minified code (the map home trial)
   esbuild: { supported: { 'logical-assignment': true } },

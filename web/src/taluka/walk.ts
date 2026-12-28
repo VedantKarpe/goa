@@ -2,6 +2,7 @@
 // (limbs.bin and limbs.json, made by tools/taluka/limbs.py). An instance says how far through its stride it is and how briskly
 // it walks (`gaitOf`); one that doesn't walk shifts its weight, looks about and moves its hands.
 import * as THREE from 'three';
+import { unzip } from '../june/unzip';
 import FILE from './limbs.bin?url';
 import J from './limbs.json';
 
@@ -11,9 +12,11 @@ const who = J as unknown as Record<string, Who>; let bytes: Promise<Uint8Array> 
 export const STRIDE = Array.from({ length: 18 }, (_, i) => { const j = who[i].j; return 4 * Math.sin(j[18]) * (j[1] - 0.06); });
 /** Those posed to be walking (the others stand and talk or look at a phone, and may stay so). */
 export const WALKERS = Array.from({ length: 18 }, (_, i) => i).filter(i => who[i].j[19] > 0);
+/** Asked for early. */
+export const fetchLimbs = () => { (bytes ??= unzip(FILE).then(a => new Uint8Array(a))).catch(() => {}); };
 /** Gives a person's meshes their limb weights, before anything is cut or joined. */
 export async function limbs(o: THREE.Object3D, i: number) {
-  const b = await (bytes ??= fetch(FILE).then(r => r.arrayBuffer()).then(a => new Uint8Array(a))); o.traverse(q => { const m = q as THREE.Mesh; if (!m.isMesh) return; const n = m.geometry.attributes.position.count, at = who[i].at[(m.material as THREE.Material).name], L = new Float32Array(n * 4), A = new Float32Array(n * 2); if (at && at[1] === n) for (let k = 0; k < n; k++) { const s = (at[0] + k) * 6; for (let c = 0; c < 4; c++) L[k * 4 + c] = b[s + c] / 255; A[k * 2] = b[s + 4] / 255; A[k * 2 + 1] = b[s + 5] / 255; } m.geometry.setAttribute('limb', new THREE.BufferAttribute(L, 4)); m.geometry.setAttribute('arm', new THREE.BufferAttribute(A, 2)); });
+  const b = await (bytes ??= unzip(FILE).then(a => new Uint8Array(a))); o.traverse(q => { const m = q as THREE.Mesh; if (!m.isMesh) return; const n = m.geometry.attributes.position.count, at = who[i].at[(m.material as THREE.Material).name], L = new Float32Array(n * 4), A = new Float32Array(n * 2); if (at && at[1] === n) for (let k = 0; k < n; k++) { const s = (at[0] + k) * 6; for (let c = 0; c < 4; c++) L[k * 4 + c] = b[s + c] / 255; A[k * 2] = b[s + 4] / 255; A[k * 2 + 1] = b[s + 5] / 255; } m.geometry.setAttribute('limb', new THREE.BufferAttribute(L, 4)); m.geometry.setAttribute('arm', new THREE.BufferAttribute(A, 2)); });
 }
 /** Seconds, for those who stand. */
 export const TIME = { value: 0 };

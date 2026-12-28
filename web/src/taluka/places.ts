@@ -1,8 +1,14 @@
 // Where a ride can begin: real places of Tiswadi by latitude and longitude (from OpenStreetMap), and which way to face.
+import type { Area } from './areas';
 export interface Place { id: string; name: string; x: number; z: number; h?: number }
 const CLAT = 15.504804, CLON = 73.833079, KX = 111320 * Math.cos(CLAT * Math.PI / 180);
 export const onMap = (la: number, lo: number): [number, number] => [(lo - CLON) * KX + 9480, (CLAT - la) * 110540 + 6400];
 const at = (id: string, name: string, x: number, z: number, h?: number): Place => ({ id, name, x, z, h });
+/** The bigger places of another part of Goa, from the map's own names. */
+export async function placesIn(a: Area): Promise<Place[]> {
+  const all = await fetch('/data/placenames.json').then(r => r.json()) as [string, number, number, number][], [x0, z0, x1, z1] = a.own;
+  return all.map(([name, rank, la, lo]) => { const [x, z] = onMap(la, lo); return { id: name.toLowerCase().replace(/[^a-z0-9]+/g, ''), name, x, z, rank }; }).filter(p => p.x > x0 && p.x < x1 && p.z > z0 && p.z < z1).sort((p, q) => p.rank - q.rank).slice(0, 24);
+}
 /** (Positions are the map's own for each name.) */
 export const PLACES: Place[] = [
   at('june', '18th June Road', 8905, 7064, 2.6), at('church', 'Church Square', 8990, 7075, 0.1), at('fontainhas', 'Fontainhas', 9240, 7500, -1.5), at('patto', 'Patto', 9731, 7467), at('altinho', 'Altinho', 8749, 8270), at('atal', 'Atal Setu', 9962, 7420, -1.6),

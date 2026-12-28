@@ -2,7 +2,7 @@
 // Only what is near you is alive. They slow for bends, keep their distance, and stop for you.
 import { CELL, X0, Z0, hash } from './land';
 import type { World } from './world';
-import type { List } from './props';
+import { leaning, type List } from './props';
 import type { Street } from './street';
 import { STANDERS, STRIDE, TIME, WALKERS, gaitOf } from './walk';
 
@@ -29,7 +29,7 @@ export interface Make { len: number; wide: number; ids: number[]; slow: number }
 const CAR: Make = { len: 4, wide: 0.86, ids: [16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28], slow: 1 }, AUTO: Make = { len: 2.7, wide: 0.7, ids: [33], slow: 0.75 }, BIKE: Make = { len: 1.8, wide: 0.38, ids: [130, 131, 132, 133, 134, 135, 136, 137], slow: 0.95 }, BUS: Make = { len: 9.4, wide: 1.25, ids: [32], slow: 0.8 };
 /** The narrowest two-way road on which two of a kind can pass. */
 const least = (m: Make) => m === BUS ? 6 : m === CAR ? 5.2 : m === AUTO ? 4.2 : 2.6;
-export interface Ride1 { m: Make; id: number; x: number; y: number; z: number; h: number; v: number; s: number; P: number[]; S: number[]; way: Way; i: number; d: number; stuck: number; ghost: number; honk: number; k: number; rank: number; /** seconds it has waited to enter a junction */ hold: number; /** the left lane of a one-way road, or the right */ left: boolean; /** waiting at a red light, or behind one who is */ halt: boolean }
+export interface Ride1 { /** how steeply it stands, forward */ lean?: number; m: Make; id: number; x: number; y: number; z: number; h: number; v: number; s: number; P: number[]; S: number[]; way: Way; i: number; d: number; stuck: number; ghost: number; honk: number; k: number; rank: number; /** seconds it has waited to enter a junction */ hold: number; /** the left lane of a one-way road, or the right */ left: boolean; /** waiting at a red light, or behind one who is */ halt: boolean }
 interface Walker { who: number; way: Way; i: number; d: number; t: number; side: number; q: number; x: number; y: number; z: number; h: number; v: number; f: number; cell: string; pace: number; wait: number }
 /** The roads that are always full: a line down each (x, z, x, z), 18th June Road from end to end. */
 const BUSY = [[8199, 7475, 8919, 7063]];
@@ -42,6 +42,8 @@ export class Life {
   /** Somewhere else altogether: start again, and let them get going. */
   fresh(x: number, z: number, y: number, h: number) { this.cars.length = 0; this.clock = 0; this.mainAt = -9; for (let i = 0; i < 90; i++) { if (i === 60) this.clock = 2; this.update(0.05, x, z, y, h, 0); } }
   private rnd() { this.seed = (this.seed * 16807) % 2147483647; return this.seed / 2147483647; }
+  /** The road's own surface under a wheel that should be at about height `y`: the ground, or a bridge lying on or over it, whichever is on top. */
+  private top(x: number, z: number, y: number) { const g = this.W.land.h(x, z) + 0.02, at = [g]; for (const d of this.W.decks) { const h = d.at(x, z, 0); if (h !== null) at.push(h + 0.01); } let b = g; for (const h of at) if (Math.abs(h - y) < Math.abs(b - y)) b = h; const low = b; for (const h of at) if (h > b && h < low + 1.2) b = h; return b; }
   private floor(w: Way, x: number, z: number, i: number, t: number) { return w.y ? w.y[i / 2] + ((w.y[i / 2 + 1] ?? w.y[i / 2]) - w.y[i / 2]) * t : this.W.land.h(x, z) + 0.02; }
   /** How far left of the middle to keep: the middle of a painted lane, counted as the builder paints them (build.worker.ts, world.ts). */
   private lane(w: Way, m: Make, left = true) {
@@ -110,13 +112,14 @@ export class Life {
       let waits = false; if (!c.way.y) for (const m of this.meets) { const d = Math.hypot(c.x - m.x, c.z - m.z); if (d > m.r + 22 || d < m.r) continue; const s = d - m.r - c.m.len / 2; this.on(c, c.s + c.m.len / 2 + Math.max(2, s + 3), a); if (m.n < m.room || c.hold > 14 || s < -1.5 || Math.hypot(a[0] - m.x, a[2] - m.z) > m.r) continue; const u = Math.max(0, (s - 0.6) * 0.6); if (u < to) to = u; if (s < 2.5) { held = halt = waits = true; } } c.hold = waits ? c.hold + dt : Math.max(0, c.hold - dt * 3);
       if (T && !c.way.y) { const s = this.red(c, T); if (s < 8 + c.v * 2.2) { const u = Math.max(0, (s - 0.9) * 0.7); if (u < to) to = u; if (s < 3) held = halt = true; } const b = T.breaker(c.x, c.z, c.h); if (b < 22) to = Math.min(to, 2.6 + b * 0.42); } c.halt = held && halt;
       if (c.halt) c.stuck = 0; else if (held) { c.stuck += dt; if (c.stuck > 9 && c.honk < 0.5) { c.ghost = 2.5; c.stuck = 0; } } else c.stuck = Math.max(0, c.stuck - dt); if (c.honk > 1.6) { c.honk = -4 - this.rnd() * 5; this.onHonk(c.x, c.z, c.id); }
-      c.v += Math.max(-7 * dt, Math.min(2.4 * dt, to - c.v)); if (c.v < 0.02) c.v = 0; c.s += c.v * dt; const b = Math.max(1.15, c.m.len * 0.33); this.on(c, c.s - b, a); this.on(c, c.s + b, q); c.x = (a[0] + q[0]) / 2; c.z = (a[2] + q[2]) / 2; c.y = (a[1] + q[1]) / 2; if (Math.hypot(q[0] - a[0], q[2] - a[2]) > 0.1) c.h = Math.atan2(q[2] - a[2], q[0] - a[0]); if (!c.way.y) { const g = W.land.h(c.x, c.z) + 0.02; if (Math.abs(g - c.y) < 0.8) c.y = g + (T ? (T.rise(a[0], a[2]) + T.rise(q[0], q[2])) / 2 : 0); } }
+      c.v += Math.max(-7 * dt, Math.min(2.4 * dt, to - c.v)); if (c.v < 0.02) c.v = 0; c.s += c.v * dt; const b = Math.max(1.15, c.m.len * 0.33); this.on(c, c.s - b, a); this.on(c, c.s + b, q); c.x = (a[0] + q[0]) / 2; c.z = (a[2] + q[2]) / 2; c.y = (a[1] + q[1]) / 2; if (Math.hypot(q[0] - a[0], q[2] - a[2]) > 0.1) c.h = Math.atan2(q[2] - a[2], q[0] - a[0]); // each axle on the road that is really there: the line it follows runs straight between points that may lie far apart
+      { let ya = this.top(a[0], a[2], a[1]), yq = this.top(q[0], q[2], q[1]); if (T && !c.way.y) { ya += T.rise(a[0], a[2]); yq += T.rise(q[0], q[2]); } const l = Math.hypot(q[0] - a[0], q[2] - a[2]); c.y = (ya + yq) / 2; c.lean = l > 0.3 ? Math.max(-0.3, Math.min(0.3, (yq - ya) / l)) : 0; } }
     let near = 0; for (const p of this.folk) { const D = Math.hypot(p.x - x, p.z - z); if (D > 145 || near > this.most) continue; near++; this.stroll(p, dt, x, z); }
   }
   /** Where they all are, for drawing: metres from (gx, gz). */
   rows(gx: number, gz: number) {
     const n = new Map<number, number>(); const put = (id: number, x: number, y: number, z: number, h: number, f: number) => { const k = n.get(id) ?? 0; let a = this.rooms.get(id); if (!a || a.length < (k + 1) * 7) { const b = new Float32Array((k + 1) * 14 + 28); if (a) b.set(a); this.rooms.set(id, a = b); } a[k * 7] = x - gx; a[k * 7 + 1] = y; a[k * 7 + 2] = z - gz; a[k * 7 + 3] = Math.cos(-h); a[k * 7 + 4] = Math.sin(-h); a[k * 7 + 5] = 1; a[k * 7 + 6] = f; n.set(id, k + 1); };
-    for (const c of this.cars) put(c.id, c.x, c.y, c.z, c.h, 1); for (const p of this.folk) put(40 + p.who, p.x, p.y, p.z, p.h, gaitOf(p.f, p.v / 0.65)); this.lists.clear(); for (const [id, k] of n) this.lists.set(id, this.rooms.get(id)!.subarray(0, k * 7)); return this.lists;
+    for (const c of this.cars) put(c.id, c.x, c.y, c.z, c.h, leaning(1, c.lean ?? 0)); for (const p of this.folk) put(40 + p.who, p.x, p.y, p.z, p.h, gaitOf(p.f, p.v / 0.65)); this.lists.clear(); for (const [id, k] of n) this.lists.set(id, this.rooms.get(id)!.subarray(0, k * 7)); return this.lists;
   }
 }
 void CELL; void X0; void Z0;

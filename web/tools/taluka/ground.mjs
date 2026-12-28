@@ -1,10 +1,10 @@
 // Step 1 of the taluka bake: the game's own ground (bare earth, roads levelled) for each map piece, written out as plain
-// numbers for step 2 (bake.py).   node tools/taluka/ground.mjs <out folder>
+// numbers for step 2 (bake.py).   node tools/taluka/ground.mjs <out folder> [goa: every piece, not only Tiswadi's]
 import { build } from 'esbuild'; import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import { pathToFileURL } from 'node:url';
 const out = process.argv[2], tmp = path.join(os.tmpdir(), 'vg-ground-' + process.pid + '.mjs');
 await build({ entryPoints: ['src/world/data.ts'], bundle: true, format: 'esm', platform: 'node', outfile: tmp, define: { 'import.meta.env.BASE_URL': '"/"' }, loader: { '.jpg': 'empty', '.png': 'empty', '.webp': 'empty' }, logLevel: 'error' });
 const { Ground, bareEarth, bridgeProfiles } = await import(pathToFileURL(tmp).href); fs.rmSync(tmp);
-for (const k of ['r0c0', 'r0c1', 'r-1c0', 'r-1c1', 'r1c0', 'r1c1']) {
+for (const k of process.argv[3] === 'goa' ? JSON.parse(fs.readFileSync('public/data/goa/index.json', 'utf8')).map(q => q.key) : ['r0c0', 'r0c1', 'r-1c0', 'r-1c1', 'r1c0', 'r1c1']) {
   const d = JSON.parse(fs.readFileSync(k === 'r0c0' ? 'public/data/panjim.json' : `public/data/goa/${k}.json`, 'utf8')); bareEarth(d); const g = new Ground(d);
   fs.writeFileSync(path.join(out, k + '.corner'), Buffer.from(g.corner.buffer, g.corner.byteOffset, g.corner.byteLength)); fs.writeFileSync(path.join(out, k + '.wet'), Buffer.from(g.wet));
   // bridges, as the game draws them: a point every few metres with the deck's height there

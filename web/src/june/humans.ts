@@ -2,8 +2,9 @@
 // saree are our own, draped as cloth. Their prints are drawn here.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { unzip } from './unzip';
 
-const FILES = import.meta.glob('./models/s*.glb', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
+const FILES = import.meta.glob('./models/s*.glbz', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
 
 type Pen = CanvasRenderingContext2D;
 function cloth(w: number, h: number, draw: (x: Pen) => void, u: number, v: number) {
@@ -23,8 +24,13 @@ const PRINT: Record<string, () => THREE.Texture> = {
   p2_saree: () => cloth(256, 1024, x => { x.fillStyle = '#b9602a'; x.fillRect(0, 0, 256, 1024); for (let j = 0; j < 14; j++) for (const q of [0, 128, 256]) flower(x, q + (j % 2) * 64, 30 + j * 64, 9, '#e3b765', '#7d2f18'); border(x, 944, 1024, 256); }, 1 / 0.2095, 1),
   p2_pallu: () => cloth(512, 1024, x => { x.fillStyle = '#b9602a'; x.fillRect(0, 0, 512, 1024); for (let j = 0; j < 14; j++) for (let i = 1; i < 6; i++) flower(x, i * 85 + (j % 2) * 30 - 15, 150 + j * 64, 11, '#e3b765', '#7d2f18'); border(x, 0, 90, 512); x.save(); x.rotate(Math.PI / 2); border(x, -52, 0, 1024); border(x, -512, -460, 1024); x.restore(); }, 1, 1),
 };
+const coming = new Map<number, Promise<ArrayBuffer>>();
+/** Starts the download of one, if it isn't under way. */
+export const fetchHuman = (i: number) => coming.get(i) ?? coming.set(i, unzip(FILES[`./models/s${i}.glbz`])).get(i)!;
+/** Corners kept as whole numbers (tools/people/pack.py), back in metres. */
+function open(m: THREE.Mesh) { const g = m.geometry, u = m.userData as { at: number[]; s: number; uv: number }; for (const [k, f, d] of [['position', u.s, u.at], ['normal', 1, [0, 0, 0]], ['uv', u.uv, [0, 0]]] as const) { const a = g.attributes[k]; if (!a) continue; const s = a.itemSize, v = new Float32Array(a.count * s); for (let i = 0; i < a.count; i++) for (let j = 0; j < s; j++) v[i * s + j] = a.getComponent(i, j) * f + d[j]; g.setAttribute(k, new THREE.BufferAttribute(v, s)); } g.computeBoundingBox(); g.computeBoundingSphere(); }
 export async function human(i: number): Promise<THREE.Group> {
-  const g = (await new GLTFLoader().loadAsync(FILES[`./models/s${i}.glb`])).scene; g.traverse(o => { const m = o as THREE.Mesh; if (!m.isMesh) return; m.castShadow = m.receiveShadow = true; const s = m.material as THREE.MeshStandardMaterial, k = s.name; s.metalness = 0; if (s.map) s.map.anisotropy = 16;
+  const g = (await new GLTFLoader().parseAsync(await fetchHuman(i), '')).scene; coming.delete(i); g.traverse(o => { const m = o as THREE.Mesh; if (!m.isMesh) return; open(m); m.castShadow = m.receiveShadow = true; const s = m.material as THREE.MeshStandardMaterial, k = s.name; s.metalness = 0; if (s.map) s.map.anisotropy = 16;
     if (/hair|plait|brow|lash/.test(k)) { s.transparent = false; s.depthWrite = true; s.alphaTest = /brow|lash/.test(k) ? 0.3 : 0.45; s.side = THREE.DoubleSide; m.userData.noAO = true; if (/hair|plait/.test(k)) { s.roughness = 0.62; s.envMapIntensity = 0.6; } if (/lash/.test(k)) m.castShadow = false; }
     if (/^p(11|14)_/.test(k) && /hair|bun|plait|brow/.test(k)) s.color.setScalar(/bun/.test(k) ? 0.12 : 3.4);   // (grey with age)
     if (/skin/.test(k)) { s.color.setRGB(1.12, 1.24, 1.3); s.roughness = 0.55; }

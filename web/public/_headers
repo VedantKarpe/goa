@@ -1,3 +1,7 @@
 # the living town (a frame at an address of its own) gets its own process: else building it freezes the map for seconds
 /*
   Origin-Agent-Cluster: ?1
+# named after what is in them, so a file once fetched never needs asking about again
+/assets/*
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable

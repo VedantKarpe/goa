@@ -1,6 +1,7 @@
 """Step 2 of the taluka bake: the real map (OpenStreetMap and Overture, already in public/data) made ready to be built as
 streets: roads run together into clean surfaces, pavements, kerb lines, plot walls, and which walls of which houses face a
-road.   python tools/taluka/bake.py <folder of step 1> <out folder> culverts, then the same without `culverts`."""
+road.   python tools/taluka/bake.py <folder of step 1> <out folder> culverts, then the same without `culverts`.
+AREA=r-2c1 (a piece of the map) builds that part of Goa with a rim of its neighbours; without it, Tiswadi. All of them: goa.py."""
 import json, math, statistics, sys, os, time
 from concurrent.futures import ProcessPoolExecutor
 import numpy as np, shapely, shapely.affinity
@@ -9,10 +10,19 @@ from shapely.geometry import Polygon, LineString, Point, box, MultiPoint
 from shapely.ops import unary_union, linemerge
 
 SRC, OUT = sys.argv[1], sys.argv[2]
+AREA = os.environ.get('AREA', '')
 PIECES = [('r0c0', 0, 0), ('r0c1', 0, 1), ('r-1c0', -1, 0), ('r-1c1', -1, 1), ('r1c0', 1, 0), ('r1c1', 1, 1)]
 T, B, C = 20, 1280, 160                         # metres: a map tile, a file, a cell
 X0, Z0, NX, NZ = 3200, -1280, 17, 15            # the files' grid, in the home map's metres
 W0, H0 = 948 * T, 640 * T
+if AREA:
+    ALL = [(q['key'], q['r'], q['c']) for q in json.load(open('public/data/goa/index.json', encoding='utf-8'))]; ME = next(q for q in ALL if q[0] == AREA)
+    PIECES = [ME] + [q for q in ALL if q != ME and abs(q[1] - ME[1]) < 2 and abs(q[2] - ME[2]) < 2]   # (its own first: what two pieces both have is taken from it)
+    X0, Z0, NX, NZ = ME[2] * W0 - B, -ME[1] * H0 - B, 17, 12
+ROADS = '../data/roads/goa.osm-roads.json.gz' if AREA else '../data/roads/goa3.osm-roads.json'
+def osm(f):
+    import gzip
+    return json.load(gzip.open(f, 'rt', encoding='utf-8') if f.endswith('.gz') else open(f, encoding='utf-8'))['elements']
 OG = [(15.50091, 73.91165, 45), (15.50385, 73.91243, 52), (15.50395, 73.91120, 26), (15.505639, 73.915244, 48), (15.500509, 73.906358, 16)]   # Old Goa's great churches have models of their own
 
 def flat(f): return [(f[i], f[i + 1]) for i in range(0, len(f), 2)]
@@ -56,10 +66,32 @@ def load():
             p = [(x * T + ox, y * T + oz) for x, y in flat(q[0])]
             if len(p) > 1 and not q[1] & 2: paths.append(p)
         shops += [(s[2] * T + ox, s[3] * T + oz) for s in d.get('shops', [])]
-        lms += [(l['name'], a[0] * T + ox, a[1] * T + oz) for l in d.get('lm', []) for a in l['at'][:1]]
-    f = f'{SRC}/culverts.json'   # (made by a first run with `culverts`)
+        lms += [(l['name'], a[0] * T + ox, a[1] * T + oz) for l in d.get('lm', []) for a in l['at'][:1] if not AREA or X0 < a[0] * T + ox < x1 and Z0 < a[1] * T + oz < z1]
+    f = f'{SRC}/culverts{AREA}.json'   # (made by a first run with `culverts`)
     if os.path.exists(f): roads += [(flat(q[0]), q[1], q[2], q[3], '') for q in json.load(open(f))]
+    if AREA: roads = drowned(roads)
     return blds, cut_ramps(roads), paths, shops, lms
+
+def drowned(roads):
+    """The map still has old roads that went under when a dam filled: what lies out in a lake (water 80 m wide or more) is left out."""
+    lake = {}
+    for k, r, c in PIECES:
+        w = np.pad((np.fromfile(f'{SRC}/{k}.wet', np.uint8).reshape(640, 948) == 2).astype(int), ((1, 0), (1, 0))).cumsum(0).cumsum(1); f = np.zeros((641, 949), bool); f[2:-2, 2:-2] = (w[4:, 4:] - w[:-4, 4:] - w[4:, :-4] + w[:-4, :-4]) == 16; lake[(r, c)] = f[:-1, :-1] & f[1:, :-1] & f[:-1, 1:] & f[1:, 1:]
+    def out(x, z): c = math.floor(x / W0); r = -math.floor(z / H0); f = lake.get((r, c)); return f is not None and f[int((z + r * H0) // 20), int((x - c * W0) // 20)]
+    done = []; m = 0
+    for q in roads:
+        if not any(out(*a) for a in q[0]) and LineString(q[0]).length < 80: done.append(q); continue
+        p = [q[0][0]]
+        for a, b in zip(q[0], q[0][1:]): n = max(1, math.ceil(math.dist(a, b) / 10)); p += [(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n) if i < n else b for i in range(1, n + 1)]
+        w = [out(*a) for a in p]
+        if sum(w) < 4: done.append(q); continue
+        run = []
+        for a, u in zip(p, w):
+            if not u: run.append(a); continue
+            if len(run) > 2: done.append((run, *q[1:]))
+            run = []; m += 10
+        if len(run) > 2: done.append((run, *q[1:]))
+    print(m, 'm of old road under a lake left out', flush=True); return done
 
 # Ramps: the map marks only the span as a bridge and its way up as plain road. Where a road passes below close to the bridge's
 # end there is no room to climb without it, so that much of the road beyond (at most so many metres) belongs to the bridge.
@@ -67,6 +99,7 @@ RAMPS = [(9966, 7147, 60), (9900, 7108, 150), (23867, 3958, 150)]
 def cut_ramps(roads):
     G['ramp'] = []
     for x, z, most in RAMPS:
+        if not (X0 + 300 < x < X0 + NX * B - 300 and Z0 + 300 < z < Z0 + NZ * B - 300): continue
         i, e = min(((i, e) for i, q in enumerate(roads) for e in (0, -1)), key=lambda a: math.dist(roads[a[0]][0][a[1]], (x, z)))
         if math.dist(roads[i][0][e], (x, z)) > 30: print('no road for the ramp at', x, z); continue
         q = roads[i]; p = q[0] if e == 0 else q[0][::-1]; l = LineString(p); m = l.length if l.length < most + 8 else most
@@ -123,7 +156,7 @@ def apart(roads):
 def squares():
     """The paved squares people walk on, as the map has them, and the benches that stand on them."""
     on = lambda q: ((q['lon'] - 73.833079) * 111320 * math.cos(math.radians(15.504804)) + W0 / 2, (15.504804 - q['lat']) * 110540 + H0 / 2); sq = []; seats = []
-    for e in json.load(open('../data/roads/goa3.osm-roads.json', encoding='utf-8'))['elements']:
+    for e in osm(ROADS):
         t = e.get('tags') or {}; g = e.get('geometry') or []
         if t.get('highway') == 'pedestrian' and (t.get('area') == 'yes' or t.get('place') == 'square') and len(g) > 3:
             p = Polygon([on(q) for q in g]).buffer(0)
@@ -146,6 +179,104 @@ def beside(roads):
             if m > 0 or 3.5 <= d < 6: room.append(d + m)
         out.append((f, min(q[1], max(6.4, 2 * statistics.median(room))) if room else q[1], *q[2:])); print('beside a square:', q[4].encode('ascii', 'replace').decode(), q[1], '->', round(out[-1][1], 1), flush=True)
     return out
+
+def rising():
+    """The parts of the bridges' ramps that one can neither ride under nor over: 0.4 to 4.9 m up (from the run with `culverts`)."""
+    f = f'{SRC}/lift{AREA}.json'; seg = []
+    if AREA and os.path.exists(f):
+        for n, (w, p) in enumerate(json.load(open(f))):
+            for a, b in zip(p, p[1:]):
+                h = (a[2] + b[2]) / 2; L = math.dist(a[:2], b[:2])
+                if 0.4 < h < 4.9 and L > 0.5: seg.append((LineString([a[:2], b[:2]]), w, (b[0] - a[0]) / L, (b[1] - a[1]) / L, a[0], a[1], L, n))
+    return seg
+
+def swing(lines, seg, most, fixed, slope=5):
+    """Lines (points, width) that run along a ramp, moved aside until they are clear of its side; smoothly, and together where they meet."""
+    if not seg: return [q[0] for q in lines], 0
+    t = STRtree([s[0] for s in seg]); key = lambda a: (round(a[0] * 5), round(a[1] * 5)); F = []; M = []; n = 0
+    for p, w in lines:
+        l = LineString(p)
+        if not len(t.query(l.buffer(w / 2 + 9))): F.append(None); M.append(None); continue
+        f = [p[0]]
+        for a, b in zip(p, p[1:]): k = max(1, math.ceil(math.dist(a, b) / 6)); f += [(a[0] + (b[0] - a[0]) * i / k, a[1] + (b[1] - a[1]) * i / k) if i < k else b for i in range(1, k + 1)]
+        F.append(f); M.append([(0.0, 0.0)] * len(f))
+    for turn in range(3):
+        for q, (p, w) in enumerate(lines):
+            f = F[q]
+            if not f or turn: continue
+            hit = []; cost = {1: 0.0, -1: 0.0}
+            for i, a in enumerate(f):
+                u, v = f[max(0, i - 1)], f[min(len(f) - 1, i + 1)]; L = math.dist(u, v) or 1; dx, dz = (v[0] - u[0]) / L, (v[1] - u[1]) / L; shut = []
+                for j in t.query(Point(a).buffer(most + w / 2 + 6)):
+                    _, sw, ux, uz, ax, az, sl, own = seg[j]; along = (a[0] - ax) * ux + (a[1] - az) * uz; c = dx * ux + dz * uz
+                    if -3 < along < sl + 3 and abs(c) > 0.88: at = (-(a[0] - ax) * uz + (a[1] - az) * ux) * (-1 if c > 0 else 1); R = sw / 2 + w / 2 + 0.8; shut.append((at - R, at + R))   # (this far aside, it is in the way)
+                if not any(b < 0 < e for b, e in shut): continue
+                go = {}
+                for way in (1, -1):
+                    d = 0
+                    for _ in range(9):
+                        x = [e if way > 0 else b for b, e in shut if b + 0.01 < d < e - 0.01]
+                        if not x: break
+                        d = max(x) if way > 0 else min(x)
+                    go[way] = d; cost[way] += abs(d) if abs(d) <= most else 30
+                hit.append((i, dx, dz, go))
+            if len(hit) < 3: continue
+            side = 1 if cost[1] <= cost[-1] else -1
+            for i, dx, dz, go in hit: d = max(-most, min(most, go[side])); M[q][i] = (-dz * d, dx * d)
+        node = {}
+        for f, m in zip(F, M):
+            if f:
+                for e in (0, -1):
+                    k = key(f[e]); o = node.get(k, (0, 0)); node[k] = max(o, m[e], key=lambda a: math.hypot(*a))
+        for q, f in enumerate(F):
+            if not f: continue
+            m = M[q]; S = [0.0]
+            for i, a in enumerate(f): m[i] = node.get(key(a), m[i])
+            for a, b in zip(f, f[1:]): S.append(S[-1] + math.dist(a, b))
+            for order in (range(1, len(f)), range(len(f) - 2, -1, -1)):   # it leaves its line no faster than one in `slope`
+                for i in order:
+                    j = i - 1 if order.step > 0 else i + 1; g = math.hypot(*m[j]); r = g - abs(S[i] - S[j]) / slope
+                    if r > math.hypot(*m[i]): m[i] = (m[j][0] * r / g, m[j][1] * r / g)
+            for i, a in enumerate(f):
+                r = min([1e9] + [abs(S[i] - S[e]) / slope for e in (0, len(f) - 1) if key(f[e]) in fixed]); g = math.hypot(*m[i])
+                if g > r: m[i] = (m[i][0] * r / g, m[i][1] * r / g)
+    out = []
+    for (p, w), f, m in zip(lines, F, M):
+        if not f or not any(math.hypot(*a) > 0.05 for a in m): out.append(p); continue
+        n += 1; out.append([(a[0] + b[0], a[1] + b[1]) for a, b in zip(f, m)])
+    return out, n
+
+def clear_of_ramps(roads):
+    """A road on the ground that runs along a bridge's ramp keeps clear of the ramp's side."""
+    seg = rising(); fixed = {(round((a[0] + c * W0) * 5), round((a[1] - r * H0) * 5)) for k, r, c in PIECES for q in json.load(open(f'{SRC}/{k}.bridges.json')) for a in (q['q'][0], q['q'][-1])}
+    few = [i for i, q in enumerate(roads) if q[3] > 3]; o, m = swing([(roads[i][0], roads[i][1]) for i in few], seg, 13, fixed); p = [q[0] for q in roads]; big = [i for i, q in enumerate(roads) if q[3] <= 3]; a, n = swing([(roads[i][0], roads[i][1]) for i in big], [s for s in seg if s[1] > 8], 8, fixed)
+    for i, c in zip(few + big, o + a): p[i] = c
+    print(n + m, 'roads kept clear of a ramp', flush=True); return [(a, *q[1:]) for a, q in zip(p, roads)]
+
+def aside(br, roads):
+    """A narrow ramp that comes down along a main road comes down beside it, not on it; and a narrow bridge has no sharp corners."""
+    main = [(LineString([a, b]), q[1], (b[0] - a[0]) / L, (b[1] - a[1]) / L, a[0], a[1], L, -1) for q in roads if q[3] <= 3 for a, b in zip(q[0], q[0][1:]) if (L := math.dist(a, b)) > 0.5]; seg = rising()
+    if not main or not seg: return
+    high = shapely.unary_union([s[0] for s in seg if s[1] <= 8]).buffer(1); n = 0; few = [q for q in br if q['w'] <= 8 and not q['f'] & 8]
+    for q in few:
+        if q['w'] >= 5 and LineString([a[:2] for a in q['p']]).intersection(high).length > 20:
+            near = [m for m in main if m[0].distance(LineString([a[:2] for a in q['p']])) < 12 and m[0].buffer(9).intersects(high)]; ends = {(round(a[0] * 5), round(a[1] * 5)) for a in (q['p'][0], q['p'][-1])}
+            p, k = swing([([tuple(a[:2]) for a in q['p']], q['w'])], near, 7, ends); n += k
+            if k: l = LineString([a[:2] for a in q['p']]); q['p'] = [[round(a[0], 2), round(a[1], 2), q['p'][0][2]] for a in p[0]]
+        if q['w'] < 5:
+            for _ in range(8): p = q['p']; q['p'] = [p[0]] + [[(a[j] + 2 * b[j] + c[j]) / 4 for j in (0, 1)] + [b[2]] for a, b, c in zip(p, p[1:], p[2:])] + [p[-1]]
+    print(n, 'narrow ramps brought down beside a main road', flush=True)
+
+def off_lanes(b, r):
+    """The map has a few houses lying across a lane (two surveys that do not quite agree): cut back to the roadside."""
+    half = [min(q[1] / 2, max(1.8, q[1] * 0.22 + 0.95)) for q in r]; L = [LineString(q[0]) for q in r]; W = [l.buffer(h) for l, h in zip(L, half)]; t = STRtree(W); out = []; n = gone = 0
+    for q in b:
+        g = shapely.make_valid(Polygon(q[0])); on = [j for j in t.query(g, predicate='intersects') if not r[j][2] & 17 and W[j].intersection(g).area > 0.25]
+        if not on: out.append(q); continue
+        n += 1; k = max(polys(g.difference(unary_union([L[j].buffer(half[j] + 0.6) for j in on]))), key=lambda p: p.area, default=None)
+        if k is None or k.area < 18: gone += 1; continue
+        out.append(([c for c in k.exterior.coords[:-1]], *q[1:]))
+    print(n, 'houses lay across a lane,', gone, 'of them nothing but road', flush=True); return out
 
 def level_lots(E):
     """Flat ground under the big buildings of the river plain: the height survey saw their roofs and trees there."""
@@ -262,7 +393,7 @@ def decks(br, E, K, ends, roads):
         q['n'] = [nd(a[0], a[1]) for a in q['p']]; L = sum(math.hypot(a[0] - b[0], a[1] - b[1]) for a, b in zip(q['p'], q['p'][1:])); atal = q['f'] & 8; big = L > 160 or atal
         for a, b in zip(q['n'], q['n'][1:]):
             if a != b: d = math.hypot(node[a][0] - node[b][0], node[a][1] - node[b][1]); nb[a].append((b, d)); nb[b].append((a, d))
-        for n in q['n']: g = max(0.6, at(*node[n])); need[n] = max(need[n], (24 if atal else 7) if wet(*node[n]) and big else g + (5.5 if big and atal else 0.25))
+        for n in q['n']: g = max(0.6, at(*node[n])); need[n] = max(need[n], max(24 if atal else 7, g + 5 if g > 2 else 0) if wet(*node[n]) and big else g + (5.5 if big and atal else 0.25))
     tree = STRtree(shapely.points(np.array(ends)))
     for i, (x, z) in enumerate(node):
         if len(nb[i]) <= 1 and (len(tree.query(Point(x, z), predicate='dwithin', distance=2.5)) or not wet(x, z)): cap[i] = need[i] = max(0.6, at(x, z)) + 0.06
@@ -317,6 +448,20 @@ def decks(br, E, K, ends, roads):
         for _ in range(8): y = [max(a, low) for a, low in zip(smooth(y), soil)]
         return y
     smooth = lambda y: [y[i] if cap[i] < 1e8 or not nb[i] else (2 * y[i] + sum(y[j] for j, _ in nb[i])) / (2 + len(nb[i])) for i in range(len(y))]
+    # two ramps so close that one lies over the other's edge are at one height there
+    beside_ = []
+    if AREA:
+        nl = [LineString([node[i] for i in q['n']]) if len({node[i] for i in q['n']}) > 1 else None for q in br]
+        for bi, q in enumerate(br):
+            for oi, o in enumerate(br):
+                if oi == bi or nl[bi] is None or nl[oi] is None or nl[bi].distance(nl[oi]) > 8: continue
+                for i, c in zip(q['n'], range(len(q['n']))):
+                    if i in o['n'] or nl[oi].distance(Point(node[i])) > (q['w'] + o['w']) / 2 + 0.4: continue
+                    s = nl[oi].project(Point(node[i]))
+                    if s < 1 or s > nl[oi].length - 1: continue
+                    a, b = q['n'][max(0, c - 1)], q['n'][min(len(q['n']) - 1, c + 1)]; u, v = nl[oi].interpolate(s - 1), nl[oi].interpolate(s + 1); L = math.dist(node[a], node[b]) or 1; g = math.hypot(v.x - u.x, v.y - u.y) or 1
+                    if abs((node[b][0] - node[a][0]) * (v.x - u.x) + (node[b][1] - node[a][1]) * (v.y - u.y)) / L / g < 0.8: continue
+                    beside_.append((i, min(o['n'], key=lambda k: math.dist(node[k], node[i]))))
     flat, y = set(), None
     for go in range(6):   # what cannot be high enough lies level instead, and then the rest is worked out again
         if go: new = [k for k, (bi, s, half, near, joins, g) in enumerate(cross) if k not in flat and (joins if go == 1 else min(y[n] for n in near) - max(0.6, g) < 4.1)]
@@ -326,8 +471,21 @@ def decks(br, E, K, ends, roads):
             flat.add(k)
             for n in cross[k][3]: cap[n] = min(cap[n], max(0.6, at(*node[n])) + 0.06); need[n] = min(need[n], cap[n])
         y = level()
+    keep = list(need); n = 0
+    for _ in range(4):
+        m = [(i, j) for i, j in beside_ if 0.3 < y[j] - y[i] < 3.2 and cap[i] > 1e8]
+        if not m: break
+        n = max(n, len(m))
+        for i, j in m: need[i] = max(need[i], y[j])
+        y = level()
+    if beside_: print(n, 'points of ramps raised level with the one beside')
+    for q in br: q['x'] = []
+    for k in flat:   # where a road goes right across, the divider between two such bridges is open too
+        bi, s, half, near, joins, g = cross[k]
+        if not joins: br[bi]['x'].append([round(s - half - 1, 1), round(s + half + 1, 1)])
     for k in flat: bi, s, half = cross[k][:3]; br[bi]['o'].append([round(s - half - 1, 1), round(s + half + 1, 1)])
     print(len(cross), 'roads meet a bridge on the way:', sum(c[4] for c in cross), 'join it,', len(flat) - sum(c[4] for c in cross), 'cross level for want of room,', len(cross) - len(flat), 'pass below')
+    G['lift'] = [[q['w'], [[round(node[n][0], 2), round(node[n][1], 2), round(y[n] - at(*node[n]), 2)] for n in q['n']]] for q in br]
     # what never leaves the ground is no bridge but a culvert: a whole run of them is laid as ordinary road instead (see `load`)
     grp = list(range(len(node)))
     def top(i):
@@ -432,6 +590,8 @@ def setup():
     n = 100; gx, gz = NX * B // n + 1, NZ * B // n + 1; D = np.zeros((gz, gx)); np.add.at(D, (((G['cz'] - Z0) // n).astype(int), ((G['cx'] - X0) // n).astype(int)), G['area'] / (n * n)); P = np.pad(D, 1, mode='edge'); G['dens'] = sum(P[1 + a:1 + a + gz, 1 + c:1 + c + gx] for a in (-1, 0, 1) for c in (-1, 0, 1)) / 9
     r, off = apart(r); r = G['r'] = [(q[0], min(true_width(q), max(7.2, d - 1.8)) if d < 14 else true_width(q), *q[2:]) for q, d in zip(r, off)]
     G['sq'], G['seat'] = squares(); r = G['r'] = beside(r)
+    if AREA:
+        r = G['r'] = clear_of_ramps(r); b = G['b'] = off_lanes(b, r); G['bp'] = np.array([shapely.make_valid(Polygon(q[0])) for q in b], dtype=object); G['bt'] = STRtree(G['bp']); G['area'] = shapely.area(G['bp']); cen = shapely.centroid(G['bp']); G['cx'], G['cz'] = shapely.get_x(cen), shapely.get_y(cen)
     G['rl'] = np.array([LineString(q[0]) for q in r], dtype=object); G['rt'] = STRtree(G['rl'])
     G['tp'] = tapers(); G['tt'] = STRtree(G['tp'])
     seg, own = [], []
@@ -489,6 +649,9 @@ def block(at):
         lanes = [LineString(p) for p in G['p'] if any(x0 - pad < x < x0 + B + pad and z0 - pad < z < z0 + B + pad for x, z in p)]
         wall = full.buffer(0.7, quad_segs=3).simplify(0.15).boundary.intersection(homes.buffer(15)).difference(homes.buffer(1.3))
         if lanes: wall = wall.difference(unary_union(lanes).buffer(1.6))
+        if AREA:   # a narrow lane's sharp corner has room to turn in
+            bend = [Point(b).buffer(q[1] / 2 + 2.4) for q in R if q[1] < 6 for l in lines(q[0]) for a, b, c in zip(l.coords, l.coords[1:], l.coords[2:]) if abs(math.remainder(math.atan2(c[1] - b[1], c[0] - b[0]) - math.atan2(b[1] - a[1], b[0] - a[0]), 2 * math.pi)) > 0.8]
+            if bend: wall = wall.difference(unary_union(bend))
     # the middles of the roads that are painted, stopping short of where others join
     mid = []
     for i, q in enumerate(R):
@@ -615,23 +778,30 @@ def level_pair(two):
 
 def ground():
     """Heights (cm) and what grows there, on the 20 m grid, all pieces in one."""
-    w, h = NX * B // T, NZ * B // T; E = np.full((h + 1, w + 1), -220, np.int16); K = np.zeros((h, w), np.uint8); LET = {c: i for i, c in enumerate('WGFMRLPSB')}
+    w, h = NX * B // T, NZ * B // T; E = np.full((h + 1, w + 1), 1 << 20, np.int32); K = np.full((h, w), 255, np.uint8); LET = {c: i for i, c in enumerate('WGFMRLPSB')}
     for k, r, c in PIECES[::-1]:
         cor = np.fromfile(f'{SRC}/{k}.corner', np.float32).reshape(641, 949); d = json.load(open('public/data/panjim.json' if k == 'r0c0' else f'public/data/goa/{k}.json', encoding='utf-8')); rows = np.array([[LET.get(ch, 1) for ch in q] for q in d['rows']], np.uint8); wet = np.fromfile(f'{SRC}/{k}.wet', np.uint8).reshape(640, 948); rows[wet == 1] = 0; rows[wet == 2] = 9
         ox, oz = c * 948 - X0 // T, -r * 640 - Z0 // T
-        for dst, src in ((E, np.round(np.clip(cor * 100, -32000, 32000)).astype(np.int16)), (K, rows)):
+        for dst, src in ((E, np.round(cor * 100).astype(np.int32)), (K, rows)):
             a0, b0 = max(0, oz), max(0, ox); a1, b1 = min(dst.shape[0], oz + src.shape[0]), min(dst.shape[1], ox + src.shape[1])
             if a1 > a0 and b1 > b0: dst[a0:a1, b0:b1] = src[a0 - oz:a1 - oz, b0 - ox:b1 - ox]
+    # past the map's own edge the land goes on as it was there
+    from scipy.ndimage import distance_transform_edt
+    for A, none in ((E, 1 << 20), (K, 255)):
+        gap = A == none
+        if gap.any() and not gap.all(): j, i = distance_transform_edt(gap, return_distances=False, return_indices=True); A[:] = A[j, i]
+    if not AREA: E[:] = np.clip(E, -32000, 32000)
     return w, h, E, K
 
 if __name__ == '__main__':
     t0 = time.time(); os.makedirs(OUT, exist_ok=True); w, h, E, K = ground()
     only = [tuple(map(int, a.split(','))) for a in sys.argv[3:] if ',' in a] or [(x, z) for x in range(NX) for z in range(NZ)]
-    tal = json.load(open('../tools/goa_talukas.json', encoding='utf-8'))['Tiswadi'][0]; d = json.load(open('public/data/panjim.json', encoding='utf-8')); lat, lon = d['centre']; kx = 111320 * math.cos(math.radians(lat))
+    tal = json.load(open('../tools/goa_talukas.json', encoding='utf-8'))['Tiswadi'][0] if not AREA else [(73, 15), (73, 16), (74, 16)]; d = json.load(open('public/data/panjim.json', encoding='utf-8')); lat, lon = d['centre']; kx = 111320 * math.cos(math.radians(lat))
     edge = Polygon([((a - lon) * kx + W0 / 2, (lat - b) * 110540 + H0 / 2) for a, b in tal]).simplify(8)
     # across the Mandovi: the three bridges can be ridden to Porvorim and back, as far as the first place to turn round
     a0 = edge.area; edge = max(polys(edge.buffer(0)), key=lambda g: g.area); assert edge.area > a0 * 0.99
-    edge = edge.union(Polygon([(9100, 4700), (9900, 4700), (10060, 5400), (10240, 6200), (10240, 6700), (9560, 6700), (9420, 5700), (9100, 5250)]))
+    if AREA: edge = box(X0 + 200, Z0 + 200, X0 + NX * B - 200, Z0 + NZ * B - 200)
+    else: edge = edge.union(Polygon([(9100, 4700), (9900, 4700), (10060, 5400), (10240, 6200), (10240, 6700), (9560, 6700), (9420, 5700), (9100, 5250)]))
     if edge.geom_type != 'Polygon': edge = max(edge.geoms, key=lambda g: g.area)
     br = []
     for k, r, c in PIECES:
@@ -645,16 +815,20 @@ if __name__ == '__main__':
     for q in br:
         if not any(o['f'] == q['f'] and all(math.dist(o['p'][e][:2], q['p'][e][:2]) < 2 for e in (0, -1)) and abs(run(o) - run(q)) < 3 for o in one): one.append(q)
     print(len(br) - len(one), 'bridges were in twice'); br = one
-    cul = f'{SRC}/culverts.json'
+    cul = f'{SRC}/culverts{AREA}.json'
     if 'culverts' in sys.argv:
-        if os.path.exists(cul): os.remove(cul)
-        setup(); ramps(br); dry(E); low = decks(br, E / 1.0, K, [q[0][e] for q in G['r'] for e in (0, -1)], G['r']); json.dump(low, open(cul, 'w')); print(len(low), 'culverts laid as road'); sys.exit()
+        lift = f'{SRC}/lift{AREA}.json'
+        for f in (cul, lift):
+            if os.path.exists(f): os.remove(f)
+        setup(); ramps(br); dry(E); low = decks(br, E / 1.0, K, [q[0][e] for q in G['r'] for e in (0, -1)], G['r']); json.dump(low, open(cul, 'w')); json.dump(G['lift'], open(lift, 'w')); print(len(low), 'culverts laid as road'); sys.exit()
     if os.path.exists(cul):
         key = lambda p: (round(p[0]), round(p[1]), round(p[-2]), round(p[-1])); low = {key(q[0]) for q in json.load(open(cul))}; br = [q for q in br if key([*q['p'][0][:2], *q['p'][-1][:2]]) not in low]
-    setup(); dry(E); level_lots(E); qu = quays(E); open(f'{OUT}/ground.bin', 'wb').write(E.tobytes() + K.tobytes()); ramps(br); decks(br, E / 1.0, K, [q[0][e] for q in G['r'] for e in (0, -1)], G['r']); level_pair([q for q in br if q['f'] & 8]); print('highest decks', sorted({round(max(a[2] for a in q['p'])) for q in br})[-6:]); names = sorted({q[4] for q in G['r']}); print('loaded', G['gone'], 'doubles dropped,', len(G['b']), 'buildings', len(G['r']), 'roads', round(time.time() - t0, 1), 's', flush=True)
-    json.dump(dict(names=names, x0=X0, z0=Z0, nx=NX, nz=NZ, block=B, cell=C, w=w, h=h, edge=[round(v) for p in edge.exterior.coords[:-1] for v in p], quay=qu, bridges=br, landmarks=[[n, round(x, 2), round(z, 2)] for n, x, z in G['l']]), open(f'{OUT}/index.json', 'w'), separators=(',', ':'))
+    setup(); dry(E); level_lots(E); qu = quays(E); S = max(1, math.ceil(np.abs(E).max() / 32000)); open(f'{OUT}/ground.bin', 'wb').write(np.round(E / S).astype(np.int16).tobytes() + K.tobytes());   # (the Ghats are higher than two bytes of centimetres)
+    if AREA: aside(br, G['r'])
+    ramps(br); decks(br, E / 1.0, K, [q[0][e] for q in G['r'] for e in (0, -1)], G['r']); level_pair([q for q in br if q['f'] & 8]); print('highest decks', sorted({round(max(a[2] for a in q['p'])) for q in br})[-6:], 'highest ground', E.max() / 100); names = sorted({q[4] for q in G['r']}); print('loaded', G['gone'], 'doubles dropped,', len(G['b']), 'buildings', len(G['r']), 'roads', round(time.time() - t0, 1), 's', flush=True)
+    json.dump(dict(names=names, x0=X0, z0=Z0, nx=NX, nz=NZ, block=B, cell=C, w=w, h=h, step=S, edge=[round(v) for p in edge.exterior.coords[:-1] for v in p], quay=qu, bridges=br, landmarks=[[n, round(x, 2), round(z, 2)] for n, x, z in G['l']]), open(f'{OUT}/index.json', 'w'), separators=(',', ':'))
     if 'bridges' in sys.argv: sys.exit()   # (only the bridges and the ground)
-    with ProcessPoolExecutor(5) as ex:
+    with ProcessPoolExecutor(int(os.environ.get('HANDS', 5))) as ex:
         n = b = 0
         for at, size, nb, ar in ex.map(block, only): n += size; b += nb; print(at, size // 1024, 'KB', nb, 'houses', round(ar), 'm2 road', flush=True) if len(only) < 9 else None
     print('done', b, 'buildings', round(n / 1e6, 1), 'MB', round(time.time() - t0, 1), 's')

@@ -463,18 +463,26 @@ async function start() {
   let seat: import('./entities/cockpit').Seat | null = null;
   const seatOn = () => { const c = drive.riding; if (!seat || !c) return; walkTo = null; seat.enter(c.obj, SPECS[c.model], c.col, c.h); eye.on = true; look.riding(true); pace?.fresh(); viewBtn.style.display = hornBtn.style.display = 'block'; document.body.classList.add('scoot', 'incar'); rig.aim(40, null, null); hud.whisper(LIGHT || matchMedia('(pointer: coarse)').matches ? 'Hold anywhere to go, slide to steer, slide down to brake.' : 'W to go, S to brake, A/D to steer, H for the horn. V for the view from behind.', 6); };
   const seatOff = () => { if (!seat?.on) return; seat.leave(); look.riding(false); eye.on = false; viewBtn.style.display = hornBtn.style.display = 'none'; document.body.classList.remove('scoot', 'incar'); const c = rig.camera; c.fov = 32; c.near = 1; c.up.set(0, 1, 0); c.updateProjectionMatrix(); rig.reset(); };
-  // a scooter in Tiswadi: the realistic ride, at this spot and hour (systems/realRide.ts), or on in the town as it is
+  // a scooter: the realistic ride, at this spot and hour (systems/realRide.ts), or on in the town as it is
   let ridden: import('./entities/bikes').Bike | null = null;
-  const realRide = home && !RIDE ? new RealRide((o, riding) => {
+  const RX = (d.piece?.c ?? 0) * d.W * T, RZ = -(d.piece?.r ?? 0) * d.H * T;   // (this piece's place on the home map, which the ride goes by)
+  const realRide = !(d as { away?: string }).away && !RIDE ? new RealRide((o, riding) => {
+    o = { ...o, x: o.x - RX, z: o.z - RZ };
+    if (!inPiece(o.x, o.z) && (!nbrs || nbrs.groundAt(o.x, o.z) === null)) {   // (ridden far off into another piece of Goa: the town there opens)
+      const nb = pieces.find(p => { const x = o.x + RX - p.c * d.W * T, z = o.z + RZ + p.r * d.H * T; return x >= 0 && z >= 0 && x < d.W * T && z < d.H * T; });
+      if (nb) { child.heading = o.h; day.min = o.min; if (travelTo(nb, o.x + RX - nb.c * d.W * T, o.z + RZ + nb.r * d.H * T, false, riding)) return; }
+    }
+    px = o.x; pz = o.z; child.heading = o.h; day.min = o.min; walkTo = null; move.track(px, pz, true);
+    if (!inPiece(px, pz)) adoptHere();   // (just over into the next piece, which is here already)
     let x = o.x, z = o.z; for (let r = 0; r < 60 && !move.clear(x, z); r += 0.7) { x = o.x + Math.cos(r * 2.4) * r * 0.4; z = o.z + Math.sin(r * 2.4) * r * 0.4; }   // (the nearest open ground)
-    px = x; pz = z; child.heading = o.h; day.min = o.min; walkTo = null; move.track(px, pz, true); if (riding) { mountIn3D(); return; } if (ridden) { bikes.mount(ridden); bikes.follow(o.x, o.z, o.h, performance.now() / 1000, (X, Z) => move.standY(X, Z)); bikes.park(o.x, o.z); ridden = null; }
+    px = x; pz = z; move.track(px, pz, true); if (riding) { mountIn3D(); return; } if (ridden && cur === W0 && inPiece(px, pz)) { bikes.mount(ridden); bikes.follow(o.x, o.z, o.h, performance.now() / 1000, (X, Z) => move.standY(X, Z)); bikes.park(o.x, o.z); } ridden = null;
     hud.whisper('Parked. Keys in your pocket, patrao.', 3);
   }, () => { ridden = null; hud.whisper('No road to ride just here, patrao. Try nearer a street.', 4); }, on => {   // (a phone has not the room for both: the town's pictures go, and are made again)
     if (!PACE) return; if (on) renderer.forceContextLoss(); else { renderer.forceContextRestore(); renderer.shadowMap.needsUpdate = true; }
   }) : null;
   const mountIn3D = () => { bikes.mount(ridden ?? bikes.own(px - ox, pz - oz)); ridden = null; hud.whisper(matchMedia('(pointer: coarse)').matches ? 'Vroom! Push the stick to ride. Go slow near the church, patrao.' : 'Vroom! W A S D to ride, F to get off. Go slow near the church, patrao.', 4); };
   const askRide = () => realRide!.ask(startReal, mountIn3D);
-  const startReal = () => { realRide!.open({ x: px, z: pz, h: child.heading, min: day.min }, rain.on ? 'monsoon' : 'clear'); };
+  const startReal = () => { realRide!.open({ x: px + RX, z: pz + RZ, h: child.heading, min: day.min }, rain.on ? 'monsoon' : 'clear'); };
   const lift = () => {
     if (scoot?.on) { rideOff(); hud.whisper('Parked. Keys in your pocket, patrao.', 3); return; }
     if (scoot?.near(px, pz) && !drive.riding && !traffic.riding && !bikes.riding) { rideOn(); return; }
@@ -485,7 +493,7 @@ async function start() {
     if (car) { const cc = drive.enter(car); passport.give('drive'); guide.did('drive'); rig.driveView(); child.obj.visible = false; if (seat) { seatOn(); return; } hud.whisper(cc.taxi ? 'Taxi uncle is having tea, he says take it, bring it back full tank! W to go, S to brake, A/D to steer, H to honk.' : 'Keys in the ignition! W to go, S to brake, A/D to steer, H to honk. Drive slow, no?', 6); return; }
     if (bikes.riding) { bikes.park(px - ox, pz - oz); hud.whisper('Parked. Lock it, no? Somebody will take it otherwise.', 2); return; }
     const bk = traffic.riding ? null : bikes.near(px - ox, pz - oz);
-    if (bk?.kind === 'scooter' && realRide?.covers(px, pz) && cur === W0) { ridden = bk; askRide(); return; }
+    if (bk?.kind === 'scooter' && realRide?.covers(px + RX, pz + RZ)) { ridden = bk; askRide(); return; }
     if (bk) { bikes.mount(bk); hud.whisper(bk.kind === 'scooter' ? 'Vroom! Keys were in it only. Go slow near the church, men.' : 'Tring tring! Pedal, patrao, pedal!', 3); return; }
     if (traffic.riding) { const o = traffic.hopOff(); if (o && move.free(o.x + ox, o.z + oz)) { px = o.x + ox; pz = o.z + oz; } else if (cur === W0) { px = Math.max(T * 1.5, Math.min((d.W - 1.5) * T, px)); pz = Math.max(T * 1.5, Math.min((d.H - 1.5) * T, pz)); } }
     else if (takeJeep()) return;
@@ -545,10 +553,10 @@ async function start() {
     b.addEventListener('pointerdown', e => { e.preventDefault(); input.btnBoost = true; b.setPointerCapture(e.pointerId); });
     for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, () => { input.btnBoost = false; }); }
   btn('bHome', () => rig.reset()); btn('bTiltD', () => rig.tiltBy(-0.12)); btn('bTiltU', () => rig.tiltBy(0.12));
-  if (realRide) {   // your own scooter, wherever you stand in Tiswadi
-    void realRide.prepare(); const b = document.createElement('button'); b.id = 'bReal'; b.textContent = '🛵 Ride'; b.title = 'Ride a scooter, close up'; b.style.display = 'none'; document.querySelector('.act')!.prepend(b);
+  if (realRide) {   // your own scooter, wherever you stand
+    const b = document.createElement('button'); b.id = 'bReal'; b.textContent = '🛵 Ride'; b.title = 'Ride a scooter, close up'; b.style.display = 'none'; document.querySelector('.act')!.prepend(b);
     b.addEventListener('click', () => { b.blur(); if (plane.flying || drive.riding || traffic.riding) return; if (!bikes.riding) { ridden = null; askRide(); } else { ridden = bikes.riding; bikes.park(px - ox, pz - oz); startReal(); } });
-    setInterval(() => { const show = cur === W0 && !above.on && !plane.flying && !drive.riding && !traffic.riding && bikes.riding?.kind !== 'cycle' && realRide.covers(px, pz), t = bikes.riding ? '✨ Realistic' : '🛵 Ride'; b.style.display = show ? '' : 'none'; if (b.textContent !== t) b.textContent = t; }, 500);
+    setInterval(() => { const show = !above.on && !plane.flying && !drive.riding && !traffic.riding && bikes.riding?.kind !== 'cycle' && realRide.covers(px + RX, pz + RZ), t = bikes.riding ? '✨ Realistic' : '🛵 Ride'; b.style.display = show ? '' : 'none'; if (b.textContent !== t) b.textContent = t; }, 500);
   }
   btn('bTalk', () => { if (!plane.flying) talk(); }); btn('bLift', () => { if (!plane.flying) lift(); }); btn('bFly', fly);
   // My Goa trip: tokens on the big map, the km of each leg and the total (ui/itinerary.ts)
@@ -857,6 +865,7 @@ async function start() {
     if (church && !arrive.fly && Math.hypot(px - church.mid[0], pz - church.mid[1]) < 45) { [px, pz] = church.foot; child.heading = 0; rig.aim(rig.wanted, null, Math.PI, true); }   // Panjim's church: from the square, looking up the stairs (its pin is behind the terrace wall)
     if (seen && !above.on) { opening = { eye: seen.eye, at: seen.at, x: px, z: pz, wait: 2.5, t: 0, was: 0 }; rig.aim(CameraRig.SPAN, CameraRig.TILT, Math.PI / 2, true); }
     if (Number.isFinite(arrive.t)) day.min = arrive.t;
+    if (realRide && new URLSearchParams(location.search).get('on') === 'scooter') { mountIn3D(); const u = new URL(location.href); u.searchParams.delete('on'); history.replaceState(history.state, '', u); }   // (still on the scooter you came over on)
     if (arrive.fly) { plane.takeOff(px, pz, move.standY(px, pz) + arrive.alt, arrive.h); plane.phase = 'cruise'; plane.above = arrive.alt; plane.speed = 65; child.obj.visible = false; rig.flyView(); flyBtn.textContent = '🛬 Land'; document.body.classList.add('flying'); }
     if (above.on) { above.x = px; above.z = pz; child.obj.visible = false; } else hud.whisper(`Welcome to ${nearestPlace(px, pz)}, patrao!`, 4, true);
   }
@@ -869,7 +878,7 @@ async function start() {
   const nextPiece = (dr: number, dc: number) => here ? pieces.find(p => p.r === here.r + dr && p.c === here.c + dc) ?? null : null;
   let travelling = false; travellingNow = () => travelling;
   /** On to another piece of Goa, at (nx, nz) in its own metres: a short "Travelling to..." while it loads. */
-  const travelTo = (nb: PieceInfo, nx: number, nz: number, flying: boolean) => {
+  const travelTo = (nb: PieceInfo, nx: number, nz: number, flying: boolean, riding = false) => {
     if (travelling) return false;
     travelling = true; persist2(nb.key, nx, nz);
     const m = 7 * T; nx = Math.max(m, Math.min(nb.W * T - m, nx)); nz = Math.max(m, Math.min(nb.H * T - m, nz));
@@ -877,6 +886,7 @@ async function start() {
     u.searchParams.delete('map'); if (nb.key === 'r0c0') u.searchParams.delete('piece'); else u.searchParams.set('piece', nb.key);
     u.searchParams.set('at', `${Math.round(nx)},${Math.round(nz)}`); u.searchParams.set('h', child.heading.toFixed(2)); u.searchParams.set('t', String(Math.round(day.min))); u.searchParams.set('pts', String(st.points));
     if (flying) { u.searchParams.set('fly', '1'); u.searchParams.set('alt', String(Math.round(plane.above))); } else { u.searchParams.delete('fly'); u.searchParams.delete('alt'); }
+    if (riding) u.searchParams.set('on', 'scooter'); else u.searchParams.delete('on');
     showCard(flying ? `Travelling to ${nb.name}…` : `Landing in ${nb.name}…`, flying ? 'Over the next bit of Goa, patrao.' : 'Meeting the people here, patrao!', 30);
     setTimeout(() => { location.href = u.toString(); }, 300);
     return true;

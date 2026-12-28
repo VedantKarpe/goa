@@ -1,13 +1,13 @@
-// On a scooter in Tiswadi: the realistic ride (tiswadi.html, src/taluka) opens over the town at the very spot and hour,
+// On a scooter: the realistic ride (tiswadi.html, src/taluka) opens over the town at the very spot and hour,
 // and getting off brings you back to where you rode. The town stands still behind it meanwhile; on a phone it also hands
 // back its graphics memory until then, as there is not room for both.
 import { hushSound } from './sfx';
+import { areaAt } from '../taluka/areas';
 
 export interface Spot { x: number; z: number; h: number; min: number }
 /** What the ride says to the town. */
 export type FromRide = { vg: 'ride-ready' } | { vg: 'ride-off'; x: number; z: number; h: number; min: number; riding: boolean } | { vg: 'ride-failed' };
 
-const EDGE = new URL('data/tiswadi/index.json', document.baseURI).href;
 const css = `#realRide{position:fixed;inset:0;z-index:60;background:#1d2126;opacity:0;transition:opacity .35s}#realRide.on{opacity:1}#realRide iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
 #realRide p{position:absolute;inset:0;margin:0;display:grid;place-content:center;justify-items:center;gap:16px;color:#fff;font:600 22px system-ui;background:#1d2126;transition:opacity .5s}#realRide.up p{opacity:0;pointer-events:none}
 #realRide p button{font:500 15px system-ui;color:#fff;background:#fff2;border:0;border-radius:8px;padding:8px 16px;cursor:pointer}
@@ -18,7 +18,7 @@ function styles() { if (document.getElementById('realRideCss')) return; const c 
 export class RealRide {
   /** The town is behind the ride: it need not be drawn or moved. */
   on = false;
-  private box: HTMLDivElement | null = null; private edge: number[] | null = null; private asked: Promise<void> | null = null;
+  private box: HTMLDivElement | null = null;
   constructor(private back: (s: Spot, riding: boolean) => void, private failed: () => void, private rest: (on: boolean) => void) {
     addEventListener('message', e => {
       const f = this.box?.querySelector('iframe'); const m = e.data as FromRide | { vg?: string };
@@ -29,14 +29,8 @@ export class RealRide {
       } else if (this.on && parent !== window && e.source === parent && m?.vg === 'back') this.close();   // (the map asks for the screen)
     });
   }
-  /** Fetched once, ahead of need: how far Tiswadi goes. */
-  prepare(): Promise<void> { return this.asked ??= fetch(EDGE).then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json(); }).then(j => { this.edge = j.edge; }).catch(() => { this.asked = null; }); }
-  /** Is this spot (the home map's metres) in Tiswadi? */
-  covers(x: number, z: number): boolean {
-    const p = this.edge; if (!p) return false; let c = false;
-    for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) if ((p[i + 1] > z) !== (p[j + 1] > z) && x < (p[j] - p[i]) * (z - p[i + 1]) / (p[j + 1] - p[i + 1]) + p[i]) c = !c;
-    return c;
-  }
+  /** Is this spot (the home map's metres) on the map ridden? */
+  covers(x: number, z: number): boolean { return !!areaAt(x, z); }
   /** On the scooter: which way to ride? */
   ask(real: () => void, stay: () => void) {
     styles(); document.getElementById('rideAsk')?.remove(); const b = document.createElement('div'); b.id = 'rideAsk'; b.setAttribute('role', 'dialog'); b.setAttribute('aria-label', 'How do you want to ride?');
