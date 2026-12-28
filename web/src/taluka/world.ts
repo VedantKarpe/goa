@@ -70,7 +70,7 @@ export class World {
   }
   *groups(): Iterable<Group> { for (const c of this.cells.values()) yield c.group; for (const c of this.chunks.values()) if (c.group) yield c.group; yield this.moving; }
   /** Everything that moves, moved. */
-  live(dt: number, x: number, z: number, y: number, h: number, v: number) { this.life.street?.update(dt, x, z); this.life.update(dt, x, z, y, h, v); this.moving.x = this.ox; this.moving.z = this.oz; this.moving.r = 5000; this.life.rows(this.ox, this.oz); }
+  live(dt: number, x: number, z: number, y: number, h: number, v: number) { this.life.street?.update(dt, x, z); this.life.update(dt, x, z, y, h, v); const m = this.moving, g = this.land.h(x, z); m.x = x - m.r; m.z = z - m.r; m.lo = g - 60; m.hi = g + 60; this.life.rows(m.x, m.z); }   // (a square with you in the middle: were its middle elsewhere, all in it would be taken for out of sight)
   /** What the ground is at (x, z): 1 road, 2 pavement, 3 house, 4 plot wall, 5 something standing; 0 open ground, -1 not here yet. */
   /** How deep a ball of radius `r` at (x, z) is in something that stands there: over 0, it touches. Against the true shapes, not the chart. */
   touch(x: number, z: number, r: number): number {

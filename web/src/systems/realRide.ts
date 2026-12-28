@@ -12,7 +12,7 @@ const css = `#realRide{position:fixed;inset:0;z-index:60;background:#1d2126;opac
 #realRide p{position:absolute;inset:0;margin:0;display:grid;place-content:center;justify-items:center;gap:16px;color:#fff;font:600 22px system-ui;background:#1d2126;transition:opacity .5s}#realRide.up p{opacity:0;pointer-events:none}
 #realRide p button{font:500 15px system-ui;color:#fff;background:#fff2;border:0;border-radius:8px;padding:8px 16px;cursor:pointer}
 #rideAsk{position:fixed;inset:0;z-index:55;display:grid;place-items:center;background:#0a102080;padding:16px}#rideAsk div{display:grid;gap:12px;width:min(420px,100%);box-sizing:border-box;padding:20px;border-radius:16px;background:#141c30;color:#fff4d8;font:600 18px Mukta,system-ui,sans-serif}
-#rideAsk button{display:grid;gap:2px;text-align:left;padding:14px 18px;border-radius:12px;border:1px solid #fff3;background:#ffffff14;color:inherit;font:700 18px Mukta,system-ui,sans-serif;cursor:pointer}#rideAsk button:hover,#rideAsk button:focus-visible{border-color:#f2c230;outline:0}#rideAsk small{font-weight:400;font-size:14px;opacity:.8}`;
+#rideAsk button{display:grid;gap:2px;text-align:left;padding:14px 18px;border-radius:12px;border:1px solid #fff3;background:#ffffff14;color:inherit;font:700 18px Mukta,system-ui,sans-serif;cursor:pointer}#rideAsk button:hover,#rideAsk button:focus-visible{border-color:#f2c230;outline:0}#rideAsk b{font:700 12px Mukta,system-ui,sans-serif;background:#f2c230;color:#1d2126;border-radius:6px;padding:2px 7px;margin-left:6px;vertical-align:2px}#rideAsk small{font-weight:400;font-size:14px;opacity:.8}`;
 function styles() { if (document.getElementById('realRideCss')) return; const c = document.createElement('style'); c.id = 'realRideCss'; c.textContent = css; document.head.append(c); }
 
 export class RealRide {
@@ -34,7 +34,7 @@ export class RealRide {
   /** On the scooter: which way to ride? */
   ask(real: () => void, stay: () => void) {
     styles(); document.getElementById('rideAsk')?.remove(); const b = document.createElement('div'); b.id = 'rideAsk'; b.setAttribute('role', 'dialog'); b.setAttribute('aria-label', 'How do you want to ride?');
-    b.innerHTML = '<div>How do you want to ride, patrao?<button type="button">✨ Realistic<small>Close up, from the saddle. Takes a little while to load.</small></button><button type="button">🛵 Stay in 3D<small>Ride in the town you see now.</small></button></div>';
+    b.innerHTML = '<div>How do you want to ride, patrao?<button type="button"><span>✨ Realistic <b>Beta</b></span><small>Close up, from the saddle. Takes a little while to load. Still being made, so some things will look odd.</small></button><button type="button">🛵 Stay in 3D<small>Ride in the town you see now.</small></button></div>';
     const [r, d] = b.querySelectorAll('button'), key = (e: KeyboardEvent) => { if (e.key === 'Escape') done(); e.stopPropagation(); }, done = (f?: () => void) => { b.remove(); removeEventListener('keydown', key, true); f?.(); };
     r.onclick = () => done(real); d.onclick = () => done(stay); b.addEventListener('click', e => { if (e.target === b) done(); }); addEventListener('keydown', key, true); document.body.append(b); r.focus({ preventScroll: true });
   }
