@@ -92,13 +92,14 @@ q = TT - TC(S)[:, None]; inbed = 1 - ss(.55, 1.05, abs(q) / BED(S)[:, None]); R 
 bump = np.zeros_like(R)
 for (s, t, r, f, _) in B: d = np.hypot((SS - s) / r, (TT - t) / r); bump = np.maximum(bump, r * f * 1.5 * np.sqrt(np.clip(1 - d * d, 0, 1)))
 
+for s, t, r in [(24.5, -.2, 4.4), (27.5, 4.6, 3.6)]: bump = np.maximum(bump, 4.5 * np.sqrt(np.clip(1 - ((SS - s) / r) ** 2 - ((TT - t) / r) ** 2, 0, 1)))   # the tall dark rock in the foot of the chute (tambdiFall.ts, boulders)
 # the water: many drops run down it, each held to its strand and pushed aside by the rock and the boulders
 # strand: how much, its start (s), then (s, middle, half its width)
-ST = [(1.0, [(-186,0,3.5),(-130,2,4),(-111,1,3.5),(-105,-1,3),(-87,-4.0,2.0),(-80,-4.8,1.5),(-60,-5.4,1.5),(-43,-4.0,1.8),(-28,-2.2,2.0),(-20,-1.6,2.3),(-14,-2.2,2.9),(-6,-3.2,4.5),(-3,-3.0,4.6),(4,-2.0,4.2),(12,-.9,3.8),(18,-.3,4.2),(30,1,5.4),(45,1.5,5),(70,1,4),(118,1,3.8),(155,-1,3.8),(185,-7,3.8),(212,-13,3.8)]),
-      (.85, [(-105,0,3),(-87,4.0,1.9),(-80,5.0,1.4),(-60,5.0,1.5),(-43,5.4,1.7),(-28,3.4,1.9),(-14,2.8,2.5),(-6,3.9,4.0),(-3,3.8,4.1),(6,3.1,4.0),(14,1.8,3.8),(20,1.8,4.2),(30,2,5.4),(45,2,5),(70,1,4),(118,1,3.8),(155,-1,3.8),(185,-7,3.8),(212,-13,3.8)]),
-      (.30, [(-10,-2.2,1),(-4,-9.5,1.3),(1,-11.2,1.1),(7,-11.6,1.5),(12,-11,2.4),(20,-6,3),(30,0,5),(45,1,5)]),
-      (.30, [(-10,-2.6,1),(-5,-13,1.5),(1,-17.6,1.4),(7,-18.2,2.0),(11,-17.5,2.4),(18,-13,1.7),(27,-6.5,2.2),(38,0,4)]),
-      (.16, [(-2,5.6,1.2),(5,5.4,1.4),(9,5.8,1.5),(14,6.4,1.6),(19,6.0,2.2),(24,5.2,2.8),(30,3.5,3),(38,3,4)])]
+ST = [(1.0, [(-186,0,3.5),(-130,2,4),(-111,1,3.5),(-105,-1,3),(-87,-4.0,2.0),(-80,-4.8,1.5),(-60,-5.4,1.5),(-43,-4.0,1.8),(-28,-2.2,2.0),(-20,-1.6,2.3),(-14,-2.0,2.6),(-6,-2.6,3.0),(-3,-2.6,3.2),(4,-2.2,3.5),(12,-1.7,2.7),(18,-2.2,2.2),(24,-2.6,2.2),(30,-1.6,3.0),(45,1.5,5),(70,1,4),(118,1,3.8),(155,-1,3.8),(185,-7,3.8),(212,-13,3.8)]),
+      (.85, [(-105,0,3),(-87,4.0,1.9),(-80,5.0,1.4),(-60,5.0,1.5),(-43,5.4,1.7),(-28,3.4,1.9),(-14,2.6,2.0),(-6,2.9,2.2),(-3,3.0,2.5),(6,2.2,2.7),(14,.1,2.5),(20,-1.0,2.3),(30,-.6,3.2),(45,2,5),(70,1,4),(118,1,3.8),(155,-1,3.8),(185,-7,3.8),(212,-13,3.8)]),
+      (.020, [(-10,-2.2,1),(-4,-8.6,1.2),(1,-10.0,1.3),(7,-10.2,1.5),(12,-10.2,2.0),(20,-6,3),(30,0,5),(45,1,5)]),
+      (.015, [(-10,-2.6,1),(-5,-12.5,1.2),(1,-16.2,1.0),(7,-16.8,1.2),(11,-16.6,1.9),(18,-13,1.7),(27,-6.5,2.2),(38,0,4)]),
+      (.05, [(-2,5.6,1.2),(5,5.4,1.4),(9,6.2,1.7),(14,7.2,2.2),(19,7.4,2.6),(24,6.4,3.0),(30,3.5,3),(38,3,4)])]
 acc = np.zeros((H, W)); GX = np.gradient(gaussian_filter(R + bump * 1.6, 1.2), axis=1) / px; sec = np.zeros(H)
 for amt, pts in ST:
     p = np.array(pts, float); r0, r1 = np.searchsorted(S, p[0, 0]), min(H - 1, np.searchsorted(S, p[-1, 0])); mid = PchipInterpolator(p[:, 0], p[:, 1]); hw = PchipInterpolator(p[:, 0], p[:, 2])
@@ -107,15 +108,16 @@ for amt, pts in ST:
         i = np.clip(((x - T0) / px).astype(int), 1, W - 2); want = mid(S[r]) + u * hw(S[r])
         vx += (-GX[r, i] * .55 - vx * .30 + (want - x) * .13 + rng.normal(0, .05, n)) * 1.0; vx = np.clip(vx, -1.2, 1.2); x = x + vx * py
         f = min(1, (r - r0) / 12, (r1 - r) / 60); np.add.at(acc[r], np.clip(((x - T0) / px).astype(int), 0, W - 1), wgt * f)
-acc *= 1 - ss(6.6, 7.8, TT) * ss(-6, -2, SS) * (1 - ss(24, 31, SS))      # the bare shoulder on the right stays bare: no stray drops hang on its wall
+acc *= 1 - ss(0, 1.2, TT - 6.6 - 3.4 * ss(7, 17, SS)) * ss(-6, -2, SS) * (1 - ss(24, 31, SS))      # the bare shoulder on the right stays bare: no stray drops hang on its wall
 dens = gaussian_filter(acc, (2.2, .75)); water = 1 - np.exp(-dens / 7.5)                 # 0..1, how thickly it covers the rock
 thread = np.clip(gaussian_filter(acc, (3.0, .35)) - gaussian_filter(acc, (3.0, 2.2)), 0, None); water = np.clip(water + .25 * (1 - np.exp(-thread / 6)), 0, 1)
-splash = gaussian_filter(water, (6, 5)); water = np.maximum(water, np.clip(splash * flat * 1.15 * (1 - ss(.75, 1.05, abs(q) / BED(S)[:, None])) - .12, 0, 1) * (.55 + .45 * vn(TT * 1.3, VV * 1.3, 8)))   # where it lands it spreads white
+splash = gaussian_filter(water, (6, 5)); water = np.maximum(water, np.clip(splash * flat * .85 * (1 - ss(.75, 1.05, abs(q) / BED(S)[:, None])) - .12, 0, 1) * (.55 + .45 * vn(TT * 1.3, VV * 1.3, 8)))   # where it lands it spreads white
+skirt = gaussian_filter(water, (5, 7)) * 1.1 * (1 - ss(0, 1.2, TT - 6.6 - 3.4 * ss(7, 17, SS)) * ss(-6, -2, SS) * (1 - ss(24, 31, SS))); water *= 1 - .9 * ss(.9, 2.4, bump * (SS > 19) * (SS < 32) * (abs(TT - 1.5) < 8) * (bump > .1)); water = np.maximum(water, np.minimum(skirt, .33) * ss(.05, .3, skirt))   # beside the thick water it runs thin over the rock, in lace
 wetness = np.clip(gaussian_filter(water, (14, 7)) * 2.2 + .35 * vn(TT * .2, VV * .06, 9), 0, 1)
 rk = rockness(SS, TT)
 
 # seconds the water takes to get to each row: quick where it is steep
-speed = gaussian_filter1d(np.interp(S, sf, np.clip(2.2 + 7.5 * ss(.3, 1.8, -steep), 2, 10)), 10); sec = np.cumsum(py / speed)
+speed = gaussian_filter1d(np.interp(S, sf, 4.6 + 3.8 * ss(.3, 1.8, -steep)), 10); sec = np.cumsum(py / speed)
 sx, sy = np.gradient(R, axis=1) / px, np.gradient(R, axis=0) / py; e8 = lambda a: np.clip(np.round(a * 255), 0, 255).astype(np.uint8)
 shade = ss(-.6, .5, R - gaussian_filter(R, 9)); tone = np.clip(.5 * vn(TT * .13, VV * .05, 14) + .3 * (A * (1 - WS) + A2 * WS) + .2 * (C * (1 - WS) + C2 * WS), 0, 1)
 Image.fromarray(np.dstack([e8(.5 + sx / 5), e8(.5 + sy / 5), e8(shade)])).save(OUT / 'tambdifall-rock.webp', quality=52, method=6)

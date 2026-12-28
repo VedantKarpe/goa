@@ -47,3 +47,34 @@ export function block(seed: number, detail: number): THREE.BufferGeometry {
   for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).normalize(); let a = 0; for (const [n, d] of cut) a += Math.max(0, n.dot(v) / d) ** 30; const r = a ** (-1 / 30); p.setXYZ(i, v.x * r, v.y * r, v.z * r); }
   g.computeVertexNormals(); return g;
 }
+
+/** A slab broken out of the cliff not long ago: flat faces meeting in sharp edges, the edges chipped here and there. Its own
+ *  faces only, so it is light: about a hundred triangles (`chips` false: some thirty, for the rubble). */
+export function broken(seed: number, chips = true): THREE.BufferGeometry {
+  const h = (k: number) => hsh(seed * 4.31 + k * 1.77), V = THREE.Vector3; type Pl = [THREE.Vector3, number];
+  const faces = (pl: Pl[]) => pl.map(([n, d]) => {   // each face: a wide square on its plane, cut down by all the others
+    const u = new V(Math.abs(n.y) > 0.9 ? 1 : 0, Math.abs(n.y) > 0.9 ? 0 : 1, 0).cross(n).normalize(), w = new V().crossVectors(n, u); let q = [[4, 4], [-4, 4], [-4, -4], [4, -4]].map(([a, b]) => n.clone().multiplyScalar(d).addScaledVector(u, a).addScaledVector(w, b));
+    for (const [m, e] of pl) { if (m === n || !q.length) continue; const o: THREE.Vector3[] = []; q.forEach((a, i) => { const b = q[(i + 1) % q.length], x = m.dot(a) - e, y = m.dot(b) - e; if (x <= 1e-6) o.push(a); if (x > 1e-6 !== y > 1e-6) o.push(a.clone().lerp(b, x / (x - y))); }); q = o; }
+    return q;
+  });
+  const cut: Pl[] = []; for (const [x, y, z] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) { const i = cut.length; cut.push([new V(x + (h(i) - 0.5) * 0.75, y + (h(i + 20) - 0.5) * 0.55, z + (h(i + 40) - 0.5) * 0.75).normalize(), 0.72 + 0.26 * h(i + 60)]); }
+  for (let i = 0; i < 5; i++) cut.push([new V(h(i + 80) - 0.5, (h(i + 90) - 0.5) * 0.8, h(i + 100) - 0.5).normalize(), 0.80 + 0.26 * h(i + 110)]);
+  if (chips) { const add: Pl[] = [], F = faces(cut); F.forEach((q, i) => q.forEach((a, k) => { const b = q[(k + 1) % q.length], j = cut.findIndex(([n, d], z) => z > i && Math.abs(n.dot(a) - d) < 1e-4 && Math.abs(n.dot(b) - d) < 1e-4); if (j < 0 || a.distanceTo(b) < 0.12) return;
+    const c = add.length, n = cut[i][0].clone().add(cut[j][0]).add(new V(h(c + 130) - 0.5, h(c + 170) - 0.5, h(c + 210) - 0.5).multiplyScalar(0.55)).normalize(), m = a.clone().lerp(b, 0.3 + 0.4 * h(c + 250)); add.push([n, n.dot(m) - 0.015 - 0.075 * h(c + 290) ** 2]); })); cut.push(...add); }
+  const whole = 11, P: number[] = [], Nn: number[] = [], K: number[] = []; faces(cut).forEach((q, i) => { for (let k = 2; k < q.length; k++) for (const v of [q[0], q[k - 1], q[k]]) { P.push(v.x, v.y, v.z); Nn.push(...cut[i][0].toArray()); K.push(i < whole ? 0.74 + 0.42 * h(i + 330) : 1.30); } });   // (each break weathered in its own way, the chipped edges paler)
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(Nn, 3)); g.setAttribute('aFace', new THREE.Float32BufferAttribute(K, 1)); return g;
+}
+
+/** Rock that has stood in falling water: no edges left on it, rounded shoulders, shallow gullies worn down its sides. */
+export function worn(seed: number, detail = 22): THREE.BufferGeometry {
+  const V = THREE.Vector3, h = (a: number, b: number, c: number) => hsh(a * 1.31 + b * 7.17 + c * 3.73 + seed * 5.9), mix = (a: number, b: number, t: number) => a + (b - a) * t;
+  const n3 = (x: number, y: number, z: number) => { const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z), s = (t: number) => t * t * (3 - 2 * t), u = s(x - i), v = s(y - j), w = s(z - k), L = (b: number, c: number) => mix(h(i, j + b, k + c), h(i + 1, j + b, k + c), u); return mix(mix(L(0, 0), L(1, 0), v), mix(L(0, 1), L(1, 1), v), w) - 0.5; };
+  const put = (d: THREE.Vector3) => { const { x, y, z } = d, box = (Math.abs(x) ** 3.2 + Math.abs(y) ** 3.2 + Math.abs(z) ** 3.2) ** (-1 / 3.2), lump = n3(x * 1.4 + 5, y * 1.4, z * 1.4) * 0.55 + n3(x * 3.1, y * 2.4 + 9, z * 3.1) * 0.24, gully = Math.abs(n3(x * 5 + 20, y * 0.9, z * 5)) * 0.20, fine = n3(x * 9, y * 6, z * 9) * 0.055 + n3(x * 19, y * 13, z * 19) * 0.022;
+    return d.clone().multiplyScalar(box * (0.86 + lump + gully + fine)); };
+  const g = new THREE.IcosahedronGeometry(1, detail), p = g.attributes.position, nn = g.attributes.normal, K = new Float32Array(p.count), d = new V(), a = new V(), b = new V();
+  for (let i = 0; i < p.count; i++) {
+    d.fromBufferAttribute(p, i).normalize(); a.set(d.y, -d.x, 0.01).normalize(); b.crossVectors(d, a).normalize(); const o = put(d), q = put(d.clone().addScaledVector(a, 0.03).normalize()).sub(o), r = put(d.clone().addScaledVector(b, 0.03).normalize()).sub(o), n = q.cross(r).normalize(); if (n.dot(d) < 0) n.negate();
+    p.setXYZ(i, o.x, o.y, o.z); nn.setXYZ(i, n.x, n.y, n.z); K[i] = 0.82 + 0.75 * n3(d.x * 2.6 + 40, d.y * 2.6, d.z * 2.6);
+  }
+  g.deleteAttribute('uv'); g.setAttribute('aFace', new THREE.BufferAttribute(K, 1)); return g;
+}
