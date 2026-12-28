@@ -7,6 +7,8 @@ import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferG
 import type { Ground } from './data';
 import { waterTime } from './terrain';
 import { shrubGeo } from './trees';
+import { WHITE_TALL, foamPicture } from './fallFoam';
+import { LIGHT } from './look';
 
 export const hsh = (a: number) => { const s = Math.sin(a * 91.7) * 43758.5; return s - Math.floor(s); };
 export const NOISE = `float dh(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
@@ -87,22 +89,25 @@ float relief(vec3 w) {   // height of the small relief: slabs split by cracks th
 /** The falls' face: broken basalt with the water running on it, both worked out beforehand by tools/build_dudhsagar_face.py
  *  (drops run down the broken rock along the strands of the photographs). Two pairs of pictures laid on it from above: the
  *  whole face at 0.4 m, the last fall over the swimming pool at 0.125 m. The game only makes the water move. */
-const FACE = { face: [4120, 1600, 4300, 2144], low: [4162, 2050, 4238, 2110], threads: [4200, 1840, 4264, 1968] };
+const FACE = { face: [4120, 1600, 4300, 2144], low: [4162, 2004, 4238, 2110], threads: [4200, 1840, 4264, 1968] };
 type Face = Record<string, { value: unknown }>;
 function faceTextures(ox: number, oz: number): Face {
   const load = new THREE.TextureLoader(), b = `${import.meta.env.BASE_URL}data/goa/dudhsagar-`;
-  const tex = (n: string) => { const t = load.load(`${b}${n}.webp`); t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.anisotropy = 4; return { value: t }; };
-  return { uFR: tex('face-rock'), uFW: tex('face-water'), uLR: tex('low-rock'), uLW: tex('low-water'), uTW: tex('threads'), uTx: { value: new THREE.Vector4(...FACE.threads) }, uO: { value: new THREE.Vector2(ox, oz) }, uFx: { value: new THREE.Vector4(...FACE.face) }, uLx: { value: new THREE.Vector4(...FACE.low) } };
+  const plain = (c: number[]): { value: THREE.Texture } => { const t = new THREE.DataTexture(new Uint8Array([...c, 255]), 1, 1); t.needsUpdate = true; return { value: t }; };   // what stands in until a picture is here: plain grey rock, no water, even foam
+  const tex = (n: string, c: number[]) => { const u = plain(c); load.loadAsync(`${b}${n}.webp`).then(t => { t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.anisotropy = 4; u.value = t; }).catch(e => console.warn('dudhsagar', n, e)); return u; };
+  const uFoam = plain([90, 60, 0]); void foamPicture().then(f => { uFoam.value = f.value; }).catch(e => console.warn('dudhsagar foam', e));
+  return { uFoam, uFR: tex('face-rock', [127, 127, 158]), uFW: tex('face-water', [0, 127, 100]), uLR: tex('low-rock', [127, 127, 158]), uLW: tex('low-water', [0, 127, 100]), uTW: tex('threads', [0, 0, 0]), uTx: { value: new THREE.Vector4(...FACE.threads) }, uO: { value: new THREE.Vector2(ox, oz) }, uFx: { value: new THREE.Vector4(...FACE.face) }, uLx: { value: new THREE.Vector4(...FACE.low) } };
 }
 function faceMaterial(u: Face): THREE.MeshLambertMaterial {
   const m = new THREE.MeshLambertMaterial({ color: 0xffffff });
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, u); sh.uniforms.uTime = waterTime;
     sh.vertexShader = 'attribute vec2 aRock, aFlow; varying vec2 vRk, vFl; varying vec3 vRw; varying vec3 vRn;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vRk = aRock; vFl = aFlow; vRw = (modelMatrix * vec4(position, 1.0)).xyz; vRn = normal;');
-    sh.fragmentShader = 'uniform sampler2D uFR, uFW, uLR, uLW, uTW; uniform vec2 uO; uniform vec4 uFx, uLx, uTx; uniform float uTime; varying vec2 vRk, vFl; varying vec3 vRw; varying vec3 vRn;\n' + NOISE + JOINTS + FLOW + `vec2 fsl;
-vec3 facet(vec2 p) { vec2 i = floor(p), f = fract(p), at = vec2(0.0); float d1 = 9.0; for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 o = vec2(float(x), float(y)), r = o + vec2(dh(i + o), dh(i + o + 71.0)) - f; float d = dot(r, r); if (d < d1) { d1 = d; at = i + o; } } return vec3(dh(at + 5.0) - 0.5, dh(at + 23.0) - 0.5, dh(at + 47.0)); }   // which block this is: its tilt and its tone
+    sh.fragmentShader = 'uniform sampler2D uFR, uFW, uLR, uLW, uTW; uniform vec2 uO; uniform vec4 uFx, uLx, uTx; uniform float uTime; varying vec2 vRk, vFl; varying vec3 vRw; varying vec3 vRn;\n' + NOISE + JOINTS + FLOW + WHITE_TALL + `vec2 fsl;
+float fcr;
+vec3 facet(vec2 p) { vec2 i = floor(p), f = fract(p), at = vec2(0.0); float d1 = 9.0, d2 = 9.0; for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 o = vec2(float(x), float(y)), r = o + vec2(dh(i + o), dh(i + o + 71.0)) - f; float d = dot(r, r); if (d < d1) { d2 = d1; d1 = d; at = i + o; } else if (d < d2) d2 = d; } fcr = smoothstep(0.0, 0.10, sqrt(d2) - sqrt(d1)); return vec3(dh(at + 5.0) - 0.5, dh(at + 23.0) - 0.5, dh(at + 47.0)); }   // which block this is: its tilt and its tone
 ` + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-        vec2 P = vRw.xz - uO, lo = min(P - uLx.xy, uLx.zw - P); float inL = smoothstep(0.0, 3.0, min(lo.x, uLx.w - P.y)) * smoothstep(2063.0, 2068.0, P.y);
+        vec2 P = vRw.xz - uO, lo = min(P - uLx.xy, uLx.zw - P); float inL = smoothstep(0.0, 3.0, min(lo.x, uLx.w - P.y)) * smoothstep(2006.0, 2009.0, P.y);
         vec2 uf = (P - uFx.xy) / (uFx.zw - uFx.xy), ul = (P - uLx.xy) / (uLx.zw - uLx.xy);
         vec3 rk = mix(texture2D(uFR, uf).rgb, texture2D(uLR, ul).rgb, inL), wt;
         // the strands themselves swing and swell as the water comes down them: the picture is read a little to the side
@@ -112,26 +117,28 @@ vec3 facet(vec2 p) { vec2 i = floor(p), f = fract(p), at = vec2(0.0); float d1 =
         // the rock: near black where it is wet, grey-brown slabs, ochre where it is dry
         float tn = wt.b + (dn(P * 0.9) - 0.5) * 0.12, gr = dn(P * 5.0) * 0.6 + dn(P * 14.0) * 0.4;
         float upr = smoothstep(230.0, 243.0, vRw.y);   // above the line grey with a violet cast, below it warm brown (the drone film)
-        vec3 rc = mix(vec3(0.022, 0.023, 0.028), mix(vec3(0.205, 0.154, 0.114), vec3(0.122, 0.112, 0.114), upr), smoothstep(0.05, 0.55, tn)); rc = mix(rc, mix(vec3(0.350, 0.240, 0.165), vec3(0.196, 0.176, 0.172), upr), smoothstep(0.55, 0.95, tn));
+        vec3 rc = mix(mix(vec3(0.022, 0.023, 0.028), vec3(0.046, 0.043, 0.042), inL), mix(vec3(0.205, 0.154, 0.114), vec3(0.122, 0.112, 0.114), upr), smoothstep(0.05, 0.55, tn)); rc = mix(rc, mix(vec3(0.350, 0.240, 0.165), vec3(0.196, 0.176, 0.172), upr), smoothstep(0.55, 0.95, tn));
         // the slab under the line, as in the drone film: orange where it stands beside the water, darker and browner away from it, stained in streaks down the slope; above it a little brown among the grey
         { float dw = (vRw.z - vRw.y) * 0.7, st = dn(vec2(vRw.x * 0.42 + dn(vec2(vRw.x * 0.1, dw * 0.08)) * 3.0, dw * 0.045)), pt = dn(P * vec2(0.055, 0.045) + 8.0), og = exp(-dot((P - vec2(4191.0, 2036.0)) * vec2(0.055, 0.032), (P - vec2(4191.0, 2036.0)) * vec2(0.055, 0.032)));
           rc *= mix(vec3(1.0), mix(vec3(0.58, 0.60, 0.62), vec3(1.16, 1.10, 1.02), clamp(pt * 0.75 + st * 0.5 - 0.12 + og * 0.6, 0.0, 1.0)), 1.0 - 0.45 * upr);
           rc *= mix(vec3(1.0), vec3(1.18, 1.04, 0.96), (og * (0.55 + 0.6 * st) + 0.35 * smoothstep(0.55, 0.8, pt)) * (1.0 - upr)); rc = mix(rc, rc * vec3(1.18, 0.98, 0.80), smoothstep(0.55, 0.78, dn(P * 0.06 + 40.0)) * upr); }
         // smaller breaks than the pictures hold, on every steepness: blocks each tilted and toned its own way
         vec2 fq = vec2(vRw.x + vRw.y * 0.45, (vRw.z - vRw.y) * 0.62 + vRw.x * 0.3); fq += (vec2(dn(fq * 0.7), dn(fq * 0.7 + 31.0)) - 0.5) * 1.6;
-        vec3 fa = facet(fq * vec2(0.55, 0.26)), fb = facet(fq * vec2(1.5, 0.7) + 11.0); float ka = 1.0 - smoothstep(0.25, 1.2, px), kb = 1.0 - smoothstep(0.07, 0.4, px);
+        vec2 fk = mix(vec2(1.0), vec2(1.25, 0.48), inL); float brk = smoothstep(0.38, 0.72, dn(fq * vec2(0.16, 0.07) + 70.0)) * inL; vec3 fa = facet(fq * vec2(0.55, 0.26) * fk); float ca = fcr; vec3 fb = facet(fq * vec2(1.5, 0.7) * fk + 11.0); float cb = fcr; float ka = 1.0 - smoothstep(0.25, 1.2, px), kb = 1.0 - smoothstep(0.07, 0.4, px);
         fsl = (fa.xy * ka * 0.55 + fb.xy * kb * 0.40);
-        fsl *= 0.45; vec2 jt = joints(vRw, px); rc *= (0.62 + 0.62 * rk.b) * (1.0 + near * (gr - 0.5) * 0.5) * (1.0 + (fa.z - 0.5) * 0.22 * ka + (fb.z - 0.5) * 0.20 * kb) * (0.86 + 0.28 * dn(P * vec2(0.09, 0.05) + 3.0));
+        fsl *= mix(0.45, 0.85, inL); vec2 jt = joints(vRw, px); rc *= mix(0.62 + 0.62 * rk.b, 0.20 + 1.25 * rk.b, inL) * (1.0 + near * (gr - 0.5) * 0.5) * (1.0 + (fa.z - 0.5) * mix(0.22, 0.50, inL) * ka + (fb.z - 0.5) * mix(0.20, 0.42, inL) * kb) * mix(1.0, ca, (0.12 + 0.40 * brk) * ka * inL) * mix(1.0, cb, 0.38 * brk * kb) * (0.86 + 0.28 * dn(P * vec2(0.09, 0.05) + 3.0));
         rc *= 1.0 - 0.80 * jt.x; rc = mix(rc, vec3(0.075, 0.115, 0.022), jt.y * 0.75 * (1.0 - jt.x) * (1.0 - smoothstep(0.1, 0.4, wt.r)));
         rc = mix(rc, mix(vec3(0.030, 0.065, 0.012), vec3(0.115, 0.155, 0.030), dn(P * 0.5) * 0.6 + dn(P * 2.2) * 0.4), smoothstep(0.35, 0.7, vRk.y + (dn(P * 0.25 + 9.0) - 0.5) * 0.7) * 0.9);
-        // the water: thin glassy film over the wet rock, and the white clumps running down it
-        float cl = clumps(vFl, uTime, px), body = smoothstep(0.05, 0.70, wt.r), thick = smoothstep(0.42, 0.85, wt.r), wv = body * mix(0.16 + 1.15 * cl, 0.20 + 0.28 * wt.r + 1.05 * cl, thick), strand = smoothstep(0.30, 0.62, dn(vec2(vFl.x * 1.5, (vFl.y - uTime) * 0.35)) * 0.65 + dn(vec2(vFl.x * 3.7, (vFl.y - uTime) * 0.8)) * 0.35), wa; wv *= mix(1.0, 0.22 + 0.9 * strand, (1.0 - thick) * 0.85); wa = smoothstep(0.06, 0.55, wv);   // the edges come apart into threads; thick water is solid white with faint patches passing; the thin breaks up
-        th = min(1.0, th * (1.0 + 1.2 * smoothstep(0.12, 0.6, px))); float bead = dn(vec2(vFl.x * 2.6, (vFl.y - uTime) * 3.2)) * 0.6 + dn(vec2(vFl.x * 6.0 + 5.0, (vFl.y - uTime) * 7.0)) * 0.4;   // beads of white run down them
-        th *= mix(0.45 + 1.0 * bead, 0.95, smoothstep(0.2, 0.7, px)); wv = max(wv, th * 1.15); wa = max(wa, smoothstep(0.04, 0.85, th));
-        vec3 wc = mix(vec3(0.125, 0.145, 0.165), vec3(0.545, 0.58, 0.61), smoothstep(0.12, 1.02, wv));
+        // the water on the rock itself: where there is little, lace, the stone showing through it; where there is much, closed and white
+        float wa = 0.0, nr = 1.0 - smoothstep(0.02, 0.14, px); vec3 wc = vec3(0.0); th = min(1.0, th * (1.0 + 1.2 * smoothstep(0.12, 0.6, px)));
+        if (wt.r > 0.012 || th > 0.01) { White wh = whiteTall(vFl, uTime, px); vec2 push = sw + vec2((wh.boil - 0.5) * 1.5 + (wh.fine - 0.5) * 0.7, 0.0) * mix(1.0, 0.6, inL);
+          wt.r = mix(wt.r, mix(texture2D(uFW, uf + push / (uFx.zw - uFx.xy)).r, texture2D(uLW, ul + push / (uLx.zw - uLx.xy)).r, inL) * onF, 0.85) * mix(0.80, 1.0, inL);
+          float run = wt.r * 0.86 + wh.lace * 0.52 + (wh.boil - 0.5) * 0.42 + (wh.fine - 0.5) * 0.16 * nr; wa = smoothstep(0.50, 0.74, run) * smoothstep(0.012, 0.07, wt.r); wa = max(wa, wh.drops * smoothstep(0.03, 0.2, wt.r) * 0.9);
+          float bead = th * mix(0.35 + 1.1 * wh.lace + 0.5 * wh.fine, 1.0, smoothstep(0.2, 0.7, px)); wa = max(wa, smoothstep(0.04, 0.85, bead));   // the fine threads, white beads running down them
+          float thin = 1.0 - smoothstep(0.4, 0.8, max(wt.r, 0.0)); wc = mix(vec3(0.225, 0.250, 0.290), vec3(0.700, 0.725, 0.755), clamp(mix(wh.lit, 0.35 + 0.55 * wh.lace + 0.3 * wh.fine, thin), 0.0, 1.0)); }
         diffuseColor.rgb = mix(rc, wc, wa);`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        { vec3 gn3 = normalize(vRn); vec2 sl = (rk.rg * 255.0 - 127.5) / 85.0; gn3 = normalize(gn3 / max(gn3.y, 0.25) - vec3(sl.x, 0.0, sl.y) * (1.0 - 0.45 * wa) * 0.62 - vec3(fsl.x, 0.0, fsl.y) * 1.7 * (1.0 - wa)); normal = normalize((viewMatrix * vec4(gn3, 0.0)).xyz); }`)
+        { vec3 gn3 = normalize(vRn); vec2 sl = (rk.rg * 255.0 - 127.5) / 85.0; gn3 = normalize(gn3 / max(gn3.y, 0.25) - vec3(sl.x, 0.0, sl.y) * (1.0 - 0.45 * wa) * mix(0.62, 1.05, inL) - vec3(fsl.x, 0.0, fsl.y) * 1.7 * (1.0 - wa)); normal = normalize((viewMatrix * vec4(gn3, 0.0)).xyz); }`)
         .replace('#include <opaque_fragment>', `
         #if NUM_HEMI_LIGHTS > 0
         { float sh = 1.0 - clamp(dot(outgoingLight, vec3(0.333)) / max(0.01, dot(diffuseColor.rgb, vec3(0.333))) / 0.75, 0.0, 1.0); outgoingLight += diffuseColor.rgb * vec3(1.05, 1.0, 0.92) * min(1.0, dot(hemisphereLights[0].skyColor, vec3(0.333))) * sh * mix(0.75, 0.58, wa); }
@@ -140,7 +147,7 @@ vec3 facet(vec2 p) { vec2 i = floor(p), f = fract(p), at = vec2(0.0); float d1 =
         outgoingLight = mix(outgoingLight, vec3(dot(outgoingLight, vec3(0.333))) * vec3(0.95, 1.0, 1.06), wa * 0.8);   // white water scatters the light: brighter than what it runs on, without a tint
 #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'dudh-face'; return m;
+  m.customProgramCacheKey = () => 'dudh-face5'; return m;
 }
 
 /** Falling water: long threads pulled down the face, torn at its edges and by the rock under it, thinner in places.
@@ -179,35 +186,37 @@ function poolMaterial(hit: [number, number, number][], col: number): THREE.MeshL
         float r = dn(q * 0.8 + uTime * 0.35) * 0.5 + dn(q * 2.1 - uTime * 0.5) * 0.5, ring = sin(hd * 1.5 - uTime * 3.0) * exp(-max(hd, 0.0) * 0.12);
         vec3 V = normalize(cameraPosition - vPw); float fr = pow(1.0 - max(V.y, 0.0), 3.0);
         diffuseColor.rgb *= 0.82 + 0.3 * r + 0.10 * ring;
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.14, 0.19, 0.16), fr * 0.5 + smoothstep(0.66, 0.82, r) * 0.08);     // the sky and the bright rock in it
-        float fz = dn(q * 0.45 + uTime * 0.25) * 0.4 + dn(q * 1.3 - uTime * 0.5) * 0.35 + dn(q * 3.7 + uTime * 0.9) * 0.25, foam = (1.0 - smoothstep(-5.0, 9.0, hd + (fz - 0.5) * 9.0)) * (0.55 + 0.45 * fz); foam = max(foam, (1.0 - smoothstep(2.0, 16.0, hd)) * smoothstep(0.40, 0.95, dn(q * 0.9 - uTime * 0.2) * 0.45 + dn(q * 2.6 + uTime * 0.25) * 0.55) * 0.35);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.82, 0.81), foam * 0.9);`);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.155, 0.175, 0.125), fr * 0.5 + smoothstep(0.66, 0.82, r) * 0.08);     // the sky and the bright rock in it
+        float fz = dn(q * 0.45 + uTime * 0.25) * 0.4 + dn(q * 1.3 - uTime * 0.5) * 0.35 + dn(q * 3.7 + uTime * 0.9) * 0.25, foam = (1.0 - smoothstep(-4.0, 6.0, hd + (fz - 0.5) * 13.0)) * (0.62 + 0.45 * fz); foam = max(foam, (1.0 - smoothstep(2.0, 16.0, hd)) * smoothstep(0.40, 0.95, dn(q * 0.9 - uTime * 0.2) * 0.45 + dn(q * 2.6 + uTime * 0.25) * 0.55) * 0.35);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.83, 0.83), min(1.0, foam));`)
+      .replace('#include <opaque_fragment>', 'outgoingLight = mix(outgoingLight, vec3(dot(outgoingLight, vec3(0.333))) * vec3(1.12, 1.15, 1.17), min(1.0, foam) * 0.9);\n#include <opaque_fragment>');   // (foam is white in the shade too, not sky blue)
   };
-  m.customProgramCacheKey = () => 'dudh-pool' + hit.length; return m;
+  m.customProgramCacheKey = () => 'dudh-pool2' + hit.length; return m;
 }
 
-/** The water that has left the rock: a loose veil hanging a metre or two in front of it, its clumps falling at their own
- *  pace, so that the fall has depth and nothing in it stands still. */
-function veilMaterial(u: Face): THREE.MeshLambertMaterial {
-  const m = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, depthWrite: false });
+/** The foam that stands out from the rock, in layers one above the other (as at Tambdi Surla): only the biggest heads reach the
+ *  outermost, so the water has a thickness you can look into, and no clean edge. */
+const LAYERS = LIGHT ? 2 : 3;
+function foamMaterial(u: Face): THREE.MeshBasicMaterial {
+  const m = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false });
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, u); sh.uniforms.uTime = waterTime;
-    sh.vertexShader = 'uniform float uTime; attribute vec2 aFlow; varying vec2 vFl; varying vec3 vRw;\n' + NOISE + FLOW + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-        vFl = aFlow; float out_ = 0.5 + 1.6 * smoothstep(0.25, 0.8, dn(vec2(aFlow.x * 0.14, (uTime - aFlow.y) * 0.8))); transformed += normalize(normal * vec3(1.0, 0.6, 1.0) + vec3(0.0, 0.1, 0.25)) * out_; vRw = (modelMatrix * vec4(position, 1.0)).xyz;`);
-    sh.fragmentShader = 'uniform sampler2D uFW, uLW; uniform vec2 uO; uniform vec4 uFx, uLx; uniform float uTime; varying vec2 vFl; varying vec3 vRw;\n' + NOISE + FLOW + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-        vec2 P = vRw.xz - uO, lo = min(P - uLx.xy, uLx.zw - P); float inL = smoothstep(0.0, 3.0, min(lo.x, uLx.w - P.y)) * smoothstep(2063.0, 2068.0, P.y);
-        vec2 sw = vec2(sway(vFl + vec2(40.0, 0.0), uTime), 0.0) * mix(1.1, 0.7, inL), uf = (P + sw - uFx.xy) / (uFx.zw - uFx.xy), ul = (P + sw - uLx.xy) / (uLx.zw - uLx.xy);
-        float w = mix(texture2D(uFW, uf, 1.5).r, texture2D(uLW, ul, 1.5).r, inL) * step(abs(uf.x - 0.5), 0.49) * step(abs(uf.y - 0.5), 0.499); if (w < 0.04) discard;
-        float px = length(fwidth(P)), cl = clumps(vec2(vFl.x + 53.0, vFl.y * 1.06), uTime, max(px, 0.12)); diffuseColor.a = smoothstep(0.05, 0.6, w) * smoothstep(0.25, 0.95, cl) * 0.5; if (diffuseColor.a < 0.01) discard;
-        diffuseColor.rgb = vec3(0.50, 0.53, 0.56);`)
-      .replace('#include <opaque_fragment>', `
-        #if NUM_HEMI_LIGHTS > 0
-        outgoingLight += diffuseColor.rgb * min(1.0, dot(hemisphereLights[0].skyColor, vec3(0.333))) * 0.18;
-        #endif
-        outgoingLight = mix(outgoingLight, vec3(dot(outgoingLight, vec3(0.333))) * vec3(0.95, 1.0, 1.06), 0.8);
-#include <opaque_fragment>`);
+    const MAP = `uniform sampler2D uFW, uLW; uniform vec2 uO; uniform vec4 uFx, uLx;
+float wet(vec2 P, float l) { vec2 lo = min(P - uLx.xy, uLx.zw - P); float inL = smoothstep(0.0, 3.0, min(lo.x, uLx.w - P.y)) * smoothstep(2006.0, 2009.0, P.y); vec2 uf = (P - uFx.xy) / (uFx.zw - uFx.xy);
+  return mix(textureLod(uFW, uf, l).r, textureLod(uLW, (P - uLx.xy) / (uLx.zw - uLx.xy), l + 1.0).r, inL) * mix(0.80, 1.0, inL) * step(abs(uf.x - 0.5), 0.49) * step(abs(uf.y - 0.5), 0.499); }
+`;
+    sh.vertexShader = MAP + 'attribute vec2 aFlow; attribute float aLayer; varying vec2 vFl; varying vec3 vRw; varying float vH;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      vFl = aFlow; vH = aLayer; vRw = (modelMatrix * vec4(position, 1.0)).xyz; float deep = wet(vRw.xz - uO, 3.0); transformed += normalize(normal * vec3(1.0, 0.6, 1.0) + vec3(0.0, 0.1, 0.25)) * (0.15 + smoothstep(0.10, 0.80, deep) * (0.3 + 1.5 * aLayer));`)
+      .replace('#include <project_vertex>', `#include <project_vertex>
+      { vec4 near = projectionMatrix * (mvPosition + vec4(0.0, 0.0, 0.8, 0.0)); gl_Position.z = near.z / near.w * gl_Position.w; }`);
+    sh.fragmentShader = MAP + 'uniform float uTime; varying vec2 vFl; varying vec3 vRw; varying float vH;\n' + WHITE_TALL + sh.fragmentShader.replace('#include <color_fragment>', `
+      { vec2 P = vRw.xz - uO; float px = length(fwidth(P)), l = max(0.0, log2(max(px, 0.01) / 0.3)), w = wet(P, l); if (w < 0.03 || smoothstep(0.02, 0.75, w) * 0.62 + 0.43 < vH * 0.62) discard; White wh = whiteTall(vFl + vec2(vH * 17.3, vH * 9.1), uTime, px);
+      w = wet(P + vec2((wh.boil - 0.5) * 1.5 + (wh.fine - 0.5) * 0.45, 0.0), l);
+      float heads = wh.boil * 0.66 + wh.fine * 0.34, high = smoothstep(0.10, 0.85, w) * 0.62 + heads * 0.75 - 0.32, a = smoothstep(vH * 0.62, vH * 0.62 + 0.34, high) * smoothstep(0.30, 0.72, w);
+      a = max(a * (0.92 - 0.30 * vH), wh.drops * smoothstep(0.04, 0.30, w) * 0.85); if (a < 0.01) discard;
+      diffuseColor.rgb *= mix(vec3(0.300, 0.330, 0.380), vec3(0.790, 0.818, 0.855), clamp(mix(wh.lit, wh.soft, smoothstep(0.55, 0.95, w) * 0.8) * 0.95 + 0.16 * (vH - 0.3) - 0.42 * (1.0 - smoothstep(0.45, 1.0, w)), 0.0, 1.0)); diffuseColor.a = a; }`);
   };
-  m.customProgramCacheKey = () => 'dudh-veil'; return m;
+  m.customProgramCacheKey = () => 'dudh-foam4'; return m;
 }
 
 /** Spray: puffs of torn water thrown off the ledges and the foot, rising, falling and thinning out. All on the graphics
@@ -235,7 +244,7 @@ export function mistTexture(): THREE.Texture {   // a torn wisp, not a round bal
 export class Dudhsagar {
   readonly group = new THREE.Group();
   private mist: { s: THREE.Sprite; at: THREE.Vector3; r: number; up: number; a: number; k: number }[] = [];
-  private spray: THREE.Points | null = null;
+  private spray: THREE.Points | null = null; private foam: THREE.MeshBasicMaterial | null = null;
   private sky: THREE.HemisphereLight | null = null;
   private shore: THREE.Object3D[] = [];
   private seats: [number, number, number, number][] = [];   // the tops of the bigger boulders by the pool: x, height, z, size
@@ -258,13 +267,15 @@ export class Dudhsagar {
       // the veil hangs only where water runs (the strands and a few metres beside them)
       const near = (x: number, z: number) => m.water.some(w => w.n !== 'out' && w.p.some((p, i) => { if (!i) return false; const a = w.p[i - 1], vx = p[0] - a[0], vz = p[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * vx + (z - a[1]) * vz) / (vx * vx + vz * vz || 1))); return Math.hypot(x - a[0] - vx * t, z - a[1] - vz * t) < Math.max(a[2], p[2]) + 4; })), ok = fl.map(() => false); for (let i = 0; i < pos.length / 3; i++) ok[i] = near(pos[i * 3] - ox, pos[i * 3 + 2] - oz);
       const vi: number[] = []; for (let i = 0; i < idx.length; i += 3) if (ok[idx[i]] || ok[idx[i + 1]] || ok[idx[i + 2]]) vi.push(idx[i], idx[i + 1], idx[i + 2]);
-      const vg = new THREE.BufferGeometry(); for (const k of ['position', 'normal', 'aFlow']) vg.setAttribute(k, geo.attributes[k]); vg.setIndex(vi); const veil = mesh(vg, veilMaterial(u), 'the falling veil'); veil.renderOrder = 3; }
+      const vg = new THREE.BufferGeometry(), nv = pos.length / 3, many = (a: ArrayLike<number>, n: number) => { const o = new Float32Array(a.length * LAYERS); for (let l = 0; l < LAYERS; l++) o.set(a, l * a.length); return new THREE.BufferAttribute(o, n); };
+      vg.setAttribute('position', many(pos, 3)); vg.setAttribute('normal', many(geo.attributes.normal.array, 3)); vg.setAttribute('aFlow', many(fl, 2)); vg.setAttribute('aLayer', new THREE.BufferAttribute(new Float32Array(nv * LAYERS).map((_, i) => (Math.floor(i / nv) + 0.3) / LAYERS), 1));
+      const li: number[] = []; for (let l = 0; l < LAYERS; l++) for (const i of vi) li.push(i + l * nv); vg.setIndex(li); this.foam = foamMaterial(u); const veil = mesh(vg, this.foam, 'the falling foam'); veil.receiveShadow = false; veil.renderOrder = 3; }
 
     // ---- the water
     mesh(this.sheets(0.35, 1), fallMaterial(false), 'the stream out of the pool').renderOrder = 2;
     const flat = (poly: [number, number][], y: number, grow: number) => { const cx = poly.reduce((s, p) => s + p[0], 0) / poly.length, cz = poly.reduce((s, p) => s + p[1], 0) / poly.length; const sh = new THREE.Shape(poly.map(([x, z]) => { const L = Math.hypot(x - cx, z - cz) || 1; return new THREE.Vector2(x + (x - cx) / L * grow + ox, -(z + (z - cz) / L * grow + oz)); })); return new THREE.ShapeGeometry(sh).rotateX(-Math.PI / 2).translate(0, y, 0); };
-    mesh(flat(m.pool, m.poolY, 5), poolMaterial([[ox + 4189, oz + 2092, 6], [ox + 4202, oz + 2093, 7], [ox + 4215, oz + 2096, 6], [ox + 4176, oz + 2089, 1]], 0x142a20), 'swimming pool');
-    mesh(flat(m.mid, m.midY, 1.5), poolMaterial([[ox + 4206, oz + 1985, 4]], 0x0d2f33), 'pool behind the viaduct');
+    mesh(flat(m.pool, m.poolY, 5), poolMaterial([[ox + 4189, oz + 2092, 6], [ox + 4202, oz + 2093, 7], [ox + 4215, oz + 2096, 6], [ox + 4176, oz + 2089, 1]], 0x1c2612), 'swimming pool');
+    mesh(flat(m.mid, m.midY, 1.5), poolMaterial([[ox + 4206, oz + 1985, 5], [ox + 4203, oz + 1997, 1], [ox + 4198, oz + 2009, 1]], 0x0d2f33), 'pool behind the viaduct');
 
     this.viaduct(rockMat); this.boulders(rockMat); this.swimmers(); this.bathers(); this.shrubs();
 
@@ -273,11 +284,11 @@ export class Dudhsagar {
     const y = (x: number, z: number) => g.heightAt(ox + x, oz + z);
     // the haze the wind carries off the falls, hanging over the whole hillside: a few big, thin clouds
     puff(4178, 1956, y(4178, 1956), 10, 74, 80, 30, 0.24); puff(4148, 1880, y(4148, 1880), 7, 110, 100, 40, 0.24); puff(4262, 1800, y(4262, 1800), 8, 105, 90, 44, 0.28); puff(4216, 1690, y(4216, 1690), 9, 100, 140, 48, 0.30);
-    puff(4226, 1794, y(4226, 1794), 22, 54, 90, 32, 0.42); puff(4204, 1968, y(4210, 1970), 18, 46, 52, 30, 0.30); puff(4195, 2094, m.poolY, 14, 20, 46, 13, 0.26); puff(4207, 2064, y(4207, 2064), 6, 15, 18, 11, 0.20); puff(4196, 1880, y(4196, 1880), 11, 42, 46, 26, 0.27); puff(4256, 1935, y(4256, 1935), 7, 32, 30, 20, 0.24);
+    puff(4226, 1794, y(4226, 1794), 22, 54, 90, 32, 0.42); puff(4204, 1968, y(4210, 1970), 18, 46, 52, 30, 0.22); puff(4195, 2094, m.poolY, 14, 20, 46, 13, 0.26); puff(4210, 2064, y(4210, 2064), 7, 13, 12, 9, 0.24); puff(4199, 2096, m.poolY - 2, 18, 9, 44, 4, 0.46); puff(4196, 1880, y(4196, 1880), 11, 42, 46, 26, 0.19); puff(4256, 1935, y(4256, 1935), 7, 32, 30, 20, 0.24);
 
     // ---- the spray, where the water strikes: x, z, how wide and deep, how many, size, throw
     const at: number[] = [], dir: number[] = []; let q = 1; const rnd = () => hsh(q++ * 1.37);
-    for (const [x, z, wide, deep, n, size, up] of [[4213, 1788, 74, 8, 150, 5.5, 7], [4196, 1884, 18, 12, 60, 4, 5], [4277, 1905, 8, 14, 40, 3.5, 5], [4212, 1974, 20, 8, 70, 3.4, 6], [4207, 1988, 14, 4, 40, 2.4, 4], [4213, 2066, 9, 3, 40, 1.3, 3], [4207, 2093.5, 34, 2.5, 230, 2.4, 4], [4180, 2090, 6, 2, 25, 0.9, 2.5]]) for (let i = 0; i < n; i++) {
+    for (const [x, z, wide, deep, n, size, up] of [[4213, 1788, 74, 8, 150, 5.5, 7], [4196, 1884, 18, 12, 60, 4, 5], [4277, 1905, 8, 14, 40, 3.5, 5], [4212, 1974, 20, 8, 70, 3.4, 6], [4207, 1988, 14, 4, 40, 2.4, 4], [4213, 2066, 9, 3, 40, 1.3, 3], [4200, 2094, 42, 3, 260, 2.8, 4.5], [4180, 2090, 6, 2, 25, 0.9, 2.5]]) for (let i = 0; i < n; i++) {
       const X = x + (rnd() - 0.5) * wide, Z = z + (rnd() - 0.5) * deep; at.push(X + ox, Math.max(m.poolY, y(X, Z)) + 0.3, Z + oz, size * (0.5 + 0.8 * rnd())); dir.push((rnd() - 0.5) * up * 0.7, up * (0.25 + 0.65 * rnd()), up * (0.1 + 0.6 * rnd()), rnd());
     }
     this.group.add(this.spray = sprayPoints(at, dir));
@@ -415,6 +426,7 @@ export class Dudhsagar {
     // mist and spray take no light of their own: they go dark with the sky
     if (!this.sky) { let o: THREE.Object3D = this.group; while (o.parent) o = o.parent; o.traverse(q => { if ((q as THREE.HemisphereLight).isHemisphereLight) this.sky ??= q as THREE.HemisphereLight; }); }
     const S = this.sky, lit = S ? Math.max(0.06, Math.min(1, S.intensity * (S.color.r + S.color.g + S.color.b) / 3 / 0.8)) : 1; if (this.spray) { this.spray.visible = d < 1500; (this.spray.material as THREE.PointsMaterial).color.setRGB(0.58 * lit, 0.62 * lit, 0.64 * lit); }
+    if (this.foam) this.foam.color.setRGB(lit, lit, lit);
     for (const f of this.mist) {
       const life = (t * (0.035 + 0.03 * f.k) + f.k * 7) % 1; f.s.visible = d < 3000; f.s.position.set(f.at.x - life * 22 * (f.k - 0.1), f.at.y + life * f.up, f.at.z + life * 5); const r = f.r * (0.7 + 0.9 * life); f.s.scale.set(r * 1.25, r, 1);
       (f.s.material as THREE.SpriteMaterial).color.setRGB(0.47 * lit, 0.485 * lit, 0.525 * lit); (f.s.material as THREE.SpriteMaterial).opacity = f.a * Math.sin(Math.PI * life) * (eye ? Math.max(0, Math.min(1, (f.s.position.distanceTo(eye) - r * 0.5) / 90)) : 1);   // (thin where you stand in it)

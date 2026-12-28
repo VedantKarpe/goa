@@ -92,7 +92,7 @@ for (z1, x1, a) in ((1744, 4185, 2.2), (1768, 4225, 2.6), (1838, 4245, 3.5), (18
 # below the bridge: the slab, its stream, the small pool on the ledge and the last fall (heights from photographs 4 and 6)
 low = ss(2000, 2016, Z) * (1 - ss(2095, 2103, Z)); sx = np.interp(Z, [2010, 2027, 2046, 2064, 2079, 2092], [4199, 4201, 4207, 4211, 4205, 4201])
 prof = np.interp(Z - 0.10 * (X - sx), [2008, 2018, 2040, 2058, 2066, 2070, 2077, 2084, 2090, 2095], [235.5, 235.2, 226, 216.5, 214, 211.5, 204, 195, 187.5, 185.5])
-off = X - sx; slab = prof + np.where(off < 0, 0.10 * -off, 0.55 * np.maximum(0, off - np.interp(Z, [2060, 2075, 2092], [5, 12, 21]))) + 1.6 * ss(3, 9, np.abs(off)) * (Z < 2070)
+off = X - sx; slab = prof + np.where(off < 0, 0.10 * -off, 0.55 * np.maximum(0, off - np.interp(Z, [2060, 2075, 2092], [5, 12, 21]))) + 1.6 * ss(3, 9, np.abs(off)) * (1 - ss(2050, 2060, Z)) + 1.3 * np.exp(-((off + 1) / 4.5) ** 2) * ss(2055, 2063, Z) * (1 - ss(2068, 2078, Z))
 dome = np.where(Z > 2066, -0.012 * np.minimum(np.abs(off), 26) ** 2 * ss(2066, 2080, Z) * 0.35, 0); slab = slab + dome
 ks = low * (1 - ss(-4, 14, sd([(4170, 2006), (4166, 2040), (4166, 2078), (4168, 2094), (4224, 2100), (4228, 2080), (4226, 2060), (4216, 2030), (4212, 2004)])))
 h = h * (1 - ks) + (slab + rock * (0.9 * (0.5 - crack) + 0.35 * fine)) * ks
