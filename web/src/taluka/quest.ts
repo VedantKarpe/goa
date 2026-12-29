@@ -17,7 +17,7 @@ const CALLS: Call[] = ['wrong side', 'brakes', 'side road'], HATCH = 19, LEN = 3
 const drives = (w: Way) => !w.foot && w.c <= 9 && w.w >= 4.4, clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v)), wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** Straight on along the roads from a place, `far` metres; `sides`: the roads that leave it. */
-function along(W: World, x: number, z: number, h: number, far: number): Track | null {
+export function along(W: World, x: number, z: number, h: number, far: number): Track | null {
   let best: { w: Way; i: number; d: number } | null = null, bd = 9; const C = Math.cos(h), S = Math.sin(h);
   for (const ways of W.roads.by.values()) for (const w of ways) { if (!drives(w)) continue; for (let i = 0; i + 3 < w.p.length; i += 2) { const ax = w.p[i], az = w.p[i + 1], vx = w.p[i + 2] - ax, vz = w.p[i + 3] - az, L = vx * vx + vz * vz; if (L < 0.01) continue; const t = clamp(((x - ax) * vx + (z - az) * vz) / L, 0, 1), D = Math.hypot(x - ax - vx * t, z - az - vz * t), dot = (vx * C + vz * S) / Math.sqrt(L), e = D + (1 - Math.abs(dot)) * 8 + (w.y ? 1 : 0); if (D < w.w / 2 + 2 && e < bd) { bd = e; best = { w, i: dot > 0 ? i : i + 2, d: dot > 0 ? 1 : -1 }; } } }
   if (!best) return null; let { w, i, d } = best; const T: Track = { x: [w.p[i]], z: [w.p[i + 1]], s: [0], w: [w.w], deck: [!!w.y], sides: [] };

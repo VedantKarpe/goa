@@ -17,6 +17,8 @@ export class Sack {
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = d[0] - a[0], vy = d[1] - a[1], vz = d[2] - a[2]; let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
     const w = Math.hypot(ux, uy, uz), h = Math.hypot(vx, vy, vz), U = uv ?? [0, 0, w, 0, w, h, 0, h], n = this.n; this.put(a, nx, ny, nz, col, k ? k[0] : 1, U[0], U[1]); this.put(b, nx, ny, nz, col, k ? k[1] : 1, U[2], U[3]); this.put(c, nx, ny, nz, col, k ? k[2] : 1, U[4], U[5]); this.put(d, nx, ny, nz, col, k ? k[3] : 1, U[6], U[7]); this.I.push(n, n + 1, n + 2, n, n + 2, n + 3);
   }
+  /** The last quad is rounded: how its four corners face. */
+  soft(...n: V3[]) { const o = this.N.length - 12; n.forEach((v, i) => { const l = Math.hypot(...v) || 1; for (let j = 0; j < 3; j++) this.N[o + i * 3 + j] = v[j] / l; }); }
   tri(a: V3, b: V3, c: V3, col: C3, uv: number[]) { const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2]; let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l; const n = this.n; this.put(a, nx, ny, nz, col, 1, uv[0], uv[1]); this.put(b, nx, ny, nz, col, 1, uv[2], uv[3]); this.put(c, nx, ny, nz, col, 1, uv[4], uv[5]); this.I.push(n, n + 1, n + 2); }
   /** A flat many-sided face, corners in order, all with one normal. */
   fan(p: V3[], nx: number, ny: number, nz: number, col: C3, uv: (p: V3) => V2) { const n = this.n; for (const a of p) { const [u, v] = uv(a); this.put(a, nx, ny, nz, col, 1, u, v); } for (let i = 2; i < p.length; i++) this.I.push(n, n + i - 1, n + i); }

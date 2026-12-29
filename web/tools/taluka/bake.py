@@ -120,8 +120,9 @@ def true_width(q):
     """The game map draws its roads broad, to be seen from above. Here they are as wide as such roads are built in Goa: a highway
     two lanes and a shoulder each way, a main road two lanes, a village road a car and a half. In town they keep their room."""
     p, w, f, c = q[:4]; one = f & 4
-    if c in (0, 1, 2, 3): return {0: 10.5, 1: 7.0, 2: 9.0 if one else 10.0, 3: 7.0}[c]
     n = len(p); inner = statistics.median(dens(*p[i]) for i in {0, n // 2, n - 1}) > 0.12
+    if c in (0, 2) and not one and not inner: return 7.6 if c == 0 else 7.4   # (both ways on one road: photographs of NH 748 and NH 66 south show 6.1-6.9 m between the edge lines and a hand of tarmac beyond)
+    if c in (0, 1, 2, 3): return {0: 10.5, 1: 7.0, 2: 9.0 if one else 10.0, 3: 7.0}[c]
     if inner: return w
     return min(w, 7.6 if c in (4, 5) else 6.6 if c in (6, 7) else 5.5 if c == 8 else 4.8 if c == 9 else w)
 def apart(roads):
@@ -374,6 +375,23 @@ def dry(E):
             for o in (-1, 0, 1): d = o * (q[1] / 2 + 2.6); P.append(np.stack([ax + (bx - ax) * t + nx * d, az + (bz - az) * t + nz * d], 1))
     lift(np.concatenate(P), 95); lift(np.concatenate([np.array(b[0]) for b in G['b']]), 80)
 
+def meet(br, E):
+    """Where a road leaves a level ramp on ground that falls away to the side, the ground beside the ramp comes up to it: no step at its edge."""
+    n = 0
+    for q in br:
+        S = 0.0; P = q['p']; J = q.get('j', [])
+        for k in range(len(P) - 1):
+            (ax, az, ay), (bx, bz, by) = P[k][:3], P[k + 1][:3]; L = math.hypot(bx - ax, bz - az); m = S + L / 2; S += L
+            if L < 0.01 or not any(a <= m <= b for a, b in J): continue
+            nx, nz = -(bz - az) / L, (bx - ax) / L; y = round(((ay + by) / 2 - 0.08) * 100)
+            for e in (-1, 1):
+                x, z = (ax + bx) / 2 + nx * e * (q['w'] / 2 + 0.6), (az + bz) / 2 + nz * e * (q['w'] / 2 + 0.6); i, j = int((x - X0) // T), int((z - Z0) // T)
+                if not (0 <= i < E.shape[1] - 1 and 0 <= j < E.shape[0] - 1): continue
+                c = E[j:j + 2, i:i + 2]
+                if c.mean() < y - 25 and c.min() > y - 250: n += int((c < y).sum()); np.maximum(c, y, out=c)
+        q.pop('j', None)
+    return n
+
 def decks(br, E, K, ends, roads):
     """How high every bridge's road runs. Level with the ground where it meets an ordinary road; over the river 7 m up (Atal
     Setu 24 m); over a road, high enough for a bus to pass below; and never steeper than a real approach. Where that leaves no
@@ -424,6 +442,8 @@ def decks(br, E, K, ends, roads):
                 ux, uz = P[k][0] - P[k - 1][0], P[k][1] - P[k - 1][1]; sn = abs(ux * (b.y - a.y) - uz * (b.x - a.x)) / max(1e-6, math.hypot(ux, uz) * math.hypot(b.x - a.x, b.y - a.y)); half = min(26, (w / 2 + 0.8 + q['w'] / 2 * math.sqrt(max(0, 1 - sn * sn))) / max(0.3, sn))
                 near = [q['n'][k] for k in range(len(S)) if abs(S[k] - s) <= half + 4] or [q['n'][j]]; joins = not through(p) and min(t, r.length - t) < 0.6 and len(tree.query(p, predicate='dwithin', distance=0.6)) > 0 and line.distance(p) < 0.6 and min(math.hypot(p.x - a, p.y - b) for a, b in P) < 0.8
                 cross.append((bi, s, half, near, joins, at(p.x, p.y)))
+    for bi, s, half, near, joins, g in cross:
+        if joins: br[bi].setdefault('j', []).append((s - half - 1, s + half + 1))
     print('roads that join a bridge on the way:', [(round(node[c[3][0]][0]), round(node[c[3][0]][1])) for c in cross if c[4]])
     for bi, s, half, near, joins, g in cross:
         if not joins:
@@ -810,7 +830,7 @@ if __name__ == '__main__':
             fine = p[:1]
             for a, b in zip(p, p[1:]): n = max(1, math.ceil(math.dist(a[:2], b[:2]) / 7)); fine += [[round(a[j] + (b[j] - a[j]) * k / n, 2) for j in range(3)] for k in range(1, n + 1)]
             p = fine
-            if any(X0 <= a[0] < X0 + NX * B and Z0 <= a[1] < Z0 + NZ * B for a in p): br.append(dict(p=p, w=8.0 if q['fl'] & 8 else min(q['w'], {0: 10.5, 1: 7.0, 2: 9.0, 4: 8.0, 6: 7.0}.get(q['c'], q['w'])), f=q['fl'], c=q['c']))
+            if any(X0 <= a[0] < X0 + NX * B and Z0 <= a[1] < Z0 + NZ * B for a in p): br.append(dict(p=p, w=8.0 if q['fl'] & 8 else min(q['w'], {0: 10.5 if q['fl'] & 4 else 9.0, 1: 7.0, 2: 9.0, 4: 8.0, 6: 7.0}.get(q['c'], q['w'])), f=q['fl'], c=q['c']))
     one = []   # (a long bridge can be in two pieces of the map: once is enough)
     for q in br:
         if not any(o['f'] == q['f'] and all(math.dist(o['p'][e][:2], q['p'][e][:2]) < 2 for e in (0, -1)) and abs(run(o) - run(q)) < 3 for o in one): one.append(q)
@@ -825,7 +845,7 @@ if __name__ == '__main__':
         key = lambda p: (round(p[0]), round(p[1]), round(p[-2]), round(p[-1])); low = {key(q[0]) for q in json.load(open(cul))}; br = [q for q in br if key([*q['p'][0][:2], *q['p'][-1][:2]]) not in low]
     setup(); dry(E); level_lots(E); qu = quays(E); S = max(1, math.ceil(np.abs(E).max() / 32000)); open(f'{OUT}/ground.bin', 'wb').write(np.round(E / S).astype(np.int16).tobytes() + K.tobytes());   # (the Ghats are higher than two bytes of centimetres)
     if AREA: aside(br, G['r'])
-    ramps(br); decks(br, E / 1.0, K, [q[0][e] for q in G['r'] for e in (0, -1)], G['r']); level_pair([q for q in br if q['f'] & 8]); print('highest decks', sorted({round(max(a[2] for a in q['p'])) for q in br})[-6:], 'highest ground', E.max() / 100); names = sorted({q[4] for q in G['r']}); print('loaded', G['gone'], 'doubles dropped,', len(G['b']), 'buildings', len(G['r']), 'roads', round(time.time() - t0, 1), 's', flush=True)
+    ramps(br); decks(br, E / 1.0, K, [q[0][e] for q in G['r'] for e in (0, -1)], G['r']); level_pair([q for q in br if q['f'] & 8]); print(meet(br, E), 'corners of ground brought up to a ramp'); open(f'{OUT}/ground.bin', 'wb').write(np.round(E / S).astype(np.int16).tobytes() + K.tobytes()); print('highest decks', sorted({round(max(a[2] for a in q['p'])) for q in br})[-6:], 'highest ground', E.max() / 100); names = sorted({q[4] for q in G['r']}); print('loaded', G['gone'], 'doubles dropped,', len(G['b']), 'buildings', len(G['r']), 'roads', round(time.time() - t0, 1), 's', flush=True)
     json.dump(dict(names=names, x0=X0, z0=Z0, nx=NX, nz=NZ, block=B, cell=C, w=w, h=h, step=S, edge=[round(v) for p in edge.exterior.coords[:-1] for v in p], quay=qu, bridges=br, landmarks=[[n, round(x, 2), round(z, 2)] for n, x, z in G['l']]), open(f'{OUT}/index.json', 'w'), separators=(',', ':'))
     if 'bridges' in sys.argv: sys.exit()   # (only the bridges and the ground)
     with ProcessPoolExecutor(int(os.environ.get('HANDS', 5))) as ex:
