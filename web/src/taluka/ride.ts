@@ -25,7 +25,7 @@ export class Ride {
   bike: Scooter; /** The car, once you have driven it; and are you in it? */ private auto1: Car | null = null; private scoot!: Scooter; inCar = false; onSwap: (car: boolean) => void = () => {}; private boy: Player; readonly arms: Arms; readonly body: Body; private keys = new Set<string>(); private mirrors: Mirrors; private back = new THREE.PerspectiveCamera(40, 2, 0.3, 200); private look = 0; private dial = document.createElement('div'); private note = document.createElement('div'); private slope = 0; readonly holder = new THREE.Group(); private told = ''; road = ''; private tick = 0;
   street: Street | null = null; onRed: () => void = () => {}; private hop = 0; private up = 0; private over = false; private say = 0; rules: Rules | null = null; readonly fall = new Fall(); /** He, when he is off it. */ man!: Thrown; /** Looking at the map: rolled to a stop, keys not listened to. */ hold1 = false; get wet() { return this.fall.wet; } set wet(v: number) { this.fall.wet = v; }
   /** For the test rides: pressed keys as if by hand. */ auto: { go: number; brake: number; steer: number } | null = null; onMenu: () => void = () => {};
-  /** The joysticks, on a touch screen. */ private sticks: Sticks | null = null;
+  /** The joysticks, on a touch screen. */ sticks: Sticks | null = null;
   private touch(el: HTMLElement) {
     el.style.touchAction = 'none'; document.body.style.userSelect = document.body.style.webkitUserSelect = 'none'; el.addEventListener('contextmenu', e => e.preventDefault()); this.dial.id = 'rideDial'; this.note.id = 'rideNote';
     if (matchMedia('(pointer: coarse)').matches) { this.sticks = new Sticks(); const t = this.dial.lastChild as HTMLElement; t.textContent = ''; }
