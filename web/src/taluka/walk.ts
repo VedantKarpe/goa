@@ -16,13 +16,35 @@ export const WALKERS = Array.from({ length: 18 }, (_, i) => i).filter(i => who[i
 export const fetchLimbs = () => { (bytes ??= unzip(FILE).then(a => new Uint8Array(a))).catch(() => {}); };
 /** Gives a person's meshes their limb weights, before anything is cut or joined. */
 export async function limbs(o: THREE.Object3D, i: number) {
-  const b = await (bytes ??= unzip(FILE).then(a => new Uint8Array(a))), V = new THREE.Vector3(), F = [[0, 0], [0, 0]]; o.updateMatrixWorld(true); o.traverse(q => { const m = q as THREE.Mesh; if (!m.isMesh) return; const n = m.geometry.attributes.position.count, at = who[i].at[(m.material as THREE.Material).name], L = new Float32Array(n * 4), A = new Float32Array(n * 2); if (at && at[1] === n) for (let k = 0; k < n; k++) { const s = (at[0] + k) * 6; for (let c = 0; c < 4; c++) L[k * 4 + c] = b[s + c] / 255; A[k * 2] = b[s + 4] / 255; A[k * 2 + 1] = b[s + 5] / 255; } if (at) { const P = m.geometry.attributes.position, skirt = /saree|kurti|frock/.test((m.material as THREE.Material).name); for (let k = 0; k < n; k++) { V.fromBufferAttribute(P, k).applyMatrix4(m.matrixWorld); const hip = who[i].j[1], e = V.z < 0 ? 0 : 1, knee = who[i].j[3 + e * 4]; if (skirt || V.y > hip * 0.72 || A[k * 2] + A[k * 2 + 1] > 0.2) continue; if (V.y < hip * 0.17) { F[e][0] += V.z; F[e][1]++; }
+  const b = await (bytes ??= unzip(FILE).then(a => new Uint8Array(a))), V = new THREE.Vector3(), F = [[0, 0], [0, 0]]; o.updateMatrixWorld(true); tilt(o, i, b); o.traverse(q => { const m = q as THREE.Mesh; if (!m.isMesh) return; const n = m.geometry.attributes.position.count, at = who[i].at[(m.material as THREE.Material).name], L = new Float32Array(n * 4), A = new Float32Array(n * 2); if (at && at[1] === n) for (let k = 0; k < n; k++) { const s = (at[0] + k) * 6; for (let c = 0; c < 4; c++) L[k * 4 + c] = b[s + c] / 255; A[k * 2] = b[s + 4] / 255; A[k * 2 + 1] = b[s + 5] / 255; } if (at) { const P = m.geometry.attributes.position, skirt = /saree|kurti|frock/.test((m.material as THREE.Material).name); for (let k = 0; k < n; k++) { V.fromBufferAttribute(P, k).applyMatrix4(m.matrixWorld); const hip = who[i].j[1], e = V.z < 0 ? 0 : 1, knee = who[i].j[3 + e * 4]; if (skirt || V.y > hip * 0.72 || A[k * 2] + A[k * 2 + 1] > 0.2) continue; if (V.y < hip * 0.17) { F[e][0] += V.z; F[e][1]++; }
       const lack = 1 - L[k * 4] - L[k * 4 + 1] - L[k * 4 + 2] - L[k * 4 + 3]; if (lack > 0.02) { const up = Math.max(0, Math.min(1, (V.y - knee) / 0.12 + 0.5)); L[k * 4 + e] += lack * up; L[k * 4 + 2 + e] += lack * (1 - up); } } }   // (straps, toe tips and leggings that no limb had wholly claimed go with their leg)
+    if (at) settle(m, who[i].j, L, A);
     // what it wears, told along with the arms: 2 for shirts, sarees and frocks, 4 for trousers and leggings
     { const w = (m.material as THREE.Material).name, c = /shirt|kurti|saree|pallu|frock|own/.test(w) ? 2 : /trousers|leggings|blouse/.test(w) ? 4 : 0; if (c) for (let k = 0; k < n; k++) A[k * 2] = Math.min(1, A[k * 2]) + c; }
     m.geometry.setAttribute('limb', new THREE.BufferAttribute(L, 4)); m.geometry.setAttribute('arm', new THREE.BufferAttribute(A, 2)); });
   feet[i] = [F[0][0] / (F[0][1] || 1), F[1][0] / (F[1][1] || 1)];
 }
+/** Reads how each sole lies once its shin is upright: the lowest points of heel and toe. */
+function tilt(o: THREE.Object3D, i: number, b: Uint8Array) {
+  const j = who[i].j, V = new THREE.Vector3(), pts: [number, number][][] = [[], []];
+  o.traverse(q => { const m = q as THREE.Mesh; if (!m.isMesh) return; const n = (m.material as THREE.Material).name, at = who[i].at[n]; if (!at || !/skin|shoes|soles/.test(n)) return; const P = m.geometry.attributes.position; if (at[1] !== P.count) return;
+    for (let k = 0; k < P.count; k++) for (const e of [0, 1]) { if (b[(at[0] + k) * 6 + 2 + e] < 150) continue; V.fromBufferAttribute(P, k).applyMatrix4(m.matrixWorld); const s = -j[9 + e * 2], x = V.x - j[2 + e * 4], y = V.y - j[3 + e * 4]; pts[e].push([x * Math.cos(s) - y * Math.sin(s), x * Math.sin(s) + y * Math.cos(s)]); } });
+  for (const e of [0, 1]) { const p = pts[e]; LEVEL[e] = 0; if (p.length < 30) continue; let lo = 9; for (const q of p) lo = Math.min(lo, q[1]); const foot = p.filter(q => q[1] < lo + 0.16); let a = 9, z = -9; for (const q of foot) { a = Math.min(a, q[0]); z = Math.max(z, q[0]); } const L = z - a, under = (u: number, v: number) => { let m: [number, number] = [0, 9]; for (const q of foot) if (q[0] >= a + L * u && q[0] <= a + L * v && q[1] < m[1]) m = q; return m; }, h = under(0, 0.35), t = under(0.6, 0.9); LEVEL[e] = Math.max(-0.7, Math.min(0.7, -Math.atan2(t[1] - h[1], t[0] - h[0]))); }
+}
+/** Eases the shape a person was made in: shoulders that slope, feet flat under an upright shin, and no skirt that follows a hand. */
+function settle(m: THREE.Mesh, j: number[], L: Float32Array, A: Float32Array) {
+  const P = m.geometry.attributes.position, V = new THREE.Vector3(), back = m.matrixWorld.clone().invert(), k = j[1] / 0.9, cloth = /saree|pallu|kurti|frock/.test((m.material as THREE.Material).name), skin = /skin/.test((m.material as THREE.Material).name), S = THREE.MathUtils.smoothstep;
+  for (let i = 0; i < P.count; i++) {
+    V.fromBufferAttribute(P, i).applyMatrix4(m.matrixWorld); if (cloth && (V.y < j[1] + 0.02 || /pallu/.test((m.material as THREE.Material).name))) A[i * 2] = A[i * 2 + 1] = 0;
+    // (a hand by a thigh: each corner goes with the one or the other, never half with both)
+    if (skin && V.y < Math.min(j[13], j[15]) - 0.3 * k) for (const s of [0, 1]) { const w = A[i * 2 + s]; if (w > 0.3 && w < 1) { A[i * 2 + s] = 1; L[i * 4] = L[i * 4 + 1] = L[i * 4 + 2] = L[i * 4 + 3] = 0; } else if (w <= 0.3) A[i * 2 + s] = 0; }
+    const e = V.z < 0 ? 0 : 1, sy = j[13 + e * 2], arm = Math.min(1, A[i * 2 + e]), f = Math.max(arm, S(V.y, sy - 0.26 * k, sy - 0.04 * k)) * S(Math.abs(V.z), 0.05 * k, 0.2 * k) * (V.y > sy + 0.12 * k ? 0 : 1); V.y -= 0.036 * k * f; V.z -= Math.sign(V.z) * 0.02 * k * f;
+    // (made in mid-stride: the shin is stood upright by its own angle, and what hangs from it below the ankle is turned back)
+    const shin = L[i * 4 + 2 + e], an = 0.085 * k; if (shin > 0.5 && j[19] > 0) { const s = j[9 + e * 2], x = j[2 + e * 4] + Math.sin(s) * (j[3 + e * 4] - an), low = Math.cos(s) * (V.y - j[3 + e * 4]) - Math.sin(s) * (V.x - j[2 + e * 4]), g = 1 - S(low + (j[3 + e * 4] - an), -0.03 * k, 0.05 * k), a = (LEVEL[e] ?? 0) * g; if (g > 0) { const y = j[3 + e * 4] - Math.cos(s) * (j[3 + e * 4] - an), c = Math.cos(a), q = Math.sin(a), dx = V.x - x, dy = V.y - y; V.x = x + c * dx - q * dy; V.y = y + q * dx + c * dy; } }
+    V.applyMatrix4(back); P.setXYZ(i, V.x, V.y, V.z); }
+}
+/** How far each foot has to be turned to stand flat, for the person being made ready. */
+const LEVEL = [0, 0];
 /** How far out to each side a person's feet stand in the pose they were made in (left, right). */
 const feet: [number, number][] = [];
 /** Seconds, for those who stand. */
@@ -53,7 +75,7 @@ vec3 stride(vec3 p) {
     r += limb[s] * (turnAt(o, hip, th - t0) - o) + limb[2 + s] * (turnAt(o, knee, th - kn - s0) + k2 - knee - o); now = min(now, -l * cos(th) - l * cos(th - kn)); was = min(was, -l * cos(t0) - l * cos(s0));
     vec2 sh = s == 0 ? uJ[3].xy : uJ[3].zw; float a0 = uJ[4][s], a1 = can ? mix(0.1, (uJ[4].x + uJ[4].y) * 0.5 - A * 0.85 * sin(q), go) + (s == 0 ? hand : 0.0) : a0; a1 += idle * 0.035 * sin(uTime * 1.3 + ph + float(s) * 2.0); r += aw[s] * (turnAt(o, sh, a1 - a0) - o); }
   // seen from the front: feet land close to one line under the hips, standing ones a little apart, and the arms hang by the sides
-  float in_ = 0.0, low = clamp((uJ[0].y - p.y) / uJ[0].y, 0.0, 1.0); for (int s = 0; s < 2; s++) { float side = float(s) * 2.0 - 1.0, to = side * min(abs(uFeet[s]), mix(0.1, 0.05, go)); in_ += (limb[s] + limb[2 + s]) * (to - uFeet[s]) * low; if (can) in_ -= side * aw[s] * 0.14 * max(0.0, (s == 0 ? uJ[3].y : uJ[3].w) - p.y); }
+  float in_ = 0.0, low = clamp((uJ[0].y - p.y) / uJ[0].y, 0.0, 1.0); for (int s = 0; s < 2; s++) { float side = float(s) * 2.0 - 1.0, to = side * min(abs(uFeet[s]), mix(0.1, 0.05, go)); in_ += (limb[s] + limb[2 + s]) * (to - uFeet[s]) * low; if (can) in_ -= side * aw[s] * 0.05 * max(0.0, (s == 0 ? uJ[3].y : uJ[3].w) - p.y); }
   r.y += was - now; float up = smoothstep(0.0, uJ[0].y, p.y), top = max(0.0, p.y - uJ[0].y); vec3 v = vec3(r.x + idle * top * 0.03 * sin(uTime * 0.4 + ph * 1.3), r.y, p.z + in_ + idle * shift * (0.028 * up - 0.03 * top));
   float turn = idle * smoothstep(uJ[3].y + 0.03, uJ[3].y + 0.13, p.y) * 0.55 * clamp(1.7 * sin(uTime * 0.37 + ph * 1.9) + 0.6 * sin(uTime * 0.9 + ph), -1.0, 1.0), c = cos(turn), k = sin(turn); vec2 n = vec2(uJ[3].x + 0.01, idle * shift * (0.028 - 0.03 * top)); v.xz = n + mat2(c, k, -k, c) * (v.xz - n); return v; }
 `;
