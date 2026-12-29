@@ -13,8 +13,18 @@ export class Sound {
   private c: AudioContext | null = null; private out!: GainNode; private white!: AudioBuffer; private brown!: AudioBuffer; private L: Record<string, Loop> = {}; private own!: Motor; private others: Motor[] = []; private horn: Horn | null = null; private rpm = 0; private next: Record<string, number> = {}; private t = 0; private rung = -1; private quiet = 0; private about = { green: 0, water: 0, sea: 0, town: 0, paddy: 0 }; private look = 0; private trial = false; readonly heard: Record<string, number> = {};
   /** A phone's little speaker plays next to nothing below 300 Hz: there the engine gets more of its rattle, and all of it is louder. */ small = matchMedia('(pointer: coarse)').matches;
   /** Phones only let sound start as the finger lifts, others as it lands or a key goes down: all of them ask. */
-  constructor(private kind: string) { const go = () => { unlockAudio(); this.make(); }; for (const e of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(e, go, { capture: true, passive: true }); }
-  get on() { return isSoundOn(); } toggle() { setSound(!isSoundOn()); return isSoundOn(); }
+  /** What the phone lets it do: 'running' when it can be heard. */ get state() { return this.c?.state ?? 'asleep'; }
+  /** An iPhone's silent switch mutes the sound of games, not of films: this asks to be counted with the films, as long as the sound is on.
+   *  Before iOS 17 the way to that is a silent recording going round beside it. */
+  private hush: HTMLAudioElement | null = null;
+  private loud(on: boolean) {
+    for (const w of new Set([window, parent])) try { const a = (w.navigator as any).audioSession; if (a) a.type = on ? 'playback' : 'auto'; } catch { /* someone else's page */ }
+    if ((navigator as any).audioSession || !(/iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1))) return;
+    if (!this.hush) { const n = 8000, v = new DataView(new ArrayBuffer(44 + n)), put = (o: number, t: string) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); }; put(0, 'RIFF'); v.setUint32(4, 36 + n, true); put(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); put(36, 'data'); v.setUint32(40, n, true); for (let i = 0; i < n; i++) v.setUint8(44 + i, 128); const a = this.hush = new Audio(URL.createObjectURL(new Blob([v.buffer], { type: 'audio/wav' }))); a.loop = true; a.setAttribute('playsinline', ''); }
+    if (on) { if (this.hush.paused) void this.hush.play().catch(() => { /* the next tap tries again */ }); } else this.hush.pause();
+  }
+  constructor(private kind: string) { addEventListener('pagehide', () => this.loud(false)); document.addEventListener('visibilitychange', () => { if (document.hidden) this.hush?.pause(); }); const go = () => { if (isSoundOn()) this.loud(true); unlockAudio(); this.make(); }; for (const e of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(e, go, { capture: true, passive: true }); }
+  get on() { return isSoundOn(); } toggle() { setSound(!isSoundOn()); this.loud(isSoundOn()); return isSoundOn(); }
   /** `test`: another place to sound in, for hearing it without a speaker. */
   make(test?: { ctx: AudioContext; out: AudioNode }) {
     if (this.c && !test) return; this.trial = !!test; const a = test ?? audio(); if (!a) return; const c = this.c = a.ctx, squash = c.createDynamicsCompressor(); squash.threshold.value = -16; squash.ratio.value = 5; this.out = c.createGain(); this.out.gain.value = this.small ? 1 : 0.8; this.out.connect(squash).connect(a.out);

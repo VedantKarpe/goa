@@ -15,6 +15,7 @@ import type { Place } from './places';
 import type { Street } from './street';
 import { AREA } from './land';
 import { known } from './areas';
+import { Sticks } from './sticks';
 import { Fall } from './fall';
 import { Thrown } from './thrown';
 
@@ -22,13 +23,10 @@ export class Ride {
   readonly bike: Scooter; private boy: Player; readonly arms: Arms; readonly body: Body; private keys = new Set<string>(); private mirrors: Mirrors; private back = new THREE.PerspectiveCamera(40, 2, 0.3, 200); private look = 0; private dial = document.createElement('div'); private note = document.createElement('div'); private slope = 0; readonly holder = new THREE.Group(); private told = ''; road = ''; private tick = 0;
   street: Street | null = null; onRed: () => void = () => {}; private hop = 0; private up = 0; private over = false; private say = 0; rules: Rules | null = null; readonly fall = new Fall(); /** He, when he is off it. */ man!: Thrown; /** Looking at the map: rolled to a stop, keys not listened to. */ hold1 = false; get wet() { return this.fall.wet; } set wet(v: number) { this.fall.wet = v; }
   /** For the test rides: pressed keys as if by hand. */ auto: { go: number; brake: number; steer: number } | null = null; onMenu: () => void = () => {};
-  /** The finger that rides: held to go, slid sideways to steer, slid down to brake. */ private finger: { id: number; x0: number; y0: number; x: number; y: number } | null = null;
+  /** The joysticks, on a touch screen. */ private sticks: Sticks | null = null;
   private touch(el: HTMLElement) {
-    el.style.touchAction = 'none'; document.body.style.userSelect = document.body.style.webkitUserSelect = 'none'; el.addEventListener('contextmenu', e => e.preventDefault());
-    el.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' || this.finger) return; this.finger = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY }; el.setPointerCapture(e.pointerId); });
-    el.addEventListener('pointermove', e => { const f = this.finger; if (f?.id === e.pointerId) { f.x = e.clientX; f.y = e.clientY; } });
-    for (const k of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) el.addEventListener(k, e => { if (this.finger?.id === e.pointerId) this.finger = null; });
-    if (matchMedia('(pointer: coarse)').matches) { const t = this.dial.lastChild as HTMLElement; t.textContent = 'Hold to go, slide to steer, slide down to brake.'; t.style.cssText += ';position:fixed;left:0;right:0;bottom:52%;padding:0 24px;text-align:center;font-size:18px'; }
+    el.style.touchAction = 'none'; document.body.style.userSelect = document.body.style.webkitUserSelect = 'none'; el.addEventListener('contextmenu', e => e.preventDefault()); this.dial.id = 'rideDial'; this.note.id = 'rideNote';
+    if (matchMedia('(pointer: coarse)').matches) { this.sticks = new Sticks(); const t = this.dial.lastChild as HTMLElement; t.textContent = ''; }
   }
   /** The gear, which changes by itself: up at 32 km/h, down again at 21. */ gear = 1; onGear: (g: number) => void = () => {}; private since = 0;
   private change(dt: number) { const v = Math.abs(this.bike.v) * 3.6, to = this.gear === 1 ? v > 32 ? 2 : 1 : v < 21 ? 1 : 2; if ((this.since += dt) < 0.7 || to === this.gear || this.fall.down) return; this.gear = to; this.since = 0; this.onGear(to); (this.dial.children[1] as HTMLElement).textContent = `Gear ${to}`; }
@@ -101,7 +99,7 @@ export class Ride {
   private height = (x: number, z: number) => { const h = this.world.floor(x, z, this.y, 0, true); return h === null ? Math.max(this.y, this.world.land.h(x, z) + 0.02) /* (nothing known to stand on: never under the hill) */ : this.off ? h + 0.022 * (Math.sin(x * 2.1 + z * 0.7) + Math.sin(z * 2.9 - x * 1.3)) : h + (this.street && h - this.world.land.h(x, z) < 0.3 ? this.street.rise(x, z) : 0); };
   private grade() { const b = this.bike, c = Math.cos(b.h) * 0.65, s = Math.sin(b.h) * 0.65; return Math.atan2(this.height(b.x + c, b.z + s) - this.height(b.x - c, b.z - s), 1.3); }
   step(dt: number, coarse = 0, draw = true) {
-    const b = this.bike, W = this.world, k = this.keys, f = this.finger, dead = (v: number, n: number) => Math.sign(v) * Math.max(0, Math.abs(v) - n), a = this.auto ?? (f ? { brake: Math.max(0, Math.min(1, (f.y - f.y0 - 50) / 50)), go: f.y - f.y0 > 50 ? 0 : 1, steer: Math.max(-1, Math.min(1, dead(f.x - f.x0, 10) / 85)) } : null), go = this.hold1 ? 0 : a ? a.go : k.has('w') ? 1 : 0, br = this.hold1 ? (b.v > 0.3 ? 0.7 : 0) : a ? a.brake : k.has('s') ? 1 : 0, st = this.hold1 ? 0 : a ? a.steer : (k.has('d') ? 1 : 0) - (k.has('a') ? 1 : 0), n = Math.max(1, Math.ceil(dt / 0.02)); this.change(dt); b.gear = this.gear; if (this.hold1) { this.keys.clear(); this.finger = null; } this.gas = this.fall.down ? 0 : go; 
+    const b = this.bike, W = this.world, k = this.keys, f = this.sticks?.on, a = this.auto ?? (f ? this.sticks!.drive(b.v, b.feel.top) : null), go = this.hold1 ? 0 : a ? a.go : k.has('w') ? 1 : 0, br = this.hold1 ? (b.v > 0.3 ? 0.7 : 0) : a ? a.brake : k.has('s') ? 1 : 0, st = this.hold1 ? 0 : a ? a.steer : (k.has('d') ? 1 : 0) - (k.has('a') ? 1 : 0), n = Math.max(1, Math.ceil(dt / 0.02)); this.change(dt); b.gear = this.gear; if (this.hold1) { this.keys.clear(); } this.gas = this.fall.down ? 0 : go; 
     this.off = !this.paved(b.x, b.z) && this.world.at(b.x, b.z) !== 2;
     const X = b.x, Z = b.z; for (let i = 0; i < n; i++) { if (this.fall.down) { this.lie(dt / n); continue; } const x = b.x, z = b.z, h = b.h, v = b.v; b.update(dt / n, go, br, st, !!f, this.open, this.height, this.paved); this.hold(x, z, h, v, dt / n, go, br); if (!this.fall.down) this.meet(x, z, true); this.y = this.height(b.x, b.z); this.jolt(dt / n); if (!this.fall.down && this.fall.ask(dt / n, b.v, b.h, b.v * b['yaw'], br && b.v > 0.3 ? b.feel.brake * br : 0, this.off)) { this.off1(Math.cos(b.h) * b.v * 0.92, 0.7, Math.sin(b.h) * b.v * 0.92); this.toppled(); } if (this.fall.down) break; }
     { const off = this.man.active; this.man.update(dt, b.x, b.z, b.h, this.fall.side, go > 0); if (off && !this.man.active) b.first = this.fall.view; } W.life.thrown = this.man.active && this.man.stage !== 'on' ? this.man : null;

@@ -26,6 +26,7 @@ import { Sights } from './sights';
 import { World } from './world';
 import { Ride } from './ride';
 import { Quest } from './quest';
+import { soundWord } from './sticks';
 import { Rules } from './rules';
 import { Street, type StreetData } from './street';
 import { placesIn, PLACES as TISWADI, type Place } from './places';
@@ -50,8 +51,9 @@ let sharp = 1, fine = 1.6, seenW = 0, seenH = 0; function size() { seenW = inner
 const LESS: [string, () => void][] = [['moving shadows drawn less often', () => { J.casts = 3; }], ['edges a little less smooth', () => edges(2)], ['no glow round bright things', () => { glow.enabled = false; }], ['full houses nearer only', () => { if (world) world.reach.chunk = 70; }], ['trees and vehicles coarser', () => { coarse = 1; }], ['no grass blades', () => grass.show(false)], ['no soft shading in corners', () => { ao.enabled = false; }], ['a little less sharp', () => { sharp = 0.85; size(); }], ['less sharp', () => { sharp = 0.72; size(); }], ['edges not smoothed', () => edges(0)], ['least sharp', () => { sharp = 0.6; size(); }]];
 let level = 0, coarse = 0, count = 0, span = 0, skip = 3; function edges(n: number) { for (const t of [comp.renderTarget1, comp.renderTarget2]) { t.samples = n; t.dispose(); } }
 function lower() { if (level < LESS.length) { console.info('less detail:', LESS[level][0]); LESS[level++][1](); } }
-/** A phone starts light; when it keeps up easily it gets these back, one at a time, and gives the last one up again if it was too much. */
-const MORE: [string, () => void, () => void][] = [['sharper', () => { fine = 2; size(); }, () => { fine = 1.6; size(); }], ['sharper still', () => { fine = 2.5; size(); }, () => { fine = 2; size(); }], ['glow round bright things', () => { glow.enabled = true; }, () => { glow.enabled = false; }], ['trees and vehicles in full', () => { coarse = 0; }, () => { coarse = 1; }]];
+/** A phone starts light; when it keeps up easily its picture gets a little sharper, and no more than that: taking all it can give made it
+ *  warm in the hand (29 Dec 2026). Given up again if it was too much. */
+const MORE: [string, () => void, () => void][] = [['sharper', () => { fine = 2; size(); }, () => { fine = 1.6; size(); }]];
 /** What a hiccup took from a phone on the way in, given back once it rides smoothly: the last steps of LESS undone. */
 const BACK = [() => { sharp = 1; size(); }, () => { sharp = 0.85; size(); }, () => edges(2), () => { sharp = 0.72; size(); }];
 let back = false, more = 0, good = 0, bad = 0, tries = 0; const START = 7;
@@ -114,6 +116,11 @@ function touchButtons() {
   const at = () => { box.style.cssText = `position:fixed;right:${innerWidth > innerHeight ? 164 : 14}px;bottom:${innerWidth > innerHeight ? '18px' : '31%'};display:flex;flex-direction:${innerWidth > innerHeight ? 'row' : 'column'};gap:10px;z-index:4`; }; at(); addEventListener('resize', at);
   const add = (t: string, f: () => void) => { const b = document.createElement('button'); b.textContent = t; b.style.cssText = css; b.onclick = f; box.append(b); return b; };
   const h = add('Horn', () => {}); h.onpointerdown = e => { h.setPointerCapture(e.pointerId); sound.press(true); }; h.onpointerup = h.onpointercancel = () => sound.press(false); add('View', () => ride?.swapView()); add('Menu', () => ride?.onMenu());
+  const s = add('Sound', () => { if (sound.state === 'running' || !sound.on) sound.toggle(); say(); }), say = () => { const w = soundWord(sound.state); if (s.textContent !== w) { s.textContent = w; s.style.background = w === 'Sound on' ? '#000a' : '#b3261e'; } }; say(); setInterval(say, 400);
+}
+/** Phones give sound only after a tap that is let go of, and riding is all holding: so one tap first, with the two sticks explained. */
+function tapToStart() {
+  const b = document.createElement('button'); b.id = 'tapStart'; b.innerHTML = '<span style="font-size:30px">Tap to start</span><span>Left thumb steers<br>Right thumb: up to go, down to brake</span>'; b.style.cssText = 'position:fixed;inset:0;z-index:8;border:0;background:#0b0f14b8;color:#fff;font:600 18px/1.5 system-ui;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;width:100%;text-align:center'; b.onclick = () => b.remove(); document.body.append(b);
 }
 function offButton() {
   const two = document.createElement('button'); two.textContent = TOUCH ? '3D view' : '3D view (G)'; two.style.cssText = 'position:fixed;left:16px;top:62px;z-index:6;font:600 15px system-ui;color:#fff;background:#000a;border:0;border-radius:10px;padding:9px 16px;cursor:pointer'; document.body.append(two);
@@ -139,4 +146,4 @@ async function start() {
   quest = new Quest(world, ride, sound, camera); scene.add(quest.holder); { const l = document.createElement('label'), d = document.createElement('div'), b = document.createElement('button'), start = () => { if (sky.now.night < 0.8) { sky.hour = 21; sky.settle(); turned = true; } quest!.begin(); }; l.textContent = 'Quests'; d.className = 'list'; d.style.gridTemplateColumns = '1fr'; b.textContent = 'Escape the drunk rent-a-car'; b.onclick = () => { menu.style.display = 'none'; b.blur(); start(); }; d.append(b); menu.querySelector('.extras')!.after(l, d); if (q.get('quest') === 'rental') startQuest = start; }
   await go(first); startQuest?.(); world.deep = 2; if (q.has('v')) { ride.bike.v = Number(q.get('v')); ride.bike.first = !q.has('behind'); } mark('streets'); renderer.setRenderTarget(rt); const made = renderer.compileAsync(scene, camera); renderer.setRenderTarget(null); await made; { const h = sky.hour, w = sky.weather, k = Object.keys(WEATHERS).find(k => WEATHERS[k] === w)!; when(21, 'monsoon'); for (let i = 0; i < 3; i++) { air(0.05); shadows(true); draw(0); } when(h, k); sky.now.wet = w.rain > 0 ? 1 : 0; air(0); shadows(true); draw(0); } mark('compiled ' + renderer.info.programs?.length);
 }
-start().then(() => { if (OVER && noRoad) { tellTown({ vg: 'ride-failed' }); return; } frame(); J.ready = true; J.ms = performance.now() - t0; if (OVER) tellTown({ vg: 'ride-ready' }); }).catch(e => { J.error = String(e?.stack ?? e); console.error(e); if (OVER) tellTown({ vg: 'ride-failed' }); });
+start().then(() => { if (OVER && noRoad) { tellTown({ vg: 'ride-failed' }); return; } frame(); if (TOUCH && live) tapToStart(); J.ready = true; J.ms = performance.now() - t0; if (OVER) tellTown({ vg: 'ride-ready' }); }).catch(e => { J.error = String(e?.stack ?? e); console.error(e); if (OVER) tellTown({ vg: 'ride-failed' }); });
