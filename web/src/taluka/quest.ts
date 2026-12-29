@@ -1,4 +1,4 @@
-// The first quest: escape the drunk rent-a-car. At night, out of nowhere, music and a long horn: a hired car all over the road. Three close
+// The first quest: escape the drunk driver. At night, out of nowhere, music and a long horn: a hired car all over the road. Three close
 // calls (on your side coming at you; past you and then hard on the brakes; out of a side road), then the police have it at the roadside.
 // It goes on, a little faster and in another order each time round, and counts the cars you got away from; one that hits you puts the count
 // back to nothing. Stand still or turn off the road for a while and it is over.

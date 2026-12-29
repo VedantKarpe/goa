@@ -127,8 +127,19 @@ let bar: HTMLElement | null = null, label: HTMLElement | null = null, tipT = 0;
 
 export function showLoader() {
   const el = document.getElementById('loading'); if (!el) return;
-  el.className = 'ld';
   el.style.background = '';
+  // pictures of the realistic ride (public/data/goa/load); ?load=drawn is the drawn beach town from before
+  if (new URLSearchParams(location.search).get('load') !== 'drawn') {
+    el.className = 'ld shots';
+    el.innerHTML = '<div id="tease"></div><div class="ld-low"><div class="ld-title">Virtual Goa</div><div id="ldLabel" class="ld-label">Fetching the map of Goa…</div><div class="ld-track"><i id="ldBar"></i></div><div id="ldTip"></div></div>';
+    bar = document.getElementById('ldBar'); label = document.getElementById('ldLabel');
+    const line = document.getElementById('ldTip')!; let n = Math.floor(Math.random() * TIPS.length);
+    const turn = () => { line.textContent = TIPS[n++ % TIPS.length][1]; };
+    turn(); tipT = window.setInterval(turn, 5000);
+    if (parent === window) { const t = document.createElement('script'); t.async = true; t.src = '/data/goa/load/tease.js'; document.head.append(t); }   // (inside the map the town loads out of sight: no pictures fetched)
+    return;
+  }
+  el.className = 'ld';
   const gang = GANG.map((g, i) => `<div>${CARICATURES[i] ? `<img src="${CARICATURES[i]}" alt="${g.name}" decoding="async">` : g.svg}</div>`).join('');
   el.innerHTML = `
     <div class="ld-sun"></div>

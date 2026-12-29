@@ -1,4 +1,4 @@
-// Drunk drivers in rent-a-cars, marked by a spinning red warning sign overhead. They weave all over the road, ignore the signals, and when the child comes near one may lock on and
+// Drunk drivers in rental cars, marked by a spinning red warning sign overhead. They weave all over the road, ignore the signals, and when the child comes near one may lock on and
 // swerve straight at them, horn blaring. Get hit and you lose: avoid them at all times.
 import { CAR_K } from '../world/lifeSize';
 import * as THREE from 'three';
@@ -47,7 +47,7 @@ export class Rentals {
       // locking on: near the child, now and then, one swerves straight at them for a few seconds
       if (r.lunge <= 0 && r.cool <= 0 && d < 60 && !hidden && this.rnd() < dt * 0.9) {
         r.lunge = 2.5 + this.rnd() * 1.5; r.cool = 8 + this.rnd() * 6;
-        this.onWarn(['Aare tight re? A rent-a-car is swerving straight at you! Move, patrao!', 'Watch out! Black plate, yellow letters: a rent-a-car, all over the road!', 'Honk honk! A rent-a-car lurches towards you. Run!'][Math.floor(this.rnd() * 3)]);
+        this.onWarn(['Aare tight re? A drunk driver is swerving straight at you! Move, patrao!', 'Watch out! Black plate, yellow letters: a drunk driver, all over the road!', 'Honk honk! A drunk driver lurches towards you. Run!'][Math.floor(this.rnd() * 3)]);
       }
       if (r.lunge > 0) {
         r.lunge -= dt;
@@ -80,7 +80,7 @@ export class Rentals {
       settle(r.obj, r.x, r.z, Math.atan2(r.hz, r.hx) - Math.sin(r.t * 2.3) * 0.06, 2.1 * CAR_K, 1.2 * CAR_K, (x, z, a) => r.lunge > 0 ? this.g.groundAt(x, z) + ROAD : this.net.topY(r.e, r.s + a, x, z, this.g), dt * 1.5);   // (and the drunk wobble)
       const sign = r.obj.getObjectByName('sign'); if (sign) { sign.position.y = 3.6 + Math.sin(r.t * 4) * 0.3; sign.rotation.y = r.t * 2; sign.scale.setScalar(r.lunge > 0 ? 1.5 : 1); }
       // an early warning the first time one comes within 100 m
-      if (!hidden && d < 100 && !this.seenNear.has(r.obj)) { this.seenNear.add(r.obj); if (r.lunge <= 0) this.onWarn('Careful, patrao! A rent-a-car is all over the road close by. Watch for the red sign!'); }
+      if (!hidden && d < 100 && !this.seenNear.has(r.obj)) { this.seenNear.add(r.obj); if (r.lunge <= 0) this.onWarn('Careful, patrao! A drunk driver is all over the road close by. Watch for the red sign!'); }
       if (!hidden && d < 4.2 && r.v > 4) hit = true;
     }
     return hit;

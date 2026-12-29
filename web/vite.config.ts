@@ -37,11 +37,11 @@ const packGround: Plugin = {
 };
 
 // base './' so the built game runs from any folder (GitHub Pages, a phone app wrapper, a plain file server)
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   base: './',
   assetsInclude: ['**/*.glbz', '**/*.binz'],
   plugins: [selfHeal, gameFiles, packModels, packGround],
-  build: { target: 'es2020', chunkSizeWarningLimit: 1500, rollupOptions: { input: ['index.html', 'tiswadi.html'] } },
+  build: { target: 'es2020', chunkSizeWarningLimit: 1500, rollupOptions: { input: mode === 'trial' ? ['index.html', 'tiswadi.html'] : ['index.html'] } },
   // keep a ||= b as it is (every es2020 browser we target has it): lowering it broke MapLibre's minified code (the map home trial)
   esbuild: { supported: { 'logical-assignment': true } },
-});
+}));

@@ -21,7 +21,7 @@ import { canopyAmount, hillWood } from './world/canopy';
 import { Player } from './entities/player'; import type { Horn } from './entities/scooters/horns';
 import { Input } from './systems/input';
 import { CameraRig } from './systems/cameraRig'; import { openView } from './systems/openView';
-import { RealRide } from './systems/realRide';
+import { RealRide, OPEN as REAL } from './systems/realRide';
 import { Movement } from './systems/movement';
 import { Hud } from './ui/hud';
 import { Minimap } from './ui/minimap';
@@ -557,8 +557,8 @@ async function start() {
   btn('bHome', () => rig.reset()); btn('bTiltD', () => rig.tiltBy(-0.12)); btn('bTiltU', () => rig.tiltBy(0.12));
   if (realRide) {   // your own scooter, wherever you stand
     const b = document.createElement('button'); b.id = 'bReal'; b.textContent = '🛵 Ride'; b.title = 'Ride a scooter, close up'; b.style.display = 'none'; document.querySelector('.act')!.prepend(b);
-    b.addEventListener('click', () => { b.blur(); if (plane.flying || traffic.riding) return; if (drive.riding) { ridden = null; const c = drive.riding; if (seat?.on) seatOff(); drive.lights(0); drive.park(); child.obj.visible = true; px = c.x; pz = c.z; child.heading = c.h; startReal(true); return; } if (!bikes.riding) { ridden = null; askRide(); } else { ridden = bikes.riding; bikes.park(px - ox, pz - oz); startReal(); } });
-    setInterval(() => { const show = !above.on && !plane.flying && !traffic.riding && bikes.riding?.kind !== 'cycle' && realRide.covers(px + RX, pz + RZ), t = bikes.riding || drive.riding ? '✨ Realistic' : '🛵 Ride'; b.style.display = show ? '' : 'none'; if (b.textContent !== t) b.textContent = t; }, 500);
+    b.addEventListener('click', () => { b.blur(); if (plane.flying || traffic.riding) return; if (drive.riding && !REAL) return; if (drive.riding) { ridden = null; const c = drive.riding; if (seat?.on) seatOff(); drive.lights(0); drive.park(); child.obj.visible = true; px = c.x; pz = c.z; child.heading = c.h; startReal(true); return; } if (!bikes.riding) { ridden = null; askRide(); } else { ridden = bikes.riding; bikes.park(px - ox, pz - oz); startReal(); } });
+    setInterval(() => { const show = !above.on && !plane.flying && !traffic.riding && bikes.riding?.kind !== 'cycle' && realRide.covers(px + RX, pz + RZ) && (REAL || !(bikes.riding || drive.riding)), t = bikes.riding || drive.riding ? '✨ Realistic' : '🛵 Ride'; b.style.display = show ? '' : 'none'; if (b.textContent !== t) b.textContent = t; }, 500);
   }
   btn('bTalk', () => { if (!plane.flying) talk(); }); btn('bLift', () => { if (!plane.flying) lift(); }); btn('bFly', fly);
   // My Goa trip: tokens on the big map, the km of each leg and the total (ui/itinerary.ts)

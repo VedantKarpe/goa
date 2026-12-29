@@ -52,20 +52,20 @@ export function townUnder(o: { map: MlMapGl; grid: Grid; root: HTMLElement; stre
     });
   };
   const HOME: TownView = { x: 8881, z: 7097, mpp: IN, tilt: 0.7, bearing: 0 };   // the middle of Panjim
-  // the loading screen, while the town is not there yet: Panjim in pictures (taken in the game), and how far along it is.
+  // the loading screen, while the town is not there yet: the story of the first quest in pictures (taken in the game; the same as public/data/goa/load/tease.js), and how far along it is.
   // The game says how far it has loaded (systems/save.ts); getting it on the screen after that is the last fifth. Between
   // two reports the bar creeps on a little, never past the next one.
   const wall = document.createElement('div'); wall.id = 'hload'; wall.setAttribute('role', 'status');
-  wall.innerHTML = '<i></i><i></i><i></i><div><b>Loading Panjim</b><p><u></u></p><span>0%</span><button type="button">Back to the map</button></div>'; root.append(wall);
-  const pics = [...wall.querySelectorAll('i')], fill = wall.querySelector('u')!, num = wall.querySelector('span')!; let far = 0, drawn = 0, wallT = 0, since = 0, away = false;
+  wall.innerHTML = '<i></i><i></i><i></i><i></i><small></small><div><b>Loading Panjim</b><p><u></u></p><span>0%</span><button type="button">Back to the map</button></div>'; root.append(wall);
+  const pics = [...wall.querySelectorAll('i')], cap = wall.querySelector('small')!, SHOTS = ['Late night on the Atal Setu, going home to Panjim', 'Headlights in your mirrors', 'Let him pass, or race him?', 'Escape the drunk driver\nComing soon'], fill = wall.querySelector('u')!, num = wall.querySelector('span')!; let far = 0, drawn = 0, wallT = 0, since = 0, away = false;
   const paint = () => {
     const roof = warmed ? 100 : ready ? 99 : Math.min(80, far + 9), to = warmed ? 100 : Math.max(far, drawn + (roof - drawn) * 0.012); drawn += (to - drawn) * (to - drawn > 1 ? 0.18 : 1);
-    fill.style.transform = `scaleX(${(drawn / 100).toFixed(4)})`; num.textContent = `${Math.floor(drawn)}%`; const k = Math.floor((performance.now() - since) / 6000) % pics.length; pics.forEach((p, n) => p.classList.toggle('on', n === k));
+    fill.style.transform = `scaleX(${(drawn / 100).toFixed(4)})`; num.textContent = `${Math.floor(drawn)}%`; const k = Math.floor((performance.now() - since) / 3600) % pics.length; const w = SHOTS[k]; if (cap.textContent !== w) { cap.textContent = w; for (const n of [k, (k + 1) % pics.length]) if (!pics[n].style.backgroundImage) pics[n].style.backgroundImage = `url(${base}data/goa/load/story-${n + 1}${innerHeight > innerWidth ? 'p' : ''}.webp)`; } pics.forEach((p, n) => p.classList.toggle('on', n === k));
   };
   wall.querySelector('button')!.addEventListener('click', () => { away = true; bank(false); map.once('moveend', () => { away = false; }); map.easeTo({ zoom: 11.6, pitch: 45, duration: 900 }); });
   /** The loading screen comes up while the town is not there yet, and opens onto it. */
   let bankT = 0;
-  const bank = (on: boolean) => { if (on === root.classList.contains('inbank')) return; root.classList.toggle('inbank', on); clearTimeout(bankT); clearInterval(wallT); if (on) { bankT = window.setTimeout(() => bank(false), 120000); since = performance.now(); pics.forEach((p, n) => { p.style.backgroundImage = `url(${base}data/goa/load/${n + 1}.webp)`; }); paint(); wallT = window.setInterval(paint, 100); } };
+  const bank = (on: boolean) => { if (on === root.classList.contains('inbank')) return; root.classList.toggle('inbank', on); clearTimeout(bankT); clearInterval(wallT); if (on) { bankT = window.setTimeout(() => bank(false), 120000); since = performance.now(); paint(); wallT = window.setInterval(paint, 100); } };
   const tell = (m: ToTown) => frame?.contentWindow?.postMessage(m, '*');
   const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
   /** The town at this view, drawn for a few frames (or `most` ms on, whatever happened). */

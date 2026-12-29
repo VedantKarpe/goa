@@ -47,6 +47,10 @@ function teach() {
   #endif`;
 }
 
+/** three throws away the small program that paints the sky's reflections each time they are made, and making it again held the ride up for as much as
+ *  half a second, crash or no crash. This one is kept. */
+THREE.MeshBasicMaterial.prototype.dispose = function (this: THREE.MeshBasicMaterial) { if (this.name !== 'PMREM.Background') THREE.Material.prototype.dispose.call(this); };
+
 export class Sky {
   /** Hours, 0 to 24. */ hour = 16.45; /** Minutes of the day for each real second; 0: the clock stands. */ pace = 0.5; weather: Weather = WEATHERS.clear; readonly now = { over: 0, grey: 0, rain: 0, haze: 1, wind: 0.3, wet: 0, night: 0, el: 34, flash: 0 }; thunder: (far: number) => void = () => {};
   readonly dir = new THREE.Vector3(); readonly sun: THREE.DirectionalLight; readonly u: Record<string, { value: any }>; private back: THREE.HemisphereLight; private k: Key; private es = new THREE.Scene(); private pm: THREE.PMREMGenerator; private env: THREE.WebGLRenderTarget; private quad: THREE.Mesh; private flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); private shown = { el: 999, az: 0, over: -1, grey: -1, t: 0 }; private bolt = 9; expose = 0.85;
