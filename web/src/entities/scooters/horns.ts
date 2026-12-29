@@ -14,6 +14,8 @@ export const HORNS: Record<string, HornVoice> = {
   fascino: { hz: 480, ring: [[1920, 6, 1], [2880, 6, 0.9], [4300, 5, 0.5]], bite: 0.62, rattle: 0.008, catch: 0.025, loud: 0.85 },
   chetak: { hz: 335, ring: [[1000, 4, 0.9], [2010, 5, 1], [2900, 4, 0.5]], bite: 0.9, rattle: 0.035, hum: [67, 0.42], catch: 0.055, loud: 0.85 },
 };
+/** How much higher than the steady horn the beeps are; how long each lasts, from one to the next, and from pair to pair, in seconds. */
+const PIK = 1.9, SHORT = 0.075, GAP = 0.135, AGAIN = 0.5;
 export class Horn {
   private wave: PeriodicWave; private live: { g: GainNode; stop: (t: number) => void } | null = null;
   /** `out`: the game's own volume, so that its sound switch rules this too. */
@@ -27,7 +29,16 @@ export class Horn {
     const { c } = this, s = c.createBufferSource(), g = c.createGain(), k = r.loud ?? 0.8; s.buffer = b; s.loop = true; s.loopStart = r.loop[0]; s.loopEnd = r.loop[1]; g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(k, at + 0.008); s.connect(g).connect(this.out); s.start(at);
     this.live = { g, stop: t => { g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(k, t); g.gain.exponentialRampToValueAtTime(0.0008, t + 0.07); s.stop(t + 0.09); } };
   }
+  /** Pik pik: two short, high beeps, and again for as long as it is held. A tap always gives both. */
   press(at = this.c.currentTime) {
+    if (this.live) return; if (this.real) return this.play(at, this.real); const { c, v } = this, hz = v.hz * PIK, g = c.createGain(), sum = c.createGain(), low = c.createBiquadFilter(); at = Math.max(at, c.currentTime) + 0.005; low.type = 'highpass'; low.frequency.value = 420;
+    const o = c.createOscillator(), o2 = c.createOscillator(), body = c.createGain(), edge = c.createGain(); o.setPeriodicWave(this.wave); o2.type = 'square'; body.gain.value = 0.2; edge.gain.value = 0.05; o.connect(body).connect(sum); o2.connect(edge).connect(sum); for (const [f0, Q, k] of v.ring) { const f = c.createBiquadFilter(), w = c.createGain(); f.type = 'bandpass'; f.frequency.value = f0 * 1.25; f.Q.value = Q; w.gain.value = k; o.connect(f).connect(w).connect(sum); }
+    g.gain.value = 0; const beep = (t: number) => { g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(v.loud * 0.9, t + 0.004); g.gain.setValueAtTime(v.loud * 0.82, t + SHORT - 0.012); g.gain.exponentialRampToValueAtTime(0.0008, t + SHORT + 0.018); for (const q of [o, o2]) { q.frequency.setValueAtTime(hz * 0.94, t); q.frequency.exponentialRampToValueAtTime(hz, t + 0.012); } };
+    for (let k = 0; k < 24; k++) for (const e of [0, GAP]) beep(at + k * AGAIN + e); sum.connect(low).connect(g).connect(this.out); for (const q of [o, o2]) { q.start(at); q.stop(at + 24 * AGAIN); }
+    const live = { g, stop: (t: number) => { const end = at + (Math.floor(Math.max(0, t - at) / AGAIN) + 1) * AGAIN - 0.05; g.gain.cancelScheduledValues(end); for (const q of [o, o2]) q.stop(end); } }; this.live = live; o.onended = () => { if (this.live === live) this.live = null; };
+  }
+  /** The long blast it used to give, kept to compare. */
+  long(at = this.c.currentTime) {
     if (this.live) return; if (this.real) return this.play(at, this.real); const { c, v } = this, o = c.createOscillator(), g = c.createGain(), sum = c.createGain(); o.setPeriodicWave(this.wave); o.frequency.setValueAtTime(v.hz * 0.93, at); o.frequency.exponentialRampToValueAtTime(v.hz * 1.004, at + v.catch); o.frequency.exponentialRampToValueAtTime(v.hz, at + v.catch * 4);
     const parts: (OscillatorNode | AudioBufferSourceNode)[] = [o], N = Math.floor(c.sampleRate * 1.7), b = c.createBuffer(1, N, c.sampleRate), d = b.getChannelData(0); let q = 0, seed = 7; for (let i = 0; i < N; i++) { seed = (seed * 16807) % 2147483647; q += ((seed / 1073741823.5 - 1) - q) * 0.012; d[i] = q * 9; }
     const shake = c.createBufferSource(); shake.buffer = b; shake.loop = true; const depth = c.createGain(); depth.gain.value = v.hz * v.rattle; shake.connect(depth).connect(o.frequency); parts.push(shake);
