@@ -39,6 +39,7 @@ export class Scooter {
   /** Ridden now? Seen from the saddle (or from behind)? */
   on = false; first = true;
   x = 0; z = 0; h = 0; v = 0; lean = 0; pitch = 0; bump = 0;
+  /** Changed by hand: 1 pulls and gives out at 38 km/h, 2 is slow from a stand and goes on to the top. 0: it does it by itself. */ gear = 0;
   private yaw = 0; private y = NaN; private t = 0; private rough = 0; private look = 0; private a = 0; private chaseH = 0; private spin = 0;
   private body = new THREE.Group(); private light: THREE.Group; private plainFace: [THREE.MeshBasicMaterial, THREE.Color][] = []; private glass: THREE.MeshBasicMaterial;
   readonly model: ScooterModel; readonly seat = new THREE.Object3D(); private readonly R: number; readonly feel: Feel; private bar = 0;
@@ -76,9 +77,10 @@ export class Scooter {
 
   /** go 0..1, brake 0..1, steer -1 (left) .. 1; `touch`: a finger steers, so the road helps it a little. */
   update(dt: number, go: number, brake: number, steer: number, touch: boolean, open: (x: number, z: number) => boolean, ground: (x: number, z: number) => number, paved: (x: number, z: number) => boolean) {
-    const { top: VMAX, go: GO, brake: BRAKE, turn, quick } = this.feel; this.t += dt; const was = this.v, q = onLine(this.x, this.z), road = paved(this.x, this.z);
+    const { top: VMAX, brake: BRAKE, turn, quick } = this.feel, low = this.gear === 1, GO = this.feel.go * (low ? 1.45 : this.gear === 2 ? 0.3 + 0.75 * Math.min(1, Math.abs(this.v) / 8) : 1); this.t += dt; const was = this.v, q = onLine(this.x, this.z), road = paved(this.x, this.z);
     if (brake > 0) { if (this.v > 0.15) this.v = Math.max(0, this.v - BRAKE * brake * dt); else this.v = Math.max(-1.4, this.v - 2 * brake * dt); }   // (stopped and still braking: pushed back with the feet)
-    else if (go > 0) this.v += GO * go * Math.max(0, 1 - this.v / (VMAX * (road ? 1 : 0.55))) * dt * (this.v < 0 ? 3 : 1);
+    else if (low && this.v > 10.8) this.v -= Math.min(this.v - 10.6, (2.6 + (this.v - 10.6) * 0.5) * dt);   // (the engine holds it back)
+    else if (go > 0) this.v += GO * go * Math.max(0, 1 - this.v / (low ? 13 : VMAX * (road ? 1 : 0.55))) * dt * (this.v < 0 ? 3 : 1);
     else this.v -= Math.sign(this.v) * Math.min(Math.abs(this.v), (0.55 + 0.035 * Math.abs(this.v)) * dt);
     if (!road && this.v > VMAX * 0.55) this.v -= 5 * dt;
     if (touch && Math.abs(steer) < 0.12 && this.v > 1.5 && q.d < HALF + 1) {   // a finger held still: along the road, and drifting back to its left side

@@ -11,10 +11,12 @@ export class Mirrors {
   constructor(private renderer: THREE.WebGLRenderer, private scene: THREE.Scene, private every = 2, w = 512) {
     this.rt = new THREE.WebGLRenderTarget(w, w / 2, { type: THREE.HalfFloatType }); this.cam = new THREE.PerspectiveCamera(32, 2, 0.3, FAR);
   }
+  /** Drawn as often as asked, however busy the game is. */ steady = false;
+  /** Metres they show. */ set far(m: number) { this.cam.far = m; this.cam.updateProjectionMatrix(); }
   get picture() { return this.rt.texture; }
   /** (x, y, z): the rider's eye; h: which way the scooter goes; `hide`: what must not be in its own mirrors. Returns whether it was drawn. */
   draw(x: number, y: number, z: number, h: number, lean: number, clip: THREE.Plane[], hide: THREE.Object3D[], dark: number, wet: number, slow = 1): boolean {
-    const t = performance.now(), dt = t - this.t; this.t = t; if (dt < 200) this.ms += (dt - this.ms) * 0.05; if (this.ms > 31) slow *= 2;   // (when the game is short of time they are drawn half as often)
+    const t = performance.now(), dt = t - this.t; this.t = t; if (dt < 200) this.ms += (dt - this.ms) * 0.05; if (this.steady) slow = 1; else if (this.ms > 31) slow *= 2;   // (when the game is short of time they are drawn half as often)
     const c = this.cam, r = this.renderer, due = this.every * slow; if (++this.n < due || (r.shadowMap.needsUpdate && this.n < due * 2)) return false; this.n = 0;   // (never in a frame that draws the shadows too: every other frame came late, and the ride felt uneven)
     if (t - this.looked > 4000) { this.looked = t; this.rest = []; const find = (o: THREE.Object3D, deep: number) => { for (const q of o.children) if (UNSEEN.has(q.name)) this.rest.push(q); else if (deep) find(q, deep - 1); }; find(this.scene, 3); }
     const ch = Math.cos(h), sh = Math.sin(h); c.position.set(x - ch * 1.2, y, z - sh * 1.2); c.up.set(0, 1, 0); c.lookAt(this.at.set(x - ch * 20, y - 1.1, z - sh * 20)); c.rotateZ(lean * 0.5); c.updateMatrixWorld();

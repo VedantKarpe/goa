@@ -18,6 +18,8 @@ export class Fall {
     this.skid = Math.min(Math.abs(lat) < 1.6 ? 0.6 : 1, this.skid + dt * (0.55 + 0.45 * Math.min(2.5, over)) * (slow > 2 ? 1.7 : 1));   // (braking in a straight line slides, but does not throw you)
     this.side = Math.sign(lat) || 1; if (this.skid < 1) return false; this.t = 0; this.still = 0; this.way = h; this.spun = 0; this.onSound('down', 1); return true;
   }
+  /** Thrown off by running into something: heading h, falling to that side. */
+  knock(h: number, side: number) { this.skid = 1; this.t = this.still = this.spun = 0; this.way = h; this.side = side; this.onSound('down', 1); }
   /** Lying and sliding: the new speed, how far round it turned, how far over it lies. Ends by itself. */
   slide(dt: number, v: number, off: boolean): { v: number; way: number; turn: number; lean: number; lift: number } {
     this.t += dt; const s = Math.max(0, Math.abs(v) - (off ? 9.5 : 8 - 2 * this.wet) * dt); if (s < 0.05) this.still += dt; const turn = this.side * Math.min(1.1, s * 0.11) * dt * (this.spun < 1 ? 1 : 0); this.spun += Math.abs(turn);
