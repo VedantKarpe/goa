@@ -131,7 +131,7 @@ export function showLoader() {
   // pictures of the realistic ride (public/data/goa/load); ?load=drawn is the drawn beach town from before
   if (new URLSearchParams(location.search).get('load') !== 'drawn') {
     el.className = 'ld shots';
-    el.innerHTML = '<div id="tease"></div><div class="ld-low"><div class="ld-title">Virtual Goa</div><div id="ldLabel" class="ld-label">Fetching the map of Goa…</div><div class="ld-track"><i id="ldBar"></i></div><div id="ldTip"></div></div>';
+    el.innerHTML = '<div id="tease"></div><div class="ld-low"><div class="ld-title">Virtual Goa</div><div id="ldLabel" class="ld-label">Fetching the map of Goa…</div><div class="ld-track"><i id="ldBar"></i></div><div id="ldTip"></div><a class="advert" href="https://www.instagram.com/goabuilder/" target="_blank" rel="noopener"><ad-h>Do you want to</ad-h><ad-l><ad-i>🏪</ad-i>advertise your business</ad-l><ad-l><ad-i>📖</ad-i>post a story or a message</ad-l><ad-l><ad-i>📍</ad-i>share a place of interest?</ad-l><ad-b>DM us at @goabuilder</ad-b><ad-f>Free</ad-f></a></div>';
     bar = document.getElementById('ldBar'); label = document.getElementById('ldLabel');
     const line = document.getElementById('ldTip')!; let n = Math.floor(Math.random() * TIPS.length);
     const turn = () => { line.textContent = TIPS[n++ % TIPS.length][1]; };

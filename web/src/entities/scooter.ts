@@ -114,7 +114,7 @@ export class Scooter {
     if (this.glass.map === back) this.glass.color.setRGB(1 - 0.58 * wet, 1 - 0.52 * wet, 1 - 0.46 * wet).multiplyScalar(1 - 0.85 * dark); else this.glass.color.setScalar(0.92);   // (the live picture has the hour and the weather in it)
     for (const [q, c0] of this.plainFace) q.color.copy(c0).multiplyScalar(1 - 0.35 * dark);
     this.look = Math.max(-1.9, Math.min(1.9, this.look + turn)); if (Math.abs(turn) < 1e-4) this.look *= Math.pow(0.12, dt);
-    const sp = Math.abs(this.v), k = sp / this.feel.top, tall = c.aspect < 0.8; this.upright(tall); this.obj.updateMatrixWorld(true);
+    const sp = Math.abs(this.v), k = sp / this.feel.top, tall = c.aspect < 0.8; this.upright(tall && this.first); this.obj.updateMatrixWorld(true);
     if (this.first) {
       const e = this.body.localToWorld(new THREE.Vector3(...this.model.d.eye).add(tall ? EYE_TALL : EYE)), h = this.h + this.look, r = this.shake(sp); c.position.copy(e); c.position.y += r * 0.008;
       // the head stays nearer upright than the scooter, turns into the bend, nods with the brakes

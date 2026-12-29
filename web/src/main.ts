@@ -34,6 +34,7 @@ import { Guide } from './ui/guide';
 import { Passport } from './ui/passport';
 import { Discover } from './ui/discover';
 import { Plane } from './entities/plane';
+import { BannerPlanes } from './entities/bannerPlanes';
 import { PhotoMode } from './ui/photo';
 import { Itinerary } from './ui/itinerary';
 import { FromAbove } from './systems/fromAbove';
@@ -433,7 +434,7 @@ async function start() {
   let walkTo: { x: number; z: number; then: () => void } | null = null;
   const bubbles = new Bubbles(), guide = new Guide();
   // the little plane: take off from anywhere, fly over Goa, land wherever there is open ground
-  const plane = new Plane(); scene.add(plane.obj, plane.pool);
+  const plane = new Plane(); scene.add(plane.obj, plane.pool); const banners = new BannerPlanes(LIGHT || matchMedia('(pointer: coarse)').matches); scene.add(banners.group);   // (the invitation, towed across the sky while you fly)
   const flyBtn = document.getElementById('bFly')!;
   const shopNames = new Set(shops.list.map(sh => sh.was));   // no business names in what the game says (places and areas only)
   const nearestPlace = (x: number, z: number) => { if (!inPiece(x, z) && nbrs) return nbrs.placeNear(x, z) || nbrs.pieceAt(x, z)?.p.name || 'here'; let best = 'here', bd = 1e9; for (const q of d.places) { if (shopNames.has(q[0])) continue; const dd = Math.hypot(q[1] * T - x, q[2] * T - z); if (dd < bd) { bd = dd; best = q[0]; } } return best; };
@@ -760,7 +761,7 @@ async function start() {
     viewBtn.textContent = '👁 View'; viewBtn.id = 'bRide'; viewBtn.style.cssText = 'position:fixed;right:12px;bottom:26px;z-index:6;display:none;font:700 14px Mukta,sans-serif;padding:9px 13px;border:0;border-radius:18px;background:rgba(20,24,34,.72);color:#fff4d8'; viewBtn.addEventListener('click', () => { viewBtn.blur(); rideView(); }); document.body.append(viewBtn);
     hornBtn.textContent = '📣 Horn'; hornBtn.id = 'bHorn'; hornBtn.style.cssText = viewBtn.style.cssText; hornBtn.style.bottom = '78px'; hornBtn.addEventListener('pointerdown', e => { e.stopPropagation(); hornBtn.setPointerCapture(e.pointerId); hornDown = true; }); for (const k of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) hornBtn.addEventListener(k, () => { hornDown = false; hornBtn.blur(); }); document.body.append(hornBtn);
   }
-  (window as unknown as { rk: unknown }).rk = { get seat() { return seat; }, eye, room, get work() { return ownWork; }, get scoot() { return scoot; }, rideOn, rideOff, jeeps, storm, kula, happenings, map, weather, clouds, birds, trawlers, rail, spray, disc, blist: blds.list, segs: roads.segs, farTrees, treeGroup, places2, nbrs, nbStats, plane, ferries, bubbles, guide, passport, get walkTo() { return walkTo; }, look, get rentals() { return rentals; }, get areaMgr() { return areaMgr; }, get cows() { return cows; }, THREE, d, g, si, bi, get signals() { return signals; }, scene, renderer, rig, child, day, get traffic() { return traffic; }, get people() { return people; }, get crowd() { return crowd; }, get quests() { return quests; }, lives, get cur() { return cur; }, get off() { return [ox, oz]; }, st, move, get drive() { return drive; }, carStep: (x: number, z: number, dx: number, dz: number) => carStep(x, z, dx, dz), get pos() { return [px, pz]; }, set pos(v: number[]) { px = v[0]; pz = v[1]; } };
+  (window as unknown as { rk: unknown }).rk = { get seat() { return seat; }, eye, room, get work() { return ownWork; }, get scoot() { return scoot; }, rideOn, rideOff, jeeps, storm, kula, happenings, map, weather, clouds, birds, trawlers, rail, spray, disc, blist: blds.list, segs: roads.segs, farTrees, treeGroup, places2, nbrs, nbStats, plane, banners, ferries, bubbles, guide, passport, get walkTo() { return walkTo; }, look, get rentals() { return rentals; }, get areaMgr() { return areaMgr; }, get cows() { return cows; }, THREE, d, g, si, bi, get signals() { return signals; }, scene, renderer, rig, child, day, get traffic() { return traffic; }, get people() { return people; }, get crowd() { return crowd; }, get quests() { return quests; }, lives, get cur() { return cur; }, get off() { return [ox, oz]; }, st, move, get drive() { return drive; }, carStep: (x: number, z: number, dx: number, dz: number) => carStep(x, z, dx, dz), get pos() { return [px, pz]; }, set pos(v: number[]) { px = v[0]; pz = v[1]; } };
   // (development only: ?audit=r0c0,r1c0,...: run the roads/buildings/ground audit on each piece in turn, results to the local receiver)
   if (import.meta.env.DEV && location.search.includes('audit=')) setTimeout(async () => {
     const list = (new URLSearchParams(location.search).get('audit') ?? '').split(',').filter(Boolean), src = localStorage.getItem('goaAuditSrc');
@@ -1070,6 +1071,7 @@ async function start() {
     ferries.update(dt); jeeps.update(dt, px, pz, day.dark);
     const ah = areaMgr.hold(), held = plane.flying ? null : ferries.hold() ?? jeeps.hold() ?? (ah && { ...ah, x: ah.x + ox, z: ah.z + oz });   // on a ride: a ferry, or in an area (a jet ski at Dona Paula)
     plane.lights(day.dark, performance.now() / 1000);   // the plane's lights at dusk and at night (off once it lands)
+    banners.update(dt, plane, day.dark, (x, z) => inPiece(x, z) ? g.groundAt(x, z) : nbrs?.groundAt(x, z) ?? 0);
     if (plane.flying) {
       const m = input.move(), w = Math.abs(m.x) > 0.12;   // flying: the stick's sideways push banks and turns, its up and down climbs and dives
       plane.climb = Math.max(-1, Math.min(1, -m.y * (Math.abs(m.y) > 0.15 ? 1 : 0) + (input.has('r') || input.btnClimb > 0 ? 1 : 0) - (input.has('f') || input.btnClimb < 0 ? 1 : 0)));
@@ -1114,7 +1116,7 @@ async function start() {
       // the scooter: W or a held finger to go, A/D or a slide to steer (entities/scooter.ts)
       const { go, stop, steer, f } = saddle();
       const n = Math.max(1, Math.ceil(dt / 0.034)); let hit = 0; for (let i = 0; i < n; i++) { scoot.update(dt / n, go, stop, steer, !!f, (x, z) => move.clear(x, z, 0.4) && !kerbed.some(k => Math.hypot(k.x - x, k.z - z) < 0.75) && !scoots.some(o => o !== scoot && Math.hypot(o.x - x, o.z - z) < 0.75), rideY, (x, z) => !!si.at(x, z)); hit = Math.max(hit, scoot.bump); }
-      if (hornDown || input.has('h')) { const a = audio(); if (!horn && a) { horn = new hornKit.Horn(a.ctx, a.out, hornKit.HORNS[scoot.kind]); } horn?.press(); } else horn?.release();
+      if (hornDown || input.has('h')) { const a = audio(); if (!horn && a) { horn = new hornKit.Horn(a.ctx, a.out, hornKit.HORNS[scoot.kind]); } horn?.magneto(); } else horn?.release();
       if (hit > 0.15) { sfx.thud(hit); shake = Math.max(shake, hit * 0.12); }
       px = scoot.x; pz = scoot.z; child.heading = scoot.h; rig.chase(scoot.h, dt);
     } else if (traffic.riding) {
