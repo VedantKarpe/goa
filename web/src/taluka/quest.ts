@@ -64,6 +64,7 @@ export class Quest {
     if (this.gone) { this.t += dt; this.drive(dt); if (!this.car) { this.gone = false; W.life.rate = 1; this.arrow.style.display = 'none'; this.sound.party(0, 0); } return; }
     if (!this.on) { if (this.night !== day) { this.night = day; this.ridden = 0; this.due = 45 + Math.random() * 70; } if (night > 0.75 && rides && this.ridden < 1e6) { this.ridden += dt; if (this.ridden > this.due) { this.ridden = 1e9; this.begin(0); } } return; }
     if (this.still > 25 && this.stage !== 'police') { this.still = 0; this.leave(); this.stage = ''; this.score(false); this.say.push('over'); return; }
+    if (this.stage === 'call' && this.ride.man.active) this.fell = true;
     this.t += dt; W.life.rate = 0.13; if ((this.thin -= dt) < 0) { this.thin = 0.1; const L = W.life.cars, C = Math.cos(b.h), S = Math.sin(b.h); if (L.length > 15) { const i = L.findIndex(c => { const u = (c.x - b.x) * C + (c.z - b.z) * S, D = Math.hypot(c.x - b.x, c.z - b.z); return !c.wild && (D > 105 || (u < -18 && D > 32)); }); if (i >= 0) L.splice(i, 1); } }   // (the roads go quiet)
     if (this.stage === 'police') { this.police(dt); return; }
     // stopped for good, or off that road: it goes its way
@@ -77,7 +78,7 @@ export class Quest {
     let kind = this.order[this.n]; if (end - p.s < 95 || at(T, p.s + 20).w < 5) return; let side: Track['sides'][number] | undefined;
     if (kind === 'side road') { side = T.sides.find(q => q.s > p.s + 42 && q.s < p.s + 150 && q.way.w >= 4.4); if (!side) { if (this.tried < 16) return; kind = 'wrong side'; } }
     if (kind === 'wrong side' && end - p.s < 120) return;
-    this.close = 1e9; this.away(); this.T = T; this.kind = kind; this.phase = 0; this.t = 0; this.done = this.struck = false; this.clear = 0; this.tried = 0; this.horn = 0; this.jam = 0;
+    this.close = 1e9; this.fell = false; this.away(); this.T = T; this.kind = kind; this.phase = 0; this.t = 0; this.done = this.struck = false; this.clear = 0; this.tried = 0; this.horn = 0; this.jam = 0;
     if (kind === 'side road') { const q = side!, w = q.way, P: number[] = [], far = 46; let i = q.i, L = 0; P.push(w.p[i], w.p[i + 1]); while (L < far) { const j = i + q.d * 2; if (j < 0 || j > w.p.length - 2) break; L += Math.hypot(w.p[j] - w.p[i], w.p[j + 1] - w.p[i + 1]); i = j; P.push(w.p[i], w.p[i + 1]); } if (L < 14) { this.T = null; this.tried = 9; return; }
       // out of it, round the corner, and away along your road
       const line: [number, number][] = []; for (let k = P.length - 2; k >= 0; k -= 2) line.push([P[k], P[k + 1]]); for (let u = q.s + 5; u < Math.min(end, q.s + 170); u += 5) { const c = at(T, u); line.push([c.x, c.z]); } let S = line; for (let r = 0; r < 3; r++) { const o: [number, number][] = [S[0]]; for (let k = 0; k + 1 < S.length; k++) { const [a, c] = [S[k], S[k + 1]]; o.push([a[0] * 0.75 + c[0] * 0.25, a[1] * 0.75 + c[1] * 0.25], [a[0] * 0.25 + c[0] * 0.75, a[1] * 0.25 + c[1] * 0.75]); } o.push(S[S.length - 1]); S = o; }
@@ -106,7 +107,7 @@ export class Quest {
     }
   }
   private again() { this.got = 0; this.score(true, -1); this.hits++; this.stage = 'gap'; this.wait = 2.5; this.say.push('hit'); }
-  private passed() { if (this.close < 30) { this.got++; this.best = Math.max(this.best, this.got); this.score(true, 1); } this.n++; this.stage = 'gap'; this.wait = this.n < 3 ? (3 + Math.random() * 2) / this.pace() : 4; this.tried = 0; this.say.push('escaped'); }
+  private passed() { if (this.fell) { this.stage = 'gap'; this.wait = 3; this.tried = 0; this.say.push('crashed'); return; } if (this.close < 30) { this.got++; this.best = Math.max(this.best, this.got); this.score(true, 1); } this.n++; this.stage = 'gap'; this.wait = this.n < 3 ? (3 + Math.random() * 2) / this.pace() : 4; this.tried = 0; this.say.push('escaped'); }
   /** How much quicker it all is this time round. */ private pace() { return Math.min(1.35, 1 + this.round * 0.07); }
   /** The police have that one; there is another. */ private more() { this.away(); this.post.visible = false; this.check = null; this.W.life.extra.length = 0; this.W.life.cars = this.W.life.cars.filter(c => !c.wild); this.sound.party(0, 0); this.round++; this.n = this.tried = this.told = 0; this.order.sort(() => Math.random() - 0.5); this.stage = 'gap'; this.wait = 5; this.say.push('round ' + (this.round + 1)); }
   private leave() { this.gone = true; this.done = true; } private gone = false;
@@ -130,11 +131,13 @@ export class Quest {
     c.x = X; c.z = Z; c.h = H; c.y = W.floor(c.x, c.z, c.y, 0, true) ?? W.land.h(c.x, c.z) + 0.02; { const C = Math.cos(c.h) * 1.3, S = Math.sin(c.h) * 1.3, f = W.floor(c.x + C, c.z + S, c.y, 0, true), g = W.floor(c.x - C, c.z - S, c.y, 0, true); if (f !== null && g !== null) c.lean = (f - g) / 2.6; } c.far += Math.min(0.13, Math.hypot(c.x - x0, c.z - z0)); c.brake = this.v < c.v - 1.2 * dt ? 0.3 : c.brake - dt; c.v = this.v; this.plates.position.set(c.x, c.y, c.z); this.plates.rotation.set(0, -c.h, c.lean ?? 0, 'YXZ');
     const D = Math.hypot(c.x - b.x, c.z - b.z); if (this.stage === 'call') this.close = Math.min(this.close, D); this.sound.party(clamp(1.15 - D / 75, 0, 1), D < 90 ? this.sound.side(c.x, c.z) : 0); this.point(c, D); if (this.stage !== 'call' && D > 130) this.away();
   }
-  private jam = 0;
+  private jam = 0; /** You came off in this close call, whoever did it: it does not count as got away from, and comes again. */ private fell = false;
   /** Stuck behind something: that call begins again, once you are not looking at it. */
   private held(b: { x: number; z: number; h: number }) { const c = this.car!, D = Math.hypot(c.x - b.x, c.z - b.z); if (this.stage === 'call' && !this.struck && this.jam > 4 && (D > 45 || (c.x - b.x) * Math.cos(b.h) + (c.z - b.z) * Math.sin(b.h) < -6)) { this.jam = 0; this.away(); this.stage = 'gap'; this.wait = 2; this.say.push('stuck'); } }
+  /** Where on the screen the arrow may go (left, right, top, bottom): on a touch screen the part with no map, bubble, button or joystick. */
+  private clearing(): [number, number, number, number] { const w = innerWidth, h = innerHeight; if (!matchMedia('(pointer: coarse)').matches) { const R = Math.min(w / 2 - 46, 330), H = Math.min(h / 2 - 90, 230); return [w / 2 - R, w / 2 + R, h / 2 - H, h / 2 + H]; } return h > w ? [32, w - 98, Math.min(330, h * 0.42), h - 268] : [218, w - 196, 128, h - 88]; }
   /** A small arrow at the edge of the picture while it is near and out of view. */
-  private point(c: Ride1, D: number) { const a = this.arrow, w = Math.atan2(c.z - (this.cam.position.z + this.W.oz), c.x - (this.cam.position.x + this.W.ox)) - this.ride.bike.h, r = wrap(w), fov = Math.atan(Math.tan(this.cam.fov * Math.PI / 360) * this.cam.aspect), hid = Math.abs(r) > fov * 0.95; if (this.stage !== 'call' || !hid || D > 65 || this.done) { a.style.display = 'none'; return; } const X = Math.sin(r), Y = Math.cos(r), R = Math.min(innerWidth / 2 - 46, 330), H = Math.min(innerHeight / 2 - 90, 230); a.style.display = 'block'; a.style.left = `${innerWidth / 2 + X * R - 15}px`; a.style.top = `${innerHeight / 2 - Y * H - 15}px`; a.style.transform = `rotate(${r - Math.PI / 2}rad) scale(${0.8 + 0.25 * Math.sin(this.t * 9) + clamp(1 - D / 60, 0, 0.6)})`; }
+  private point(c: Ride1, D: number) { const a = this.arrow, w = Math.atan2(c.z - (this.cam.position.z + this.W.oz), c.x - (this.cam.position.x + this.W.ox)) - this.ride.bike.h, r = wrap(w), fov = Math.atan(Math.tan(this.cam.fov * Math.PI / 360) * this.cam.aspect), hid = Math.abs(r) > fov * 0.95; if (this.stage !== 'call' || !hid || D > 65 || this.done) { a.style.display = 'none'; return; } const X = Math.sin(r), Y = Math.cos(r), [x0, x1, y0, y1] = this.clearing(); a.style.display = 'block'; a.style.left = `${(x0 + x1) / 2 + X * (x1 - x0) / 2 - 15}px`; a.style.top = `${(y0 + y1) / 2 - Y * (y1 - y0) / 2 - 15}px`; a.style.transform = `rotate(${r - Math.PI / 2}rad) scale(${0.8 + 0.25 * Math.sin(this.t * 9) + clamp(1 - D / 60, 0, 0.6)})`; }
 
   /** Ahead on your road, on your side of it: barriers, a police car, and the hired car with an officer at its window. */
   private checkpoint(T: Track, s0: number) {

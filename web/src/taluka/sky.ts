@@ -6,8 +6,8 @@ import { HOURS, SKY as FAIR } from '../june/light';
 const C = (r: number, g: number, b: number) => new THREE.Color(r, g, b), D = Math.PI / 180;
 /** [0] air far off, [1] air towards the sun, [2] where the sun (or moon) is, [3] wet, night, rain, [4] seconds, lightning, spare, [5] sunlight thrown back by road and walls. */
 export const AIR = new Float32Array(18);
-/** Twelve lamps (x, y, z in the scene, strength), then your headlamp: where it is and how strong, and which way it points. */
-export const LAMPS = new Float32Array(56);
+/** Twelve lamps (x, y, z in the scene, strength), then two beams, yours and that of the car that is after you (quest.ts): where each is and how strong, then which way each points. */
+export const LAMPS = new Float32Array(64);
 export const SKY = 'uniform float uOver, uDrift;\n' + FAIR.replace('float cover(vec2 p) {', 'float cover(vec2 p) { p += uDrift * vec2(0.9, 0.35);').replace('smoothstep(0.585, 0.75,', 'smoothstep(0.585 - uOver * 0.34, 0.75 - uOver * 0.22,');
 interface Key { el: number; sun: THREE.Color; power: number; top: THREE.Color; low: THREE.Color; warm: THREE.Color; fill: number; expose: number; haze: number; cloud: THREE.Color; shade: THREE.Color; back: number }
 const K = (h: string, back = 1.15): Key => ({ ...HOURS[h], back });
@@ -31,7 +31,7 @@ const point = (el: number, az: number, o: THREE.Vector3) => o.set(Math.sin(az * 
 function teach() {
   const S = THREE.ShaderChunk as Record<string, string>; for (const k of ['standard', 'physical', 'lambert', 'phong', 'basic'] as const) Object.assign(THREE.ShaderLib[k].uniforms, { uAir: { value: AIR }, uLamps: { value: LAMPS } });
   S.fog_pars_vertex = '#ifdef USE_FOG\nvarying float vFogDepth; varying vec3 vFogV;\n#endif'; S.fog_vertex = '#ifdef USE_FOG\nvFogDepth = length(mvPosition.xyz); vFogV = mvPosition.xyz;\n#endif';
-  S.fog_pars_fragment = '#ifdef USE_FOG\nuniform vec3 fogColor; varying float vFogDepth; varying vec3 vFogV; uniform float fogDensity; uniform vec3 uAir[6]; uniform vec4 uLamps[14];\n#endif';
+  S.fog_pars_fragment = '#ifdef USE_FOG\nuniform vec3 fogColor; varying float vFogDepth; varying vec3 vFogV; uniform float fogDensity; uniform vec3 uAir[6]; uniform vec4 uLamps[16];\n#endif';
   S.fog_fragment = `#ifdef USE_FOG
     { vec3 fD = normalize((vec4(vFogV, 0.0) * viewMatrix).xyz); float fS = max(dot(fD, uAir[2]), 0.0), fF = 1.0 - exp(-fogDensity * length(vFogV)); vec3 fC = mix(uAir[0], uAir[1], 0.18 + 0.5 * pow(fS, 3.0)) + uAir[1] * 0.35 * pow(fS, 24.0); gl_FragColor.rgb = mix(gl_FragColor.rgb, fC, fF); if (!(dot(gl_FragColor.rgb, vec3(1.0)) < 6.0e4)) gl_FragColor.rgb = fC; }
   #endif`;
@@ -40,9 +40,9 @@ function teach() {
   S.lights_fragment_end += `\n#if defined(STANDARD) && defined(USE_FOG)
   { vec3 bN = (vec4(normal, 0.0) * viewMatrix).xyz; float away = 0.5 - 0.5 * dot(bN.xz, normalize(uAir[2].xz + 1.0e-5)); reflectedLight.indirectDiffuse += uAir[5] * (0.35 + 0.65 * away) * (1.0 - 0.6 * max(bN.y, 0.0)) * BRDF_Lambert(material.diffuseColor); }
   if (uAir[3].y > 0.02) { vec3 lP = (vec4(vFogV, 0.0) * viewMatrix).xyz + cameraPosition, lN = (vec4(normal, 0.0) * viewMatrix).xyz, lV = normalize(cameraPosition - lP), sum = vec3(0.0), gl = vec3(0.0); float al = max(material.roughness * material.roughness, 0.03); al *= al;
-    for (int i = 0; i < 13; i++) { if (uLamps[i].w <= 0.0) continue; vec3 l = uLamps[i].xyz - lP; float q = dot(l, l); if (q > (i == 12 ? 4900.0 : 1900.0)) continue; l *= inversesqrt(q); float e; vec3 col;
-      if (i == 12) { float c = dot(-l, uLamps[13].xyz); e = uLamps[i].w * (smoothstep(0.88, 0.99, c) + 0.1 * smoothstep(0.4, 0.95, c)) * pow(1.0 - q / 4900.0, 2.0) / (q * 0.35 + 45.0); col = vec3(1.0, 0.86, 0.62); } else { bool na = uLamps[i].w > 700.0; e = (na ? uLamps[i].w - 1000.0 : uLamps[i].w) * smoothstep(0.03, 0.42, l.y) * pow(1.0 - q / 1900.0, 2.0) / (q * 0.45 + 36.0); col = na ? vec3(1.0, 0.5, 0.13) : vec3(1.0, 0.87, 0.68); }
-      float n = max(dot(lN, l), 0.0); sum += col * e * (n * 0.92 + 0.08); vec3 h = normalize(l + lV); float nh = max(dot(lN, h), 0.0), d = nh * nh * (al - 1.0) + 1.0; gl += col * e * n * min(al / (3.14159 * d * d) * 0.25 * (0.04 + 0.96 * pow(1.0 - max(dot(h, lV), 0.0), 5.0)), 6.0); }
+    for (int i = 0; i < 14; i++) { if (uLamps[i].w <= 0.0) continue; vec3 l = uLamps[i].xyz - lP; float q = dot(l, l); if (q > (i >= 12 ? 4900.0 : 1900.0)) continue; l *= inversesqrt(q); float e; vec3 col;
+      if (i >= 12) { float c = dot(-l, uLamps[i + 2].xyz); e = uLamps[i].w * (smoothstep(0.88, 0.99, c) + 0.1 * smoothstep(0.4, 0.95, c)) * pow(1.0 - q / 4900.0, 2.0) / (q * 0.35 + 45.0); col = vec3(1.0, 0.86, 0.62); } else { bool na = uLamps[i].w > 700.0; e = (na ? uLamps[i].w - 1000.0 : uLamps[i].w) * smoothstep(0.03, 0.42, l.y) * pow(1.0 - q / 1900.0, 2.0) / (q * 0.45 + 36.0); col = na ? vec3(1.0, 0.5, 0.13) : vec3(1.0, 0.87, 0.68); }
+      float n = max(dot(lN, l), 0.0); sum += col * e * (i == 13 ? n * 0.5 + 0.3 : n * 0.92 + 0.08); vec3 h = normalize(l + lV); float nh = max(dot(lN, h), 0.0), d = nh * nh * (al - 1.0) + 1.0; gl += col * e * n * min(al / (3.14159 * d * d) * 0.25 * (0.04 + 0.96 * pow(1.0 - max(dot(h, lV), 0.0), 5.0)), 6.0); }
     reflectedLight.directDiffuse += sum * uAir[3].y * BRDF_Lambert(material.diffuseColor); reflectedLight.directSpecular += gl * uAir[3].y; }
   #endif`;
 }
