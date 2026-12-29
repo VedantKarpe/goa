@@ -1,11 +1,11 @@
-// The two joysticks on a touch screen: the left thumb steers, the right one sets the speed (up to go, how far up is how fast; down to
-// brake). They stay where they are drawn, so a thumb always knows where the middle is.
+// The two joysticks on a touch screen: the right thumb steers (most people's better hand), the left one sets the speed (up to go, how far
+// up is how fast; down to brake). They stay where they are drawn, so a thumb always knows where the middle is.
 import { isSoundOn } from '../systems/sfx';
 
 const R = 62, REACH = 42;   // half a stick's size, and how far its knob goes, in pixels
 const CSS = `.stick{position:fixed;bottom:18px;width:${R * 2}px;height:${R * 2}px;box-sizing:border-box;border-radius:50%;background:#0d1218a6;border:2px solid #ffffff80;z-index:4;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;color:#fff;font:700 12px system-ui}
 .stick::before{content:'';position:absolute;inset:-18px}.stick b{position:absolute;left:50%;top:50%;width:54px;height:54px;margin:-27px;border-radius:50%;background:#fff;box-shadow:0 2px 8px #0009;opacity:.9;pointer-events:none}.stick.held b{background:#f2c230;opacity:1}
-.stick i{position:absolute;font-style:normal;pointer-events:none;text-shadow:0 1px 3px #000}#steer{left:18px}#speed{right:18px}#steer i{top:50%;transform:translateY(-50%);font-size:17px}#speed i{left:0;right:0;text-align:center}
+.stick i{position:absolute;font-style:normal;pointer-events:none;text-shadow:0 1px 3px #000}#steer{right:18px}#speed{left:18px}#steer i{top:50%;transform:translateY(-50%);font-size:17px}#speed i{left:0;right:0;text-align:center}
 @media (pointer:coarse){#rideDial{bottom:${R * 2 + 30}px!important}#rideSign{bottom:${R * 2 + 72}px!important}#rideSlip{bottom:${R * 2 + 130}px!important}}
 @media (pointer:coarse) and (orientation:landscape){#rideNote{top:112px!important;font-size:18px!important}#rideSlip{left:170px!important;bottom:70px!important}}`;
 

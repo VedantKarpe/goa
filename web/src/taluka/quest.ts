@@ -47,7 +47,7 @@ export class Quest {
   /** The road ahead of a place, for the test rides. */ line(x: number, z: number, h: number, far: number) { return along(this.W, x, z, h, far); } static where = where; static at = at;
   get on() { return this.stage !== ''; }
   /** Now, by hand (the menu). */
-  begin(soon = 3.5) { this.stop(); this.round = 0; this.got = 0; this.order = [...CALLS]; this.score(true); this.told = 0; this.gone = false; this.stage = 'quiet'; this.wait = soon; this.n = this.hits = 0; this.say = []; }
+  begin(soon = 3.5) {void this.sound.learn(); this.stop(); this.round = 0; this.got = 0; this.order = [...CALLS]; this.score(true); this.told = 0; this.gone = false; this.stage = 'quiet'; this.wait = soon; this.n = this.hits = 0; this.say = []; }
   stop() { this.gone = false; this.away(); this.stage = ''; this.post.visible = false; this.check = null; this.W.life.extra.length = 0; this.W.life.cars = this.W.life.cars.filter(c => !c.wild); this.bubbles.clear(); this.arrow.style.display = 'none'; this.sound.party(0, 0); this.W.life.rate = 1; this.score(false); }
   /** Cars avoided so far, and the most since you came. */ got = 0; best = 0; private round = 0; private order: Call[] = [...CALLS]; private close = 1e9; private board = document.createElement('div'); private hide = 0;
   private score(on: boolean, bump = 0) {
@@ -129,7 +129,7 @@ export class Quest {
     // solid: not into another; into you only as hard as it is (ride.ts does the rest)
     for (const e of W.life.cars) { if (e === c || Math.abs(e.x - q.x) + Math.abs(e.z - q.z) > 16 || Math.abs(e.y - c.y) > 3) continue; const d = deep(X, Z, H, e, e.x, e.z, 0.06); if (d <= 0 || d <= deep(c.x, c.z, c.h, e, e.x, e.z, 0.06) - 0.002) continue; this.s = s0; this.off = o0; this.v = c.v = 0; c.brake = 0.3; this.jam += dt; this.held(b); return; } this.jam = Math.max(0, this.jam - dt * 0.5);
     c.x = X; c.z = Z; c.h = H; c.y = W.floor(c.x, c.z, c.y, 0, true) ?? W.land.h(c.x, c.z) + 0.02; { const C = Math.cos(c.h) * 1.3, S = Math.sin(c.h) * 1.3, f = W.floor(c.x + C, c.z + S, c.y, 0, true), g = W.floor(c.x - C, c.z - S, c.y, 0, true); if (f !== null && g !== null) c.lean = (f - g) / 2.6; } c.far += Math.min(0.13, Math.hypot(c.x - x0, c.z - z0)); c.brake = this.v < c.v - 1.2 * dt ? 0.3 : c.brake - dt; c.v = this.v; this.plates.position.set(c.x, c.y, c.z); this.plates.rotation.set(0, -c.h, c.lean ?? 0, 'YXZ');
-    const D = Math.hypot(c.x - b.x, c.z - b.z); if (this.stage === 'call') this.close = Math.min(this.close, D); this.sound.party(clamp(1.15 - D / 75, 0, 1), D < 90 ? this.sound.side(c.x, c.z) : 0); this.point(c, D); if (this.stage !== 'call' && D > 130) this.away();
+    const D = Math.hypot(c.x - b.x, c.z - b.z); if (this.stage === 'call') this.close = Math.min(this.close, D); this.sound.party(this.stage === 'call' && !this.done ? clamp(1.2 - D / 95, 0.3, 1) : clamp(1.05 - D / 75, 0, 1), D < 110 ? this.sound.side(c.x, c.z) : 0); this.point(c, D); if (this.stage !== 'call' && D > 130) this.away();
   }
   private jam = 0; /** You came off in this close call, whoever did it: it does not count as got away from, and comes again. */ private fell = false;
   /** Stuck behind something: that call begins again, once you are not looking at it. */

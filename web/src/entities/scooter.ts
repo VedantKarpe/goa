@@ -83,20 +83,22 @@ export class Scooter {
     else if (go > 0) this.v += GO * go * Math.max(0, 1 - this.v / (low ? 13 : VMAX * (road ? 1 : 0.55))) * dt * (this.v < 0 ? 3 : 1);
     else this.v -= Math.sign(this.v) * Math.min(Math.abs(this.v), (0.55 + 0.035 * Math.abs(this.v)) * dt);
     if (!road && this.v > VMAX * 0.55) this.v -= 5 * dt;
-    if (touch && Math.abs(steer) < 0.12 && this.v > 1.5 && q.d < HALF + 1) {   // a finger held still: along the road, and drifting back to its left side
+    if (touch && !this.gear && Math.abs(steer) < 0.12 && this.v > 1.5 && q.d < HALF + 1) {   // a finger held still: along the road, and drifting back to its left side
       const along = Math.cos(this.h) * q.dx + Math.sin(this.h) * q.dz, d = along >= 0 ? 1 : -1, dx = q.dx * d, dz = q.dz * d, off = (this.x - q.x) * dz - (this.z - q.z) * dx, want = Math.atan2(dz, dx) - Math.max(-0.22, Math.min(0.22, (2.2 - off) * 0.1));
       steer = Math.abs(along) > 0.6 ? Math.max(-0.35, Math.min(0.35, Math.atan2(Math.sin(want - this.h), Math.cos(want - this.h)) * 1.6)) : steer;
     }
     // the bars: a key is all or nothing, so they go over in a sixth of a second (a little more, at speed) and come back sooner; a finger's slide is followed at once
-    const sp = Math.abs(this.v), turnIn = touch ? 12 : Math.abs(steer) > Math.abs(this.bar) && steer * this.bar >= 0 ? 6.5 - Math.min(2, sp * 0.16) : 9; this.bar += Math.max(-turnIn * dt, Math.min(turnIn * dt, steer - this.bar)); steer = this.bar;
-    const rate = steer * turn * Math.min(sp * 0.42, 4.6 / Math.max(sp, 1)) * Math.sign(this.v || 1); this.yaw += (rate - this.yaw) * Math.min(1, dt * quick); this.h += this.yaw * dt;
+    const real = this.gear > 0, sp = Math.abs(this.v), turnIn = touch ? 12 : real ? (Math.abs(steer) > Math.abs(this.bar) && steer * this.bar >= 0 ? 4.6 : 8) : Math.abs(steer) > Math.abs(this.bar) && steer * this.bar >= 0 ? 6.5 - Math.min(2, sp * 0.16) : 9; this.bar += Math.max(-turnIn * dt, Math.min(turnIn * dt, steer - this.bar)); steer = this.bar;
+    // (the realistic ride: it comes round harder at town speeds and less so when fast, one easing into the other, and answers in half the time)
+    const slow = sp * 0.44, fast = (5.7 - 0.17 * Math.max(0, sp - 9)) / Math.max(sp, 0.5), most = real ? slow * fast / Math.hypot(slow, fast) * Math.min(turn, 1.05) : turn * Math.min(sp * 0.42, 4.6 / Math.max(sp, 1));
+    const rate = steer * (real ? most * (0.55 + 0.45 * Math.abs(steer)) : most) * Math.sign(this.v || 1); this.yaw += (rate - this.yaw) * Math.min(1, dt * quick * (real ? 1.9 : 1)); this.h += this.yaw * dt;
     const step = this.v * dt, nx = this.x + Math.cos(this.h) * step, nz = this.z + Math.sin(this.h) * step; this.bump = 0;
     const nose = Math.sign(this.v || 1) * 0.8, ok = (x: number, z: number) => open(x, z) && open(x + Math.cos(this.h) * nose, z + Math.sin(this.h) * nose);
     if (ok(nx, nz) || !ok(this.x, this.z)) { this.x = nx; this.z = nz; }
     else { let slid = false; for (const a of [0.3, -0.3, 0.6, -0.6]) { const X = this.x + Math.cos(this.h + a) * step * 0.7, Z = this.z + Math.sin(this.h + a) * step * 0.7; if (open(X, Z)) { this.x = X; this.z = Z; this.h += a * 0.12; slid = true; break; } } if (sp > 2) this.bump = sp / VMAX; this.v *= slid ? 0.86 : -0.12; }
     // the body's answer: lean, dip and squat, shiver
     const acc = dt > 0 ? (this.v - was) / dt : 0; this.a += (Math.max(-9, Math.min(6, acc)) - this.a) * Math.min(1, dt * 7);
-    this.lean += (Math.atan(this.v * this.yaw / 9.8) * (0.3 + 0.7 * Math.min(1, sp / 7.5)) - this.lean) * Math.min(1, dt * 7); this.pitch = this.a * 0.0085;
+    this.lean += (Math.atan(this.v * this.yaw / 9.8) * (0.3 + 0.7 * Math.min(1, sp / 7.5)) - this.lean) * Math.min(1, dt * (real ? 9 : 7)); this.pitch = this.a * 0.0085;
     this.rough += ((road ? 0.35 : 1) - this.rough) * Math.min(1, dt * 6);
     this.model.turn(-Math.max(-0.5, Math.min(0.5, steer * 0.42 / (1 + sp * 0.28))));
     const gy = ground(this.x, this.z); this.y = Number.isFinite(this.y) && Math.abs(gy - this.y) < 2 ? this.y + (gy - this.y) * Math.min(1, dt * 14) : gy; this.spin += step / (this.R * S); this.pose(sp);

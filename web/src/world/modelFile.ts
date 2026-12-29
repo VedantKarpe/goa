@@ -6,7 +6,7 @@ const PACKED = !import.meta.env.DEV && typeof DecompressionStream !== 'undefined
 export const modelFile = (name: string) => `models/${name}.${PACKED ? 'glbz' : 'glb'}`;
 
 const starts = (b: ArrayBuffer, ...m: number[]) => { const a = new Uint8Array(b, 0, Math.min(4, b.byteLength)); return m.every((v, i) => a[i] === v); };
-const get = async (url: string) => { const r = await fetch(url); if (!r.ok) throw new Error(`${r.status} ${url}`); return r.arrayBuffer(); };
+const get = async (url: string) => { let r = await fetch(url); if (/text\/html/.test(r.headers.get('content-type') ?? '')) r = await fetch(url, { cache: 'reload' }); if (!r.ok) throw new Error(`${r.status} ${url}`); return r.arrayBuffer(); };
 /** A model's bytes, unpacked. If the packed copy is missing or damaged (a missing file can come back as the start page), the plain one. */
 export async function modelBytes(name: string): Promise<ArrayBuffer> {
   const base = import.meta.env.BASE_URL;

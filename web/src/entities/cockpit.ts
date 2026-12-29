@@ -84,9 +84,9 @@ export class Cockpit {
     hold(this.stems[0], [p.inside[0] + 0.02, p.inside[1] + 0.046, p.inside[2]], [this.roof[0], this.roof[1], p.inside[2]]); hold(this.stems[1], [p.right[0] + 0.03, p.right[1], p.right[2]], this.sill);
   }
   /** The two mirrors of an upright phone, alike, at the screen's left and right edges and just over the dashboard. They keep to the screen, whichever way you turn. */
-  blocks(c: THREE.PerspectiveCamera) {
+  blocks(c: THREE.PerspectiveCamera, up = 0) {
     if (!this.tall) return; c.updateMatrixWorld(true); this.obj.updateWorldMatrix(true, false); const D = 0.5, half = D * Math.tan(c.fov * Math.PI / 360), wide = half * c.aspect, k = wide * 0.62 / 0.192, inv = this.obj.matrixWorld.clone().invert().multiply(c.matrixWorld);
-    const y = -half * 0.27 + 0.0675 * k, turn = new THREE.Matrix4().makeRotationY(Math.PI / 2);   // (the dashboard's far edge is a little over a quarter of the way down from the middle)
+    const y = -half * (0.27 - up) + 0.0675 * k, turn = new THREE.Matrix4().makeRotationY(Math.PI / 2);   // (the dashboard's far edge is a little over a quarter of the way down from the middle)
     for (const [g, s] of [[this.right, 1], [this.left, -1]] as [THREE.Group, number][]) { new THREE.Matrix4().makeTranslation(s * (wide - 0.1 * k), y, -D).multiply(turn).premultiply(inv).decompose(g.position, g.quaternion, g.scale); g.scale.setScalar(k); }
   }
   /** The wheel: `a` radians, + to the right. */

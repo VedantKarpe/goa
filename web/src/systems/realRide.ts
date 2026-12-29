@@ -4,9 +4,9 @@
 import { hushSound } from './sfx';
 import { areaAt } from '../taluka/areas';
 
-export interface Spot { x: number; z: number; h: number; min: number }
+export interface Spot { x: number; z: number; h: number; min: number; /** in the car, not on the scooter */ car?: boolean }
 /** What the ride says to the town. */
-export type FromRide = { vg: 'ride-ready' } | { vg: 'ride-off'; x: number; z: number; h: number; min: number; riding: boolean } | { vg: 'ride-failed' };
+export type FromRide = { vg: 'ride-ready' } | { vg: 'ride-off'; x: number; z: number; h: number; min: number; riding: boolean; car?: boolean } | { vg: 'ride-failed' };
 
 const css = `#realRide{position:fixed;inset:0;z-index:60;background:#1d2126;opacity:0;transition:opacity .35s}#realRide.on{opacity:1}#realRide iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
 #realRide p{position:absolute;inset:0;margin:0;display:grid;place-content:center;justify-items:center;gap:16px;color:#fff;font:600 22px system-ui;background:#1d2126;transition:opacity .5s}#realRide.up p{opacity:0;pointer-events:none}
@@ -24,7 +24,7 @@ export class RealRide {
       const f = this.box?.querySelector('iframe'); const m = e.data as FromRide | { vg?: string };
       if (f && e.source === f.contentWindow && e.origin === location.origin) {
         if (m.vg === 'ride-ready') { this.box!.classList.add('up'); f.contentWindow!.focus(); }
-        else if (m.vg === 'ride-off') { const o = m as Spot & { riding: boolean }; this.close(); this.back({ x: o.x, z: o.z, h: o.h, min: o.min }, o.riding); }
+        else if (m.vg === 'ride-off') { const o = m as Spot & { riding: boolean }; this.close(); this.back({ x: o.x, z: o.z, h: o.h, min: o.min, car: o.car }, o.riding); }
         else if (m.vg === 'ride-failed') { this.close(); this.failed(); }
       } else if (this.on && parent !== window && e.source === parent && m?.vg === 'back') this.close();   // (the map asks for the screen)
     });
@@ -32,19 +32,19 @@ export class RealRide {
   /** Is this spot (the home map's metres) on the map ridden? */
   covers(x: number, z: number): boolean { return !!areaAt(x, z); }
   /** On the scooter: which way to ride? */
-  ask(real: () => void, stay: () => void) {
+  ask(real: () => void, drive: () => void, stay: () => void) {
     styles(); document.getElementById('rideAsk')?.remove(); const b = document.createElement('div'); b.id = 'rideAsk'; b.setAttribute('role', 'dialog'); b.setAttribute('aria-label', 'How do you want to ride?');
-    b.innerHTML = '<div>How do you want to ride, patrao?<button type="button"><span>✨ Realistic <b>Beta</b></span><small>Close up, from the saddle. Takes a little while to load. Still being made, so some things will look odd.</small></button><button type="button">🛵 Stay in 3D<small>Ride in the town you see now.</small></button></div>';
-    const [r, d] = b.querySelectorAll('button'), key = (e: KeyboardEvent) => { if (e.key === 'Escape') done(); e.stopPropagation(); }, done = (f?: () => void) => { b.remove(); removeEventListener('keydown', key, true); f?.(); };
-    r.onclick = () => done(real); d.onclick = () => done(stay); b.addEventListener('click', e => { if (e.target === b) done(); }); addEventListener('keydown', key, true); document.body.append(b); r.focus({ preventScroll: true });
+    b.innerHTML = '<div>How do you want to ride, patrao?<button type="button"><span>✨ Realistic <b>Beta</b></span><small>Close up, from the saddle. Takes a little while to load. Still being made, so some things will look odd.</small></button><button type="button"><span>🚗 Realistic, in a car <b>Beta</b></span><small>The same roads from behind the wheel.</small></button><button type="button">🛵 Stay in 3D<small>Ride in the town you see now.</small></button></div>';
+    const [r, c, d] = b.querySelectorAll('button'), key = (e: KeyboardEvent) => { if (e.key === 'Escape') done(); e.stopPropagation(); }, done = (f?: () => void) => { b.remove(); removeEventListener('keydown', key, true); f?.(); };
+    r.onclick = () => done(real); c.onclick = () => done(drive); d.onclick = () => done(stay); b.addEventListener('click', e => { if (e.target === b) done(); }); addEventListener('keydown', key, true); document.body.append(b); r.focus({ preventScroll: true });
   }
   open(s: Spot, weather: string) {
     if (this.on) return; this.on = true; hushSound(true);
     styles();
-    const b = this.box = document.createElement('div'); b.id = 'realRide'; b.innerHTML = '<p><span role="status">Getting the scooter out, patrao…</span><button type="button">Stay here</button></p>';
+    const b = this.box = document.createElement('div'); b.id = 'realRide'; b.innerHTML = `<p><span role="status">Getting the ${s.car ? 'car' : 'scooter'} out, patrao…</span><button type="button">Stay here</button></p>`;
     b.querySelector('button')!.onclick = () => this.close();
     const f = document.createElement('iframe'), u = new URL('tiswadi.html', document.baseURI); f.title = 'Riding in Goa'; f.allow = 'autoplay; fullscreen';
-    for (const [k, v] of Object.entries({ x: s.x.toFixed(1), z: s.z.toFixed(1), face: s.h.toFixed(3), hour: (s.min / 60 % 24).toFixed(2), weather, over: '1' })) u.searchParams.set(k, v);
+    for (const [k, v] of Object.entries({ x: s.x.toFixed(1), z: s.z.toFixed(1), face: s.h.toFixed(3), hour: (s.min / 60 % 24).toFixed(2), weather, over: '1', ...(s.car ? { by: 'car' } : {}) })) u.searchParams.set(k, v);
     b.prepend(f); document.body.append(b); void f.offsetHeight; f.src = u.href; requestAnimationFrame(() => b.classList.add('on')); this.rest(true);   // (its size settled before the page in it asks)
   }
   close() {

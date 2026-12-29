@@ -14,6 +14,16 @@ const gameFiles: Plugin = {
   } },
 };
 
+/** A browser that asked for a file in the minute an update went out may have been given a web page instead, and told to keep it for a year: the game
+ *  then never starts again there. When one of the game's files fails, every one of them is looked at, the wrong ones are fetched afresh, and the page
+ *  opens again: once in two minutes at the most. It has to work when nothing else does, so it stands in the page itself. */
+const HEAL = `(function(){var busy=0;function heal(){var k='vg-heal',n=Date.now();try{if(n-(+sessionStorage.getItem(k)||0)<12e4)return;sessionStorage.setItem(k,n)}catch(e){return}if(busy)return;busy=1;var bad=function(r){return !r.ok||/text\\/html/.test(r.headers.get('content-type')||'')};Promise.all(FILES.map(function(f){return fetch(f).then(function(r){if(bad(r))return fetch(f,{cache:'reload'}).then(function(q){return q.blob()})}).catch(function(){})})).then(function(){location.reload()})}
+addEventListener('error',function(e){var t=e.target,u=t&&(t.src||t.href);if(u&&/\\/assets\\//.test(u)&&/^(SCRIPT|LINK)$/.test(t.tagName))heal()},true);addEventListener('vite:preloadError',heal);addEventListener('unhandledrejection',function(e){if(/dynamically imported module|module script failed/i.test(String(e.reason&&e.reason.message)))heal()})})()`;
+const selfHeal: Plugin = {
+  name: 'self-heal', apply: 'build',
+  transformIndexHtml: { order: 'post', handler(_html, ctx) { const all = Object.keys(ctx.bundle ?? {}).filter(f => /^assets\/.*\.(js|css)$/.test(f)); return [{ tag: 'script', children: HEAL.replace('FILES', () => JSON.stringify(all)), injectTo: 'head-prepend' }]; } },
+};
+
 /** A gzipped copy of every 3D model beside the plain one (src/world/modelFile.ts unpacks it): Cloudflare sends .glb files uncompressed. */
 const packModels: Plugin = {
   name: 'pack-models', apply: 'build',
@@ -30,7 +40,7 @@ const packGround: Plugin = {
 export default defineConfig({
   base: './',
   assetsInclude: ['**/*.glbz', '**/*.binz'],
-  plugins: [gameFiles, packModels, packGround],
+  plugins: [selfHeal, gameFiles, packModels, packGround],
   build: { target: 'es2020', chunkSizeWarningLimit: 1500, rollupOptions: { input: ['index.html', 'tiswadi.html'] } },
   // keep a ||= b as it is (every es2020 browser we target has it): lowering it broke MapLibre's minified code (the map home trial)
   esbuild: { supported: { 'logical-assignment': true } },

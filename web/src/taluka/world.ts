@@ -92,6 +92,12 @@ export class World {
   /** Does a bridge's side wall stand at (x, z), at the height of someone at `y`? */
   wall(x: number, z: number, y: number): boolean { return this.decks.some(d => { const h = d.edge(x, z); return h !== null && y < h + 0.9 && y > h - 1.7 && !this.decks.some(e => { if (e === d) return false; const q = e.at(x, z, 0); return q !== null && q - h > -0.8 && q - h < 1.3; }); }); }
   under(x: number, z: number, y: number): boolean { return this.decks.some(d => { const h = d.at(x, z, -0.6); return h !== null && h - y > 1 && (h - y < 2.4 || (h - y < 7 && d.full(x, z))); }); }
+  /** Which way the road under (x, z) goes there, either way along it; null off the roads, and where two meet that disagree. */
+  wayAt(x: number, z: number): [number, number] | null {
+    const c = this.cells.get(`${Math.floor((x - X0) / CELL)}_${Math.floor((z - Z0) / CELL)}`); if (!c) return null; const X = x - c.group.x, Z = z - c.group.z; let b: [number, number] | null = null, bd = 1e9; const near: [number, number, Line][] = []; let from: Line | null = null;
+    for (const l of c.lines) for (let i = 2; i < l.p.length; i += 2) { const ax = l.p[i - 2], az = l.p[i - 1], vx = l.p[i] - ax, vz = l.p[i + 1] - az, L2 = vx * vx + vz * vz || 1, t = Math.max(0, Math.min(1, ((X - ax) * vx + (Z - az) * vz) / L2)), d = Math.hypot(X - ax - vx * t, Z - az - vz * t); if (d > Math.max(3, l.w / 2 + 0.5)) continue; const L = Math.sqrt(L2), w: [number, number] = [vx / L, vz / L]; near.push([w[0], w[1], l]); if (d < bd) { bd = d; b = w; from = l; } }
+    for (const n of near) if (b && n[2] !== from && Math.abs(n[0] * b[0] + n[1] * b[1]) < 0.8) return null; return b;
+  }
   roadAt(x: number, z: number): Line | null { const c = this.cells.get(`${Math.floor((x - X0) / CELL)}_${Math.floor((z - Z0) / CELL)}`); if (!c) return null; const X = x - c.group.x, Z = z - c.group.z; let b: Line | null = null, bd = 9; for (const l of c.lines) for (let i = 2; i < l.p.length; i += 2) { const ax = l.p[i - 2], az = l.p[i - 1], vx = l.p[i] - ax, vz = l.p[i + 1] - az, t = Math.max(0, Math.min(1, ((X - ax) * vx + (Z - az) * vz) / (vx * vx + vz * vz || 1))), d = Math.hypot(X - ax - vx * t, Z - az - vz * t); if (d < bd) { bd = d; b = l; } } return b; }
   /** Every bridge: its road, its edges, its parapets and what holds it up. */
   private bridges() {
