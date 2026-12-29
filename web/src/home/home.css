@@ -36,6 +36,21 @@ body.maphome > *:not(#home):not(#loading):not(#credit):not(#rcard.open):not(#rts
 .hname { padding: 0 16px 6px; display: flex; align-items: baseline; gap: 10px; color: #fff4d8; }
 .hname b { font: 700 22px Georgia, serif; color: #ffd27a; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
 .hname span { font: 600 15px Mukta, system-ui, sans-serif; opacity: .9; }
+/* "Add your pin, free": under the chips, over the sea; on a wide screen beside the title's buttons. What it opens: invite.ts */
+#hadd { display: block; width: max-content; margin: 0 0 0 16px; min-height: 44px; padding: 0 16px; border: 0; border-radius: 999px; background: #8be36b; color: #10240a; font: 700 15px/1 Mukta, system-ui, sans-serif; white-space: nowrap; cursor: pointer; pointer-events: auto; touch-action: manipulation; box-shadow: 0 2px 8px rgba(0,0,0,.35); transition: opacity .2s; }
+#hadd:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+#home.intown #hadd, #home.inbank #hadd { visibility: hidden; }
+@media (max-width: 819px) { #home:has(#hsheet.card) #hadd { opacity: 0; visibility: hidden; } }   /* (an open card has the room) */
+@media (min-width: 820px) { #hadd { position: absolute; right: 150px; top: calc(env(safe-area-inset-top) + 12px); margin: 0; min-height: 38px; font-size: 14px; } }
+#hinvite { box-sizing: border-box; width: min(400px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); margin: auto; padding: 18px 18px 16px; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; border: 0; border-radius: 18px; background: #0c101e; color: #ece4cf; box-shadow: 0 10px 40px rgba(0,0,0,.55); font: 15.5px/1.4 Mukta, system-ui, sans-serif; user-select: text; -webkit-user-select: text; }
+#hinvite::backdrop { background: rgba(6,10,20,.55); }
+#hinvite h2 { margin: 0 44px 8px 0; font: 700 21px/1.22 Georgia, serif; color: #fff4d8; text-wrap: balance; } #hinvite h2:focus { outline: none; }
+#hinvite p { margin: 0 0 10px; } #hinvite b { color: #8be36b; } #hinvite h3 { margin: 0 0 4px; font: 700 15.5px/1.3 Mukta, system-ui, sans-serif; color: #ffd27a; }
+#hinvite ul { margin: 0 0 14px; padding: 0 0 0 20px; } #hinvite li { margin: 0 0 3px; } #hinvite li::marker { color: #8be36b; }
+#hinvite .hgo { display: grid; place-items: center; text-align: center; text-decoration: none; }
+#hinvite .inote { margin: 12px 0 0; font-size: 13.5px; color: #b9b2a0; }
+#hinvite .ix { position: absolute; right: 10px; top: 10px; width: 44px; height: 44px; border: 0; border-radius: 50%; background: rgba(255,255,255,.08); color: #ece4cf; font-size: 18px; cursor: pointer; }
+#hinvite .ix:focus-visible, #hinvite .hgo:focus-visible { outline: 3px solid #7fdccf; outline-offset: 2px; }
 .hchips { display: flex; gap: 8px; overflow-x: auto; padding: 4px 16px 12px; pointer-events: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
 .hchips::-webkit-scrollbar { display: none; }
 .hchips button { flex: none; min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(236,228,207,.35); background: rgba(14,20,36,.82); color: #ece4cf;

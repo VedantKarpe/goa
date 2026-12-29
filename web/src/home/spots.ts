@@ -26,7 +26,7 @@ export interface Spot {
 /** The filter chips, in order: id, label, icon, colour. */
 export const LAYERS: [string, string, string, string][] = [
   ['now', "What's on", '🎉', '#ff5d8f'],
-  ['partners', 'Your place here', '📌', PARTNER_COL],
+  ['partners', 'Example pins', '✨', PARTNER_COL],
   ['all', 'Everything', '🗺️', '#ece4cf'],
   ['beaches', 'Beaches', '🏖️', '#f2c230'],
   ['water', 'Waterfalls & lakes', '💧', '#4fc3f7'],

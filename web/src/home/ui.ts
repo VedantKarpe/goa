@@ -4,7 +4,7 @@
 import './home.css';
 import { Grid, type MapInfo, type PieceInfo } from './geo';
 import { loadSpots, loadTowns, LAYERS, type Spot } from './spots';
-import { CONTACT } from './partners';
+import { invite } from './invite';
 import { about, callNow, loadListed } from './listed';
 import { DEV_VIEW, devSum, devView } from './dev';
 import { PIECE, TOWN } from './town';
@@ -42,9 +42,11 @@ export function page(mapHtml: string) {
   const root = document.createElement('div'); root.id = 'home';
   root.innerHTML = `${mapHtml}
     <header class="htop"><div class="hname"><b>Virtual Goa</b><span>Where to, patrao?</span></div>
-      <nav class="hchips" aria-label="Show on the map"></nav></header>
+      <nav class="hchips" aria-label="Show on the map"></nav>
+      <button id="hadd" type="button" aria-haspopup="dialog">📌 Add your pin, free</button></header>
     <section id="hsheet"></section>`;
   document.body.appendChild(root); root.classList.toggle('real', REAL);
+  root.querySelector('#hadd')!.addEventListener('click', invite);
   window.setTimeout(uncover, 8000);   // (whatever happens, never left waiting behind it)
   return { root, chips: root.querySelector<HTMLElement>('.hchips')!, sheet: root.querySelector<HTMLElement>('#hsheet')! };
 }
@@ -224,8 +226,9 @@ export class HomeUI {
     if (s.gives) {   // a partner's example pin: the whole pitch at once
       sheet.className = 'card';
       sheet.innerHTML = `${x}${kind}<h2 tabindex="-1">${esc(s.name)}</h2><p class="hl">${esc(s.line)}</p>
-        <ul class="hgives">${s.gives.map(g => `<li>${esc(g)}</li>`).join('')}</ul>${CONTACT ? `<p class="hwant"><a class="hgo" href="${esc(CONTACT)}" target="_blank" rel="noopener"><span>I want this pin<small>Message us on Instagram</small></span></a></p>` : ''}
-        <div class="hbtns">${at ? `<button class="hgo${CONTACT ? ' alt' : ''}" data-a="walk">🚶 Walk in</button><button class="hgo alt" data-a="fly">✈ Fly there</button>` : nowhere}${share}</div>${gone}`;
+        <ul class="hgives">${s.gives.map(g => `<li>${esc(g)}</li>`).join('')}</ul><p class="hwant"><button class="hgo" data-a="want" aria-haspopup="dialog">I want this pin<small>It's free. See what to send</small></button></p>
+        <div class="hbtns">${at ? `<button class="hgo alt" data-a="walk">🚶 Walk in</button><button class="hgo alt" data-a="fly">✈ Fly there</button>` : nowhere}${share}</div>${gone}`;
+      sheet.querySelector('[data-a="want"]')!.addEventListener('click', () => { tap(s.id, 'info'); invite(); });
     } else if (s.listed) {   // a grey pin: what it is, where we have it from, and nothing we haven't got
       sheet.className = 'card mini listed';
       sheet.innerHTML = `<div class="hcov"><div class="hhead">${kind}<h2 tabindex="-1">${esc(s.name)}</h2></div>
