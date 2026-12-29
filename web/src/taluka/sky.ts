@@ -4,8 +4,8 @@ import * as THREE from 'three';
 import { HOURS, SKY as FAIR } from '../june/light';
 
 const C = (r: number, g: number, b: number) => new THREE.Color(r, g, b), D = Math.PI / 180;
-/** [0] air far off, [1] air towards the sun, [2] where the sun (or moon) is, [3] wet, night, rain, [4] seconds, lightning, spare. */
-export const AIR = new Float32Array(15);
+/** [0] air far off, [1] air towards the sun, [2] where the sun (or moon) is, [3] wet, night, rain, [4] seconds, lightning, spare, [5] sunlight thrown back by road and walls. */
+export const AIR = new Float32Array(18);
 /** Twelve lamps (x, y, z in the scene, strength), then your headlamp: where it is and how strong, and which way it points. */
 export const LAMPS = new Float32Array(56);
 export const SKY = 'uniform float uOver, uDrift;\n' + FAIR.replace('float cover(vec2 p) {', 'float cover(vec2 p) { p += uDrift * vec2(0.9, 0.35);').replace('smoothstep(0.585, 0.75,', 'smoothstep(0.585 - uOver * 0.34, 0.75 - uOver * 0.22,');
@@ -14,9 +14,9 @@ const K = (h: string, back = 1.15): Key => ({ ...HOURS[h], back });
 const KEYS: Key[] = [
   { el: -14, sun: C(0.6, 0.72, 1), power: 0, top: C(0.0045, 0.008, 0.022), low: C(0.018, 0.024, 0.045), warm: C(0.03, 0.026, 0.034), fill: 1.1, expose: 1.55, haze: 0.0013, cloud: C(0.045, 0.05, 0.075), shade: C(0.014, 0.017, 0.028), back: 0.075 },
   { el: -6, sun: C(1, 0.4, 0.2), power: 0, top: C(0.018, 0.034, 0.105), low: C(0.13, 0.12, 0.19), warm: C(0.42, 0.19, 0.13), fill: 1, expose: 1.35, haze: 0.0014, cloud: C(0.22, 0.14, 0.17), shade: C(0.07, 0.07, 0.11), back: 0.2 },
-  { el: 0, sun: C(1, 0.4, 0.15), power: 1.6, top: C(0.05, 0.1, 0.28), low: C(0.45, 0.34, 0.38), warm: C(1.25, 0.5, 0.22), fill: 0.85, expose: 1.1, haze: 0.0015, cloud: C(1.25, 0.58, 0.4), shade: C(0.25, 0.22, 0.32), back: 0.5 },
-  { el: 9, sun: C(1, 0.58, 0.3), power: 9.5, top: C(0.075, 0.18, 0.44), low: C(0.52, 0.5, 0.55), warm: C(1.3, 0.7, 0.36), fill: 0.75, expose: 1, haze: 0.0015, cloud: C(1.65, 1.02, 0.68), shade: C(0.42, 0.4, 0.5), back: 0.95 },
-  { ...K('eve'), el: 22 }, { ...K('late'), el: 34 }, { ...K('noon'), el: 62, fill: 0.95 }];
+  { el: 0, sun: C(1, 0.4, 0.15), power: 1.6, top: C(0.05, 0.15, 0.32), low: C(0.62, 0.43, 0.27), warm: C(1.5, 0.66, 0.2), fill: 0.95, expose: 1.2, haze: 0.0015, cloud: C(1.25, 0.58, 0.4), shade: C(0.25, 0.22, 0.32), back: 0.5 },
+  { el: 9, sun: C(1, 0.62, 0.28), power: 14, top: C(0.05, 0.23, 0.46), low: C(0.7, 0.6, 0.38), warm: C(1.55, 0.92, 0.34), fill: 0.85, expose: 1.04, haze: 0.0015, cloud: C(1.65, 1.02, 0.68), shade: C(0.5, 0.42, 0.44), back: 1.05 },
+  { ...K('eve'), el: 22, sun: C(1, 0.72, 0.4), top: C(0.07, 0.25, 0.54), low: C(0.58, 0.6, 0.5), warm: C(1.3, 0.84, 0.4), fill: 0.78, expose: 0.92 }, { ...K('late'), el: 34 }, { ...K('noon'), el: 62, fill: 0.95 }];
 /** Weather: how much cloud, how grey, how hard it rains, how thick the air. */
 export interface Weather { name: string; over: number; grey: number; rain: number; haze: number; wind: number; storm?: boolean }
 export const WEATHERS: Record<string, Weather> = {
@@ -31,12 +31,14 @@ const point = (el: number, az: number, o: THREE.Vector3) => o.set(Math.sin(az * 
 function teach() {
   const S = THREE.ShaderChunk as Record<string, string>; for (const k of ['standard', 'physical', 'lambert', 'phong', 'basic'] as const) Object.assign(THREE.ShaderLib[k].uniforms, { uAir: { value: AIR }, uLamps: { value: LAMPS } });
   S.fog_pars_vertex = '#ifdef USE_FOG\nvarying float vFogDepth; varying vec3 vFogV;\n#endif'; S.fog_vertex = '#ifdef USE_FOG\nvFogDepth = length(mvPosition.xyz); vFogV = mvPosition.xyz;\n#endif';
-  S.fog_pars_fragment = '#ifdef USE_FOG\nuniform vec3 fogColor; varying float vFogDepth; varying vec3 vFogV; uniform float fogDensity; uniform vec3 uAir[5]; uniform vec4 uLamps[14];\n#endif';
+  S.fog_pars_fragment = '#ifdef USE_FOG\nuniform vec3 fogColor; varying float vFogDepth; varying vec3 vFogV; uniform float fogDensity; uniform vec3 uAir[6]; uniform vec4 uLamps[14];\n#endif';
   S.fog_fragment = `#ifdef USE_FOG
     { vec3 fD = normalize((vec4(vFogV, 0.0) * viewMatrix).xyz); float fS = max(dot(fD, uAir[2]), 0.0), fF = 1.0 - exp(-fogDensity * length(vFogV)); vec3 fC = mix(uAir[0], uAir[1], 0.18 + 0.5 * pow(fS, 3.0)) + uAir[1] * 0.35 * pow(fS, 24.0); gl_FragColor.rgb = mix(gl_FragColor.rgb, fC, fF); if (!(dot(gl_FragColor.rgb, vec3(1.0)) < 6.0e4)) gl_FragColor.rgb = fC; }
   #endif`;
   S.metalnessmap_fragment += `\n#ifdef USE_FOG\n if (uAir[3].x > 0.01) { diffuseColor.rgb *= 1.0 - 0.22 * uAir[3].x; roughnessFactor *= 1.0 - 0.3 * uAir[3].x; }\n#endif`;
+  // sunlight thrown back into the shade: most of it on what faces away from the sun (the lit fronts are across the road from it) and on what faces down
   S.lights_fragment_end += `\n#if defined(STANDARD) && defined(USE_FOG)
+  { vec3 bN = (vec4(normal, 0.0) * viewMatrix).xyz; float away = 0.5 - 0.5 * dot(bN.xz, normalize(uAir[2].xz + 1.0e-5)); reflectedLight.indirectDiffuse += uAir[5] * (0.35 + 0.65 * away) * (1.0 - 0.6 * max(bN.y, 0.0)) * BRDF_Lambert(material.diffuseColor); }
   if (uAir[3].y > 0.02) { vec3 lP = (vec4(vFogV, 0.0) * viewMatrix).xyz + cameraPosition, lN = (vec4(normal, 0.0) * viewMatrix).xyz, lV = normalize(cameraPosition - lP), sum = vec3(0.0), gl = vec3(0.0); float al = max(material.roughness * material.roughness, 0.03); al *= al;
     for (int i = 0; i < 13; i++) { if (uLamps[i].w <= 0.0) continue; vec3 l = uLamps[i].xyz - lP; float q = dot(l, l); if (q > (i == 12 ? 3000.0 : 1100.0)) continue; l *= inversesqrt(q); float e; vec3 col;
       if (i == 12) { float c = dot(-l, uLamps[13].xyz); e = uLamps[i].w * (smoothstep(0.86, 0.985, c) + 0.12 * smoothstep(0.4, 0.95, c)) * pow(1.0 - q / 3000.0, 2.0) / (q * 0.35 + 7.0); col = vec3(1.0, 0.86, 0.62); } else { e = uLamps[i].w * smoothstep(0.05, 0.7, l.y) * pow(1.0 - q / 1100.0, 2.0) / (q + 5.0); col = vec3(1.0, 0.74, 0.42); }
@@ -81,7 +83,7 @@ export class Sky {
     // under cloud: grey from edge to edge, no sun to speak of, softer all round
     const g = n.grey, light = 0.03 + 0.97 * THREE.MathUtils.smoothstep(el, -8, 24), f = n.flash * 0.9; if (g > 0.002) { const L = light * (1 - n.rain * 0.38); const to = (c: THREE.Color, r: number, gg: number, bb: number, s = 1) => c.lerp(tmp.setRGB(r * L, gg * L, bb * L), g * s); to(k.top, 0.3, 0.34, 0.39); to(k.low, 0.5, 0.54, 0.58); to(k.warm, 0.52, 0.53, 0.54); to(k.cloud, 0.62, 0.65, 0.69); to(k.shade, 0.3, 0.33, 0.37); k.power *= 1 - 0.94 * g; k.fill += (1.05 - k.fill) * g; k.back = k.back * (1 - g * 0.45); k.expose *= 1 + 0.2 * g; }
     if (f > 0) for (const c of [k.top, k.low, k.cloud, k.shade]) { c.r += f * 0.7; c.g += f * 0.75; c.b += f * 0.95; }
-    this.sun.color.copy(k.sun); this.sun.intensity = k.power + f * 3; this.back.intensity = k.back; this.scene.environmentIntensity = k.fill + f; (this.scene.fog as THREE.FogExp2).density = k.haze * n.haze; this.expose = k.expose;
+    this.sun.color.copy(k.sun); this.sun.intensity = k.power + f * 3; { const b = moon ? 0 : k.power * (0.055 + 0.05 * Math.sin(Math.max(el, 0) * D)); const g = (k.sun.r + k.sun.g + k.sun.b) / 3 * 0.45; AIR[15] = (k.sun.r * 0.55 + g) * b; AIR[16] = (k.sun.g * 0.55 + g) * b; AIR[17] = (k.sun.b * 0.55 + g) * b * 0.92; } this.back.intensity = k.back; this.scene.environmentIntensity = k.fill + f; (this.scene.fog as THREE.FogExp2).density = k.haze * n.haze; this.expose = k.expose;
     this.u.uOver.value = n.over; this.u.uDay.value = light; this.u.uStars.value = night * (1 - g); this.u.uDisc.value.setRGB(1, 0.85, 0.6).multiplyScalar(moon ? 1.6 : 30).multiplyScalar(1 - g); if (moon) this.u.uDisc.value.setRGB(1.5, 1.6, 1.8).multiplyScalar(1 - g);
     AIR.set([k.low.r * 0.95, k.low.g * 0.95, k.low.b * 0.95, k.warm.r, k.warm.g, k.warm.b, this.dir.x, this.dir.y, this.dir.z, n.wet, n.night, n.rain]); AIR[12] = performance.now() / 1000 % 1000; AIR[13] = n.flash;
   }
