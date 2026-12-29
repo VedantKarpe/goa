@@ -32,7 +32,7 @@ export class ScooterModel {
   constructor(readonly d: Design, paint: number, o: { env?: THREE.Texture | null; material?: THREE.Material } = {}) {
     const mat = this.material = o.material ?? (o.env ? gloss(o.env) : matt()), mesh = (p: Part[]) => { const m = new THREE.Mesh(join(p, paint), mat); m.receiveShadow = true; return m; };
     const [rx, ry] = d.wheels[0], [fx, fy] = d.wheels[1], a = new THREE.Vector3(...d.steer.at, 0), b = new THREE.Vector3(...d.steer.down, 0); this.axis = a.clone().sub(b).normalize(); this.obj.name = 'scooter';
-    this.rearWheel = mesh(d.rear); this.rearWheel.position.set(rx, ry, 0); this.foreWheel = mesh(d.fore); this.foreWheel.position.set(fx, fy, 0).sub(a);
+    this.rearWheel = mesh(d.rear); this.rearWheel.userData.axle = ry; this.rearWheel.position.set(rx, ry, 0); this.foreWheel = mesh(d.fore); this.foreWheel.userData.axle = fy; this.foreWheel.position.set(fx, fy, 0).sub(a);
     const f = mesh(d.front); f.position.copy(a).negate(); this.stem.position.copy(a); this.stem.add(this.front); this.front.add(this.foreWheel); this.obj.add(mesh(d.body), this.rearWheel, this.stem);
     const sh = new THREE.Mesh(shade(d.name as Kind), unseen ??= new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false })); sh.castShadow = true; sh.name = 'shade'; this.obj.add(sh);   // one plain shape throws the shadow for all of it
     const g = new THREE.Group(); g.position.set(...d.dial.at).sub(a); g.rotation.set(0, -Math.PI / 2, 0); g.rotateX(-Math.PI / 2 + d.dial.tilt); this.front.add(g);
