@@ -65,6 +65,7 @@ float seed() { return instanceMatrix[0].x + instanceMatrix[2].x; }
 float gait() { return 0.0; } float seed() { return 0.0; }
 #endif
 vec4 dye() { float d = floor(gait() / 128.0), c = floor(arm.x * 0.5 + 0.001); if (d < 0.5 || c < 0.5) return vec4(0.0); float k = mod(d + uWho * 3.0, 8.0);
+  if (d > 7.5) return vec4(c < 1.5 ? vec3(0.44, 0.33, 0.17) : vec3(0.36, 0.26, 0.13), 0.94);
   if (c < 1.5) return vec4(k < 1.0 ? vec3(0.62, 0.70, 0.78) : k < 2.0 ? vec3(0.42, 0.07, 0.09) : k < 3.0 ? vec3(0.72, 0.45, 0.10) : k < 4.0 ? vec3(0.10, 0.17, 0.36) : k < 5.0 ? vec3(0.20, 0.30, 0.16) : k < 6.0 ? vec3(0.74, 0.70, 0.62) : k < 7.0 ? vec3(0.08, 0.33, 0.34) : vec3(0.62, 0.25, 0.30), 0.85);
   k = mod(d * 3.0 + uWho, 5.0); return vec4(k < 1.0 ? vec3(0.09, 0.10, 0.13) : k < 2.0 ? vec3(0.34, 0.28, 0.20) : k < 3.0 ? vec3(0.13, 0.18, 0.28) : k < 4.0 ? vec3(0.25, 0.25, 0.26) : vec3(0.20, 0.13, 0.09), 0.8); }
 vec2 turnAt(vec2 p, vec2 c, float a) { float s = sin(a), k = cos(a); p -= c; return c + vec2(k * p.x - s * p.y, s * p.x + k * p.y); }

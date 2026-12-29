@@ -1203,15 +1203,15 @@ async function start() {
     crowd.update(dt, day.min, lx, lz, plane.flying && plane.above > 200, PACE ? 0.6 : 1.5);
     if (!drive.riding && !traffic.riding && !up) { const call = assistants.update(dt, lx, lz, performance.now() / 1000); if (call) { const t = assistants.near(lx, lz) ?? assistants.list.reduce((a, b) => Math.hypot(a.x - lx, a.z - lz) < Math.hypot(b.x - lx, b.z - lz) ? a : b); say(call, 4, G(t)); passport.give('assistant'); } }
     { const c = rentals.closest(lx, lz); pets.update(dt, lx, lz, input.has('shift'), !!(drive.riding || traffic.riding || bikes.riding || up), c ? c.d : 1e9, sfx.bark); }
-    // the rental cars: hit by one and you lose (safe while riding a pilot or the bus)
+    // the rental cars: hit by one and you wake up elsewhere, nothing lost (safe while riding a pilot or the bus)
     if (rentals.update(dt, lx, lz, night, !!traffic.riding || up || !!scoot?.on || !!seat?.on)) {
-      sfx.crash(); rentals.clearNear(lx, lz); st.points = Math.max(0, st.points - 25); if (drive.riding) { drive.park(); child.obj.visible = true; }
+      sfx.crash(); rentals.clearNear(lx, lz); if (drive.riding) { drive.park(); child.obj.visible = true; }
       if (bikes.riding) bikes.park(lx, lz);
       // you wake up in one of the town's places: Panjim's, or the piece you are on (its own town)
       const spots = cur === W0 ? d.places.filter(q => STARTS.includes(q[0])) : cur.d.places.slice(0, 1), q = spots[Math.floor(Math.random() * spots.length)];
       let x = q[1] * T + ox, z = q[2] * T + oz; for (let r = 0; r < 300 && !move.free(x, z); r += 3) { x = q[1] * T + ox + Math.cos(r) * r; z = q[2] * T + oz + Math.sin(r) * r; }
       px = x; pz = z;
-      showCard('Oops, a rental car!', `A rental car with the red sign got you, patrao. Minus 25 points. You wake up in ${q[0]}. Keep away from those cars!`, 4);
+      showCard('Oops, a rental car!', `A rental car with the red sign got you, patrao. You wake up in ${q[0]}. Keep away from those cars!`, 4);
     }
     // the danger indicator: a red arrow at the screen edge pointing at the nearest rental within 120 m
     {

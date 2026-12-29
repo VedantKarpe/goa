@@ -1,12 +1,12 @@
 // Asking more of the tyres than they have: the back steps out and squeals, and if you keep at it you go down, slide, and get up again.
-// Only from riding past the grip, never from touching something. (The sums are here; ride.ts moves the scooter by them.)
+// Or from running into something hard. The scooter lies until the rider (thrown.ts) lifts it. (The sums are here; ride.ts moves the scooter by them.)
 import * as THREE from 'three';
 
 /** What the tyres can hold, m/s2, both ways together: less with speed, on a wet road and off it. (The bars ask 4.6 to 5.2 at most, the brakes up to 6.6, of which three quarters counts.) */
 export const grip = (v: number, wet: number, off: boolean) => Math.max(2.2, 6.4 - 0.22 * Math.max(0, Math.abs(v) - 8)) * (1 - 0.35 * wet) * (off ? 0.74 : 1);
 
 export class Fall {
-  /** 0 all well ... 1 down you go. */ skid = 0; /** Seconds since you went down, or -1. */ t = -1; side = 1; private way = 0; private still = 0; private spun = 0; private cry = 0; view = true; wet = 0;
+  /** 0 all well ... 1 down you go. */ skid = 0; /** Seconds since you went down, or -1. */ t = -1; side = 1; /** Which way it slides. */ way = 0; private spin = 0; private spun = 0; private cry = 0; view = true; wet = 0;
   onSound: (what: 'skid' | 'scrape' | 'down', k: number) => void = () => {};
   readonly bits: THREE.Points; private P = new Float32Array(48 * 3).fill(-9e3); private C = new Float32Array(48 * 3); private V = new Float32Array(48 * 3); private L = new Float32Array(48); private n = 0;
   constructor() { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(this.P, 3)); g.setAttribute('color', new THREE.BufferAttribute(this.C, 3)); this.bits = new THREE.Points(g, new THREE.PointsMaterial({ size: 0.07, vertexColors: true, transparent: true, opacity: 0.85, depthWrite: false })); this.bits.frustumCulled = false; }
@@ -16,14 +16,14 @@ export class Fall {
   ask(dt: number, v: number, h: number, lat: number, slow: number, off: boolean): boolean {
     const s = Math.abs(v), over = Math.hypot(lat, slow * 0.75) - grip(v, this.wet, off); if (s < 7 || over <= 0) { this.skid = Math.max(0, this.skid - dt * 1.6); return false; }
     this.skid = Math.min(Math.abs(lat) < 1.6 ? 0.6 : 1, this.skid + dt * (0.55 + 0.45 * Math.min(2.5, over)) * (slow > 2 ? 1.7 : 1));   // (braking in a straight line slides, but does not throw you)
-    this.side = Math.sign(lat) || 1; if (this.skid < 1) return false; this.t = 0; this.still = 0; this.way = h; this.spun = 0; this.onSound('down', 1); return true;
+    this.side = Math.sign(lat) || 1; if (this.skid < 1) return false; this.t = 0; this.way = h; this.spin = this.side * 0.11; this.spun = 0; this.onSound('down', 1); return true;
   }
-  /** Thrown off by running into something: heading h, falling to that side. */
-  knock(h: number, side: number) { this.skid = 1; this.t = this.still = this.spun = 0; this.way = h; this.side = side; this.onSound('down', 1); }
-  /** Lying and sliding: the new speed, how far round it turned, how far over it lies. Ends by itself. */
-  slide(dt: number, v: number, off: boolean): { v: number; way: number; turn: number; lean: number; lift: number } {
-    this.t += dt; const s = Math.max(0, Math.abs(v) - (off ? 9.5 : 8 - 2 * this.wet) * dt); if (s < 0.05) this.still += dt; const turn = this.side * Math.min(1.1, s * 0.11) * dt * (this.spun < 1 ? 1 : 0); this.spun += Math.abs(turn);
-    const up = Math.max(0, Math.min(1, (this.still - 0.8) / 0.6)), k = Math.min(1, this.t / 0.38), lie = k * k * (3 - 2 * k) * (1 - up * up * (3 - 2 * up)); if (up >= 1) { this.t = -1; this.skid = 0; } return { v: s, way: this.way, turn, lean: this.side * 1.28 * lie, lift: 0.27 * lie };
+  /** Run into something: sliding off the way `h`, falling to that side, spun round by `spin` (radians a metre). */
+  knock(h: number, side: number, spin = 0) { this.skid = 1; this.t = this.spun = 0; this.way = h; this.side = side; this.spin = spin; this.onSound('down', 1); }
+  /** Lying and sliding: the new speed, how far round it turned, how far over it lies. It ends when it has been lifted (`up` 1). */
+  slide(dt: number, v: number, off: boolean, up: number): { v: number; way: number; turn: number; lean: number; lift: number } {
+    this.t += dt; const s = Math.max(0, Math.abs(v) - (off ? 9.5 : 8 - 2 * this.wet) * dt); const turn = Math.max(-3, Math.min(3, s * this.spin)) * dt * (this.spun < 2 ? 1 : 0); this.spun += Math.abs(turn);
+    const k = Math.min(1, this.t / 0.38), lie = k * k * (3 - 2 * k) * (1 - up); if (up >= 1) { this.t = -1; this.skid = 0; } return { v: s, way: this.way, turn, lean: this.side * 1.28 * lie, lift: 0.27 * lie };
   }
   /** Smoke, dust, spray or sparks where it touches, and their noise. */
   show(dt: number, x: number, y: number, z: number, h: number, v: number, off: boolean) {

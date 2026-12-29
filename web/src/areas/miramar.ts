@@ -172,7 +172,7 @@ export function build(ctx: AreaContext): AreaInstance {
     const [x, z] = sandAt(k), c = buildCar(model, null, 'rental', { spinWheels: true });
     c.obj.position.set(x, ctx.g.heightAt(x, z) - 0.55, z); c.obj.rotation.set(0.05, ang, model === 'thar' ? 0.12 : -0.08);   // sunk to the axles, nose up
     const spray = new THREE.Points(sprayGeo.clone(), new THREE.PointsMaterial({ color: 0xd8c08a, size: 0.35 })); spray.position.copy(c.obj.position); m.group.add(spray);
-    m.group.add(c.obj); stuck.push({ obj: c.obj, wheels: c.wheels, spray, push: 0, done: false, y0: c.obj.position.y, who: model === 'thar' ? 'Thar' : 'Swift' });
+    m.group.add(c.obj); stuck.push({ obj: c.obj, wheels: c.wheels, spray, push: 0, done: false, y0: c.obj.position.y, who: model === 'thar' ? 'jeep' : 'hatchback' });
   }
   if (m.sand.length) {
     // the board, and the Thar that drove into it
@@ -188,7 +188,7 @@ export function build(ctx: AreaContext): AreaInstance {
     board.position.set(x, y, z); board.rotation.y = 0.3; m.group.add(board);
     const crash = buildCar('thar', 0xb3191f, 'rental');
     crash.obj.position.set(x + Math.sin(0.3) * 4.5, y - 0.3, z + Math.cos(0.3) * 4.5); crash.obj.rotation.set(0, 0.3 + Math.PI / 2, 0.06); m.group.add(crash.obj);
-    stuck.push({ obj: crash.obj, wheels: [], spray: null, push: 0, done: false, y0: crash.obj.position.y, who: 'red Thar in the sign' });
+    stuck.push({ obj: crash.obj, wheels: [], spray: null, push: 0, done: false, y0: crash.obj.position.y, who: 'red jeep in the sign' });
   }
   // help push them out: talk next to a stuck car, push for a few seconds, and the grateful tourist pays you
   let reward: { msg: string; pts: number } | null = null;

@@ -104,7 +104,7 @@ export class PieceWorld {
     yield;
     lifeStage.now = 'shops'; this.shops = buildShops(d, g, this.segs); add(this.shops.group); yield;
     lifeStage.now = 'assistants'; this.assistants = new SalesAssistants(this.shops.list, c => this.people.build(c), this.people.group, this.offRoad, (x, z) => g.heightAt(x, z)); yield;
-    // drunk tourists in rental cars: avoid them at all times
+    // drunk drivers in rent-a-cars: avoid them at all times
     lifeStage.now = 'rentals'; this.rentals = new Rentals(this.net, g, (x, z) => !bi.solid(x, z, 1) && !g.isWet(x, z)); add(this.rentals.group);
     // the cows: some resting by the market and the church square, the rest out on the streets (and on Miramar's sand)
     const restAt = d.places.filter(([n]) => n === 'Panjim Bazaar' || n === 'Church Square').map(([, x, y]) => [x * T, y * T] as [number, number]);

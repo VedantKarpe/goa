@@ -5,6 +5,8 @@ import type { World } from './world';
 import type { Life } from './life';
 import { BRAKE, LEFT, RIGHT } from './roll';
 
+/** Goa's street lamps: most are white by now, but whole streets still burn orange. */
+const orange = (x: number, z: number) => { const s = Math.sin(Math.round(x / 420) * 127.1 + Math.round(z / 420) * 311.7) * 43758.5453; return s - Math.floor(s) < 0.3; };
 export class Lamps {
   private mesh: THREE.Mesh; private at: THREE.InstancedBufferAttribute; private col: THREE.InstancedBufferAttribute; private near: { x: number; y: number; z: number; d: number }[] = []; private wait = 0; static readonly N = 700;
   constructor(scene: THREE.Scene) {
@@ -15,11 +17,11 @@ export class Lamps {
   update(W: World, night: number, x: number, y: number, z: number, h: number, life: Life, own: boolean) {
     const on = night > 0.03; this.mesh.visible = true; if (!on) { LAMPS.fill(0); this.signals(W, 0, x, z, life, 0); return; } const fx = x + Math.cos(h) * 26, fz = z + Math.sin(h) * 26;
     if (--this.wait < 0) { this.wait = 6; this.near = []; for (const c of W.cells.values()) for (let i = 0; i < c.lamps.length; i += 3) { const d = Math.hypot(c.lamps[i] - fx, c.lamps[i + 2] - fz); if (d < 400) this.near.push({ x: c.lamps[i], y: c.lamps[i + 1], z: c.lamps[i + 2], d }); } this.near.sort((a, b) => a.d - b.d); }
-    const L = this.near, edge = L[12]?.d ?? 90; for (let i = 0; i < 12; i++) { const l = L[i]; if (!l) { LAMPS[i * 4 + 3] = 0; continue; } LAMPS[i * 4] = l.x - W.ox; LAMPS[i * 4 + 1] = l.y; LAMPS[i * 4 + 2] = l.z - W.oz; LAMPS[i * 4 + 3] = 330 * Math.min(1, Math.max(0, (edge - l.d) / 14)); }
-    LAMPS.set([x - W.ox + Math.cos(h) * 0.7, y + 0.95, z - W.oz + Math.sin(h) * 0.7, own ? 260 : 0, Math.cos(h) * 0.985, -0.13, Math.sin(h) * 0.985, 0], 48);
+    const L = this.near, edge = L[12]?.d ?? 90; for (let i = 0; i < 12; i++) { const l = L[i]; if (!l) { LAMPS[i * 4 + 3] = 0; continue; } LAMPS[i * 4] = l.x - W.ox; LAMPS[i * 4 + 1] = l.y; LAMPS[i * 4 + 2] = l.z - W.oz; LAMPS[i * 4 + 3] = 330 * Math.min(1, Math.max(0, (edge - l.d) / 14)) + (orange(l.x, l.z) ? 1000 : 0); }
+    LAMPS.set([x - W.ox + Math.cos(h) * 0.7, y + 0.95, z - W.oz + Math.sin(h) * 0.7, own ? 700 : 0, Math.cos(h) * 0.996, -0.085, Math.sin(h) * 0.996, 0], 48);
     let n = 0; const A = this.at.array as Float32Array, C = this.col.array as Float32Array, put = (X: number, Y: number, Z: number, r: number, a: number, b: number, c: number) => { if (n >= Lamps.N) return; A.set([X - W.ox, Y, Z - W.oz, r], n * 4); C.set([a * night, b * night, c * night], n * 3); n++; };
     for (const c of life.cars) { const X = Math.cos(c.h), Z = Math.sin(c.h), f = c.m.len / 2, w = c.m.wide * 0.72, one = c.m.len < 2, up = c.m.len > 6 ? 0.95 : 0.78, back = one ? c.id % 4 === 1 ? 0.46 : 0.6 : c.m.len > 6 ? 1.25 : c.m.len > 3 ? 0.98 : 0.78; for (const s of one ? [0] : [-1, 1]) { put(c.x + X * f - Z * w * s, c.y + up + (one ? 0.15 : 0), c.z + Z * f + X * w * s, 0.42, 1.5, 1.3, 0.95); put(c.x - X * f - Z * w * s, c.y + back, c.z - Z * f + X * w * s, 0.2, 1.3, 0.05, 0.02); } }
-    W.boats.lamps(put); for (const l of L) put(l.x, l.y - 0.05, l.z, 0.5, 1.7, 1.15, 0.6); this.signals(W, n, x, z, life, night);
+    for (const g of life.glows) put(g[0], g[1], g[2], g[3], g[4], g[5], g[6]); W.boats.lamps(put); for (const l of L) orange(l.x, l.z) ? put(l.x, l.y - 0.05, l.z, 0.5, 1.8, 0.95, 0.3) : put(l.x, l.y - 0.05, l.z, 0.5, 1.6, 1.4, 1.1); this.signals(W, n, x, z, life, night);
   }
   /** The shine about a lit brake lamp or indicator, faint by day; written after the first `n`. */
   private signals(W: World, n: number, x: number, z: number, life: Life, night: number) {
