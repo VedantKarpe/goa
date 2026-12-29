@@ -39,7 +39,7 @@ export class Scooter {
   /** Ridden now? Seen from the saddle (or from behind)? */
   on = false; first = true;
   x = 0; z = 0; h = 0; v = 0; lean = 0; pitch = 0; bump = 0;
-  /** Changed by hand: 1 pulls and gives out at 38 km/h, 2 is slow from a stand and goes on to the top. 0: it does it by itself. */ gear = 0;
+  /** 1 pulls and gives out at 38 km/h, 2 is slow from a stand and goes on to the top. 0: one gear for everything. */ gear = 0;
   private yaw = 0; private y = NaN; private t = 0; private rough = 0; private look = 0; private a = 0; private chaseH = 0; private spin = 0;
   private body = new THREE.Group(); private light: THREE.Group; private plainFace: [THREE.MeshBasicMaterial, THREE.Color][] = []; private glass: THREE.MeshBasicMaterial;
   readonly model: ScooterModel; readonly seat = new THREE.Object3D(); private readonly R: number; readonly feel: Feel; private bar = 0;
