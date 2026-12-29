@@ -19,7 +19,7 @@ export class Lamps {
     LAMPS.set([x - W.ox + Math.cos(h) * 0.7, y + 0.95, z - W.oz + Math.sin(h) * 0.7, own ? 260 : 0, Math.cos(h) * 0.985, -0.13, Math.sin(h) * 0.985, 0], 48);
     let n = 0; const A = this.at.array as Float32Array, C = this.col.array as Float32Array, put = (X: number, Y: number, Z: number, r: number, a: number, b: number, c: number) => { if (n >= Lamps.N) return; A.set([X - W.ox, Y, Z - W.oz, r], n * 4); C.set([a * night, b * night, c * night], n * 3); n++; };
     for (const c of life.cars) { const X = Math.cos(c.h), Z = Math.sin(c.h), f = c.m.len / 2, w = c.m.wide * 0.72, one = c.m.len < 2, up = c.m.len > 6 ? 0.95 : 0.78, back = one ? c.id % 4 === 1 ? 0.46 : 0.6 : c.m.len > 6 ? 1.25 : c.m.len > 3 ? 0.98 : 0.78; for (const s of one ? [0] : [-1, 1]) { put(c.x + X * f - Z * w * s, c.y + up + (one ? 0.15 : 0), c.z + Z * f + X * w * s, 0.42, 1.5, 1.3, 0.95); put(c.x - X * f - Z * w * s, c.y + back, c.z - Z * f + X * w * s, 0.2, 1.3, 0.05, 0.02); } }
-    for (const l of L) put(l.x, l.y - 0.05, l.z, 0.5, 1.7, 1.15, 0.6); this.signals(W, n, x, z, life, night);
+    W.boats.lamps(put); for (const l of L) put(l.x, l.y - 0.05, l.z, 0.5, 1.7, 1.15, 0.6); this.signals(W, n, x, z, life, night);
   }
   /** The shine about a lit brake lamp or indicator, faint by day; written after the first `n`. */
   private signals(W: World, n: number, x: number, z: number, life: Life, night: number) {
