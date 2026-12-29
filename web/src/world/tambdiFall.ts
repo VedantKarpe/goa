@@ -12,6 +12,7 @@ import { GLEN_WOOD } from './glen';
 import { framePlants } from './tambdiLeaves';
 import { GRAIN, STONE, broken, worn, grainTexture } from './ghatStone';
 import { LIGHT } from './look';
+import { WHITE, foamPicture } from './fallFoam';
 import { nightGlow } from './nightGlow';
 import { hsh, mistTexture, sprayPoints } from './dudhsagarFalls';
 
@@ -26,16 +27,6 @@ const GLOW = (wa: string) => `
         { float ol = dot(outgoingLight, vec3(0.333)), dl = max(0.004, dot(diffuseColor.rgb, vec3(0.333))); outgoingLight = mix(mix(outgoingLight, diffuseColor.rgb / dl * ol * vec3(1.03, 1.0, 0.95), 0.8), vec3(ol) * vec3(0.975, 1.0, 1.02), ${wa} * 0.9); }
         outgoingLight *= mix(vec3(1.0), mix(vec3(0.20, 0.25, 0.34), vec3(0.25, 0.32, 0.44), ${wa}), uNight);
 #include <opaque_fragment>`;
-
-/** The passing water, out of one picture (tools/build_fall_foam.py): `f`: where across the stream, and the second the water gets
- *  here; `w`: how much of it there is. Two throngs of it go down at their own speeds, so that no shape comes down whole. */
-const WHITE = `uniform sampler2D uFoam;
-struct White { float boil, fine, lace, drops, lit, soft; };
-White white(vec2 f, float t) { vec2 p = vec2(f.x / 9.0, (f.y - t * 1.08) / 1.75), q = vec2(f.x / 6.3 + 0.37, (f.y - t * 0.80) / 1.35), l = vec2(0.012, -0.030);
-  vec3 a = texture2D(uFoam, p).rgb, b = texture2D(uFoam, q).rgb, c = texture2D(uFoam, vec2(f.x / 2.9 + 0.11, (f.y - t * 0.95) / 0.62)).rgb, e = texture2D(uFoam, vec2(f.x / 9.0 + 0.6, (f.y - t * 0.95) / 2.1)).rgb, g = texture2D(uFoam, vec2(f.x / 5.2, (f.y - t * 1.10) / 1.5)).rgb;
-  float h = a.r * 0.52 + b.r * 0.48, s0 = texture2D(uFoam, p, 2.0).r * 0.75, up = texture2D(uFoam, p + l, 2.0).r * 0.75, slow = texture2D(uFoam, vec2(f.x / 23.0, (f.y - t * 0.9) / 3.1), 2.0).r;
-  return White(smoothstep(0.22, 0.80, h), c.r, max(e.g, g.g * 0.9), max(a.b, b.b), clamp(0.52 + (s0 - up) * 2.2 + (h - 0.5) * 0.85 + (c.r - 0.5) * 0.16 + (slow - 0.5) * 1.25, 0.0, 1.0), clamp(0.58 + (s0 - up) * 1.7 + (h - 0.5) * 0.30 + (slow - 0.5) * 1.5, 0.0, 1.0)); }   // (lit: the light from above and a little from the side, on heads and in creases)
-`;
 
 /** Rock and water in one: dark broken stone, near black where it is wet, and the white running over it. */
 function faceMaterial(u: U): THREE.MeshLambertMaterial {
@@ -116,7 +107,7 @@ export class TambdiFall {
     try {
       const a = await fetch(b + 'face.bin').then(r => { if (!r.ok) throw new Error(String(r.status)); return r.arrayBuffer(); }), load = new THREE.TextureLoader();
       const tex = async (n: string) => { const t = await load.loadAsync(`${b}${n}.webp`); t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.anisotropy = 4; t.needsUpdate = true; return { value: t }; };
-      const fm = load.loadAsync(`${import.meta.env.BASE_URL}data/goa/fall-foam.webp`).then(t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.anisotropy = 4; return { value: t }; }), st = load.loadAsync(`${import.meta.env.BASE_URL}data/goa/ghat-stone.webp`).then(t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.anisotropy = 8; return { value: t }; }), [rk, wt, sn, fo] = await Promise.all([tex('rock'), tex('water'), st, fm]); this.build(a, rk, wt, sn, fo); this.done = true;
+      const fm = foamPicture(), st = load.loadAsync(`${import.meta.env.BASE_URL}data/goa/ghat-stone.webp`).then(t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.anisotropy = 8; return { value: t }; }), [rk, wt, sn, fo] = await Promise.all([tex('rock'), tex('water'), st, fm]); this.build(a, rk, wt, sn, fo); this.done = true;
     } catch (e) { console.warn('tambdi surla falls', e); this.asked = false; this.done = true; }
   }
 

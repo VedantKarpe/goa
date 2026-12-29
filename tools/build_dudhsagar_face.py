@@ -25,6 +25,34 @@ def filled(lines, X, Z, x0, z0, st, nudge):   # inside the outlines (a hole in a
     for q in lines: t = Image.new('1', m.shape[::-1]); ImageDraw.Draw(t).polygon([((x - x0) / st * k, (z - z0) / st * k) for x, z in q], fill=1); m ^= np.asarray(t)
     a = gaussian_filter(m * 1., .7 * k / st / 2)[k // 2::k, k // 2::k]; return map_coordinates(a, [(Z - z0) / st - .5 + nudge[0], (X - x0) / st - .5 + nudge[1]], order=1, mode='nearest')
 
+# The lower fall, from the arch to the swimming pool, drawn strand by strand after photographs 4 and 5 (in the rains: a ragged shelf
+# under the arch, a narrow neck, then a bell that frays into lace) and 2 and 6 (the black boulder between the thread on the left
+# and the rest, the dark slots near the foot). Each strand: x, z, half-width; how much water.
+MIDDLE = [(4199,2008,5.5),(4199.5,2019,7),(4201,2027,6.6),(4203,2036,4.6),(4207,2046,3.4),(4211,2055,3.0),(4211.5,2062,2.9),(4210.5,2067,6.6),(4207,2073,12.5),(4204,2080,15.5),(4202,2087,18),(4201,2096,20.5)]
+STRANDS = [(.95,[(4211,2060,2.0),(4208.5,2067,3.4),(4203,2074,3.8),(4199,2082,3.2),(4196,2089,3.6),(4194.5,2097,4.6)]), (.85,[(4210,2066,2.4),(4204,2073,2.0),(4202,2080,1.7),(4204,2087,1.9),(4207,2093,2.4),(4208,2098,2.8)]),
+ (.95,[(4212,2061,1.9),(4212.8,2069,3.0),(4212.5,2077,3.2),(4213.5,2085,3.4),(4216,2092,4.0),(4217.5,2098,4.6)]), (.72,[(4211,2066,2.2),(4209,2074,2.0),(4208.5,2082,1.8),(4209.5,2090,2.0),(4210,2098,2.2)]),
+ (.80,[(4208,2065,1.6),(4199,2069.5,1.8),(4191,2075.5,1.7),(4185,2083,1.8),(4181,2090,2.1),(4179.5,2098,2.5)]), (.60,[(4203,2070,1.6),(4196,2076,1.5),(4192,2083,1.5),(4190,2091,1.9),(4189,2098,2.2)]),
+ (1.,[(4196,2009,2.8),(4197.5,2016,3.4),(4199.5,2024,4.4),(4202,2033,3.6),(4206,2044,2.8),(4210.5,2054,2.6),(4211.5,2062,2.5),(4210.5,2070,2.6)]), (.80,[(4204.5,2018,2.2),(4204.5,2024,2.4),(4204.5,2031,2.2),(4206,2040,1.6),(4209,2049,1.4)]), (.75,[(4193.6,2011,1.2),(4194.5,2020,1.5),(4197,2028,1.6),(4200.5,2036,1.4),(4204,2044,1.2)])]
+SLOTS = [(4203.5,2070.5,.7,2.8,.25),(4213.6,2069.5,.55,2.4,.0),(4210.6,2074.5,.5,3.0,.1),(4206.2,2089,.9,4.6,-.1),(4211.8,2089.5,1.0,4.4,-.1),(4186.5,2087,2.6,6.5,.25),(4197,2014.5,.6,1.7,.1),(4201.6,2026.5,.6,2.6,-.12),(4203.3,2034,.5,2.4,-.2),(4199.0,2031.5,.5,2.2,-.2)]   # bare rock: x, z, half-width, half-length, how much it leans
+def lower(X, Z, st, noise):
+    zs = [q[1] for q in MIDDLE]; cx = np.interp(Z, zs, [q[0] for q in MIDDLE]); hw = np.interp(Z, zs, [q[2] for q in MIDDLE]); rng = np.random.default_rng(12)
+    wob = noise(7) * .42 + noise(2.6) * .10; a = (X + wob * .7 - cx) / hw
+    def streak(across, along, n=700):   # long in the direction of the water, fine across it; it opens out as the fall does
+        g = gaussian_filter(rng.standard_normal((400, n)), (1.0, .8), mode='wrap'); g /= g.std(); return map_coordinates(g, [(Z - 1990) / along + noise(9) * .15, (a * np.maximum(hw, 5) * (1 + .3 * ss(2066, 2090, Z)) + 60) / across], order=1, mode='wrap')
+    s1, s2, s3 = streak(1.3, 7), streak(.5, 4.5), streak(.24, 2.4)
+    body = np.zeros(X.shape)
+    for k, p in STRANDS:
+        pz = [q[1] for q in p]; x = np.interp(Z, pz, [q[0] for q in p]); r = np.interp(Z, pz, [q[2] for q in p]); on = ss(pz[0] - 1.5, pz[0] + 1.5, Z + wob) * (1 if pz[-1] > 2090 or pz[-1] == 2070 else 1 - ss(pz[-1] - 5, pz[-1], Z)); d = np.abs(X + wob - x) / r
+        body = np.maximum(body, k * on * (1 - ss(.45, 1.15, d + .16 * s1 + .07 * s2)))
+    film = (1 - ss(.80, 1.02, np.abs(a) + .05 * s1)) * ss(2061, 2064, Z)   # between the strands a thin, torn film
+    shoulder = ss(2059, 2064, Z) * (1 - ss(2069, 2079, Z + noise(4) * 1.5))
+    w = np.maximum(body * (.80 + .13 * s1 + .13 * s2 + .06 * s3), film * (.21 + .52 * shoulder + .13 * s1 + .14 * s2 + .07 * s3))
+    neck = 1 - ss(2056, 2062, Z); w = np.maximum(w, neck * (1 - ss(.78, 1.05, np.abs(a) + .06 * s1)) * (.40 + .15 * s1 + .15 * s2 + .06 * s3))
+    for x, z, rx, rz, ln in SLOTS: w = w * ss(.45, 1.15, np.hypot((X + wob * .8 - x + (Z - z) * ln) / rx, (Z - z) / rz) + .12 * s1 + .08 * s2) if rx < 2 else np.minimum(w, .16 + .10 * s2 + .84 * ss(.6, 1.15, np.hypot((X + wob - x + (Z - z) * ln) / rx, (Z - z) / rz)))
+    lip = np.interp(X, [4190, 4195, 4199, 4202, 4204, 4207, 4211], [2009.5, 2010.5, 2012.5, 2015.5, 2019, 2021.5, 2024]) + noise(1.1) * .8 + noise(3) * .7   # the shelf under the arch: the water breaks over it further down on the right
+    w = np.clip(w, 0, 1) * ss(-.3, 1.2, Z - lip); foot = Z - .12 * (X - 4200)
+    return w * (1 - ss(2094.5, 2097.5, foot)), np.clip((1 - ss(.95, 1.5, np.abs(a) + noise(9) * .16)) + ss(2070, 2084, Z) * (1 - ss(2, 13, np.abs(X - cx) - hw + noise(7) * 3)) * .9, 0, 1), np.clip((np.gradient(cx, st, axis=0) + a * np.gradient(hw, st, axis=0)) * .8, -1, 1)
+
 def region(name, x0, x1, z0, z1, st, n_drops, sizes, seed):
     rng = np.random.default_rng(seed); nx, nz = round((x1 - x0) / st), round((z1 - z0) / st)
     X, Z = np.meshgrid(x0 + st * (np.arange(nx) + .5), z0 + st * (np.arange(nz) + .5))
@@ -56,7 +84,7 @@ def region(name, x0, x1, z0, z1, st, n_drops, sizes, seed):
     sm = max(1.2, 2.0) / st; pull = gaussian_filter(mask, sm); pz, px = np.gradient(pull, st); f = h * .12 + det; tx, tz = gaussian_filter(tx, 1.5 / st), gaussian_filter(tz, 1.5 / st)
     S = np.array(starts); S = S[(S[:, 1] > z0) & (S[:, 1] < z1)]; prob = S[:, 3] * S[:, 2] ** .8; prob = prob / prob.sum()
     dens = np.zeros(nx * nz); lean = np.zeros(nx * nz)
-    step = st * .9; B = 8
+    step = st * .9; B = 8 if n_drops else 0
     for b in range(B):
         depth = dens.reshape(X.shape) / max(1e-6, np.percentile(dens.reshape(X.shape)[mask > .8], 70)) if b else 0 * X
         gz, gx = np.gradient(gaussian_filter(f, .25 / st) + .4 * gaussian_filter(np.minimum(depth, 5.), .7 / st) * (1 if st < .2 else 1.4), st)   # where it has filled up it spills over
@@ -70,18 +98,21 @@ def region(name, x0, x1, z0, z1, st, n_drops, sizes, seed):
             q = np.hypot(vx, vz) + 1e-6; ux, uz = vx / q, vz / q
             k = c[0] * nx + c[1]; dens += np.bincount(k, minlength=nx * nz); lean += np.bincount(k, weights=ux, minlength=nx * nz); x = x + ux * step; z = z + uz * step
     dens, lean = dens.reshape(X.shape), lean.reshape(X.shape) / np.maximum(1, dens.reshape(X.shape)); lean = gaussian_filter(lean * (dens > 0), 1) / np.maximum(.05, gaussian_filter((dens > 0) * 1., 1))
-    d = dens / np.percentile(dens[mask > .8], 70); d = gaussian_filter(d, .35) * .75 + gaussian_filter(d, .5 / st) * .25
+    d = dens / max(1e-6, np.percentile(dens[mask > .8], 70)); d = gaussian_filter(d, .35) * .75 + gaussian_filter(d, .5 / st) * .25
     w = 1 - np.exp(-1.25 * np.maximum(0, d * (1.5 if st < .2 else 1) - (.24 if st < .2 else .15))); w *= ss(0, .3, rock + mask) * (1 - ss(2094.5, 2097.5, Z - .12 * (X - 4200)))   # (nothing past the pool's edge)
     lace = ss(.30, .62, EA) * (.22 + .55 * w) + (.30 + .35 * w) * thin * (1 - EA); w = w * (1 - zone) + np.clip(np.maximum(lace, ss(.25, .8, EB) * (.62 + .38 * w)), 0, 1) * zone   # thick water is solid white, only the thin is lace
     TA, TS = (filled(THREADS[n], X, Z, x0, z0, st, (0, 0)) for n in ('area', 'sheen')); w = w * (1 - TA) + TA * .30 * ss(.2, .8, TS) * (.45 + .55 * ss(.3, .75, .5 + .25 * noise(.7)))   # there only threads run, dark rock between them (tools/build_dudhsagar_threads.py draws them); here just the wet film
+    damp = 0
+    if name == 'low': w, damp, lean = lower(X, Z, st, noise); w = w * ss(0, .3, rock + mask)
     # open to the sky: hollows dark, edges light
     ao = np.clip(.62 + (det - gaussian_filter(det, 1.2 / st)) * .75 + (det - gaussian_filter(det, 4 / st)) * .22, 0, 1)
-    wetness = np.clip(gaussian_filter(np.maximum(w, 0), 1.6 / st) * 1.5 + wet * .25, 0, 1)
+    wetness = np.clip(gaussian_filter(np.maximum(w, 0), 1.6 / st) * 1.5 + wet * .25, 0, 1); wetness = np.maximum(wetness, damp)
     dry = np.clip(.52 + tint * .13 + noise(30) * .13 + noise(8) * .05, .2, 1); tn = dry * (1 - wetness) + .06 * wetness
     dz_, dx_ = np.gradient(det + gaussian_filter(w, .8) * .35, st); e = lambda a: np.clip(127.5 + a * 85, 0, 255)
     Image.fromarray(np.dstack([e(dx_), e(dz_), ao * 255]).astype('u1')).save(OUT / f'dudhsagar-{name}-rock.webp', quality=86, method=6)
     Image.fromarray(np.dstack([w * 255, 127.5 + 127 * np.clip(lean, -1, 1), tn * 255]).astype('u1')).save(OUT / f'dudhsagar-{name}-water.webp', quality=88, method=6)
     print(name, X.shape, 'white share', (w[mask > .8] > .5).mean().round(2)); return [x0, z0, x1, z1]
 
-out = dict(face=region('face', 4120, 4300, 1600, 2144, .3, 240000, (26, 11, 4.6, 1.9), 3), low=region('low', 4162, 4238, 2050, 2110, .125, 60000, (14, 6, 2.6, 1.1, .5), 5))
+JOBS = dict(face=(4120, 4300, 1600, 2144, .3, 240000, (26, 11, 4.6, 1.9), 3), low=(4162, 4238, 2004, 2110, .125, 0, (14, 6, 2.6, 1.1, .5), 5))
+out = {n: region(n, *JOBS[n]) for n in (sys.argv[1:] or JOBS)}   # (one of them alone: its name)
 print(out, {p.name: p.stat().st_size for p in OUT.glob('dudhsagar-*')})
