@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { defineConfig, type Plugin } from 'vite';
@@ -36,11 +36,18 @@ const packGround: Plugin = {
   writeBundle(o) { const d = o.dir!, ride = join(d, 'data/ride'), all = [join(d, 'data/tiswadi/ground.bin'), ...(existsSync(ride) ? readdirSync(ride).map(p => join(ride, p, 'ground.bin')) : []), ...readdirSync(join(d, 'assets')).filter(f => /^limbs-.*\.bin$/.test(f)).map(f => join(d, 'assets', f))]; for (const f of all) if (existsSync(f)) { const b = readFileSync(f); if (b[0] !== 0x1f || b[1] !== 0x8b) writeFileSync(f, gzipSync(b, { level: 9 })); } },
 };
 
+/** The realistic ride is not in the live build (src/systems/realRide.ts), but Cloudflare goes on handing out a page that is gone for up to a week: its
+ *  old address leads to the map instead. */
+const closedRide: Plugin = {
+  name: 'closed-ride', apply: 'build',
+  writeBundle(o) { if (!existsSync(join(o.dir!, 'tiswadi.html'))) appendFileSync(join(o.dir!, '_redirects'), '/tiswadi / 302\n/tiswadi.html / 302\n'); },
+};
+
 // base './' so the built game runs from any folder (GitHub Pages, a phone app wrapper, a plain file server)
 export default defineConfig(({ mode }) => ({
   base: './',
   assetsInclude: ['**/*.glbz', '**/*.binz'],
-  plugins: [selfHeal, gameFiles, packModels, packGround],
+  plugins: [selfHeal, gameFiles, packModels, packGround, closedRide],
   build: { target: 'es2020', chunkSizeWarningLimit: 1500, rollupOptions: { input: mode === 'trial' ? ['index.html', 'tiswadi.html'] : ['index.html'] } },
   // keep a ||= b as it is (every es2020 browser we target has it): lowering it broke MapLibre's minified code (the map home trial)
   esbuild: { supported: { 'logical-assignment': true } },
